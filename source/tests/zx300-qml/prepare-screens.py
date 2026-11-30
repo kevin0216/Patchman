@@ -1,0 +1,73 @@
+"""Write the ZX300-patched list screens into a fixture folder for tst_screens.qml.
+
+    python3 source/tests/zx300-qml/prepare-screens.py HgrmMediaPlayerApp_n OUT
+
+Applies the v1.5.1 and ZX300 patches to the Walkman One for ZX300 player
+(HgrmMediaPlayerApp_n), then points Sony's qrc: imports at the stand-ins in
+stubs/ and the on-device search path at this checkout. OUT then holds:
+framework/ (screens + stand-ins), search/ and btrx/ (the ZX300 QML files) and
+tst_screens.qml. Run: qmltestrunner -input OUT/tst_screens.qml
+"""
+import hashlib, importlib.util, json, pathlib, shutil, sys
+
+sys.dont_write_bytecode = True
+HERE = pathlib.Path(__file__).resolve().parent
+SRC = HERE.parent.parent
+spec = importlib.util.spec_from_file_location('apply_player_patches', SRC / 'tools/apply-player-patches.py')
+ap = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ap)
+
+
+def fixture(text, base='.'):
+    """Map Sony's qrc: folders to framework/ (base is its path from the file's folder)."""
+    for old, new in (('"qrc:/framework/ContentsBrowseCommon.js"', '"ContentsBrowseCommon.js"'),
+                     ('"qrc:/components"', f'"{base}"'), ('"qrc:/parts"', f'"{base}"'), ('"qrc:/framework"', f'"{base}"'),
+                     ('import "qrc:/"', f'import "{base}"'),
+                     ('"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml"', '"../btrx/BtReceiverPanel.qml"'),
+                     ('"file:///system/vendor/sony-peq/ui/search/ListSearch.qml"', '"../search/ListSearch.qml"'),
+                     ('"file:///system/vendor/sony-peq/ui/search"', '"../search"'),
+                     ('"file:///system/vendor/sony-peq/ui/net/images/"', '"../net/images/"'),
+                     ('"file:///system/vendor/sony-peq/ui/net/"', '"../net/"')):
+        text = text.replace(old, new)
+    assert 'import "qrc:' not in text and 'file:///system' not in text, 'unmapped import'
+    return text
+
+
+def main():
+    player, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    data = player.read_bytes()
+    pj = json.loads((SRC / 'patches/player.json').read_text())
+    assert hashlib.sha256(data).hexdigest() == pj['input_sha256'], 'not the supported Walkman One player'
+    overlay = json.loads((SRC / 'targets/nw-zx300/overlay.json').read_text())
+    patch = lambda p: json.loads((SRC / p).read_text())
+    v151 = {r['offset']: r for r in pj['resources']}
+    fw = out / 'framework'
+    shutil.rmtree(out, ignore_errors=True)
+    fw.mkdir(parents=True)
+    for f in (HERE / 'stubs').iterdir():
+        shutil.copy(f, fw / f.name)
+    names = {6539201: 'AlbumList.qml', 6561520: 'FolderListView.qml', 6571755: 'AllTrackView.qml', 6899457: 'BtReceiver.qml'}
+    for r in overlay['player']['resources']:
+        if r['offset'] not in names:
+            continue
+        text = ap.read(data, r['offset'], r['compressed'])
+        if r['offset'] in v151:
+            text = ap.edited(text, patch(v151[r['offset']]['patch']))
+        (fw / names[r['offset']]).write_text(fixture(ap.edited(text, patch(r['patch']))))
+    # Sony's TrackView (v1.5.1 edit) is used unchanged by the All Songs file.
+    (fw / 'TrackView.qml').write_text(fixture(ap.edited(ap.read(data, 6568333), patch(v151[6568333]['patch']))))
+    ext = {e['output']: e for e in pj['external']}['Artists.qml']
+    artists = ap.edited(ap.read(data, ext['resource_offset']), patch(ext['patch']))
+    (fw / 'Artists.qml').write_text(fixture(ap.edited(artists, patch(overlay['members']['photo-view']['patch']))))
+    for n in overlay['new_members']:
+        src = pathlib.Path(n['source'])
+        if src.suffix not in ('.qml', '.js'):     # r36: the language tables (.js) too
+            continue
+        (out / src.parent.name).mkdir(exist_ok=True)
+        (out / src.parent.name / src.name).write_text(fixture((SRC / src).read_text(), '../framework'))
+    shutil.copy(HERE / 'tst_screens.qml', out / 'tst_screens.qml')
+    print(f'fixture written to {out}')
+
+
+if __name__ == '__main__':
+    main()

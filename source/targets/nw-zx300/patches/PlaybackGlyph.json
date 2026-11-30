@@ -1,0 +1,37 @@
+{
+  "description": "NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player's play/pause state while it is active (overrideName).",
+  "before_sha256": "378a3baeacc6fd99964012e89bf5b93d788c560b2d7c2af8e86a5fbe3b7da3aa",
+  "after_sha256": "ccdf1c99878fee58963f8a2de16836b6a3b8ce9f8335b2dc5d3d38e30b4ba638",
+  "edits": [
+    {
+      "start": 10,
+      "delete": 0,
+      "insert": [
+        "    property string overrideName: \"\"\n",
+        "    onOverrideNameChanged: playbackRefresh.restart()\n"
+      ]
+    },
+    {
+      "start": 11,
+      "delete": 0,
+      "insert": [
+        "    // NW-ZX300 port: play and pause keep Sony's own pixel size instead of 22 px.\n",
+        "    readonly property bool nativeSize: nativeName === \"stat_notify_audio_track_play.png\" || nativeName === \"stat_notify_audio_track_pause.png\"\n"
+      ]
+    },
+    {
+      "start": 20,
+      "delete": 1,
+      "insert": [
+        "        nativeName = overrideName.length ? overrideName : selected\n"
+      ]
+    },
+    {
+      "start": 42,
+      "delete": 1,
+      "insert": [
+        "        inkHeight: playback.nativeSize ? inkRect.height : Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n"
+      ]
+    }
+  ]
+}

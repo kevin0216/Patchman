@@ -1,0 +1,97 @@
+{
+  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding.",
+  "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
+  "after_sha256": "6973198cd56cea1599b7c66acd4b04a07b61ef16a85656301f1e018188d8639f",
+  "edits": [
+    {
+      "start": 2,
+      "delete": 0,
+      "insert": [
+        "import \"../net\"\n"
+      ]
+    },
+    {
+      "start": 17,
+      "delete": 0,
+      "insert": [
+        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000 }\n",
+        "    readonly property string netFormat: netTop.active ? netTop.format : \"\"\n",
+        "    readonly property bool netHiRes: netTop.active && netTop.hiRes\n"
+      ]
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": [
+        "    spacing: 6\n"
+      ]
+    },
+    {
+      "start": 26,
+      "delete": 0,
+      "insert": [
+        "        overrideName: netTop.active ? (netTop.playing ? \"stat_notify_audio_track_play.png\" : \"stat_notify_audio_track_pause.png\") : \"\"\n"
+      ]
+    },
+    {
+      "start": 31,
+      "delete": 1,
+      "insert": [
+        "        spacing: 6\n"
+      ]
+    },
+    {
+      "start": 44,
+      "delete": 0,
+      "insert": [
+        "            if (wifiGlyph.enabledIcon) found = true\n"
+      ]
+    },
+    {
+      "start": 81,
+      "delete": 0,
+      "insert": [
+        "        // NW-ZX300 port: Sony's Wi-Fi strength icon while Wi-Fi is connected.\n",
+        "        WifiGlyph {\n",
+        "            id: wifiGlyph\n",
+        "            imagePath: cluster.imagePath\n",
+        "            onEnabledIconChanged: wirelessRefresh.restart()\n",
+        "        }\n"
+      ]
+    },
+    {
+      "start": 85,
+      "delete": 1,
+      "insert": [
+        "        width: Math.ceil(volumeContent.implicitWidth) + 4\n"
+      ]
+    },
+    {
+      "start": 97,
+      "delete": 1,
+      "insert": [
+        "            // NW-ZX300 port: at high gain (4.4 mm balanced), Sony's high-gain mark instead of the speaker, as in Sony's status bar.\n",
+        "            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter; visible: !highGainMark.visible }\n",
+        "            // r16: 25% larger and cropped to its ink (22x18 at x 4, y 3 of the 30x28 image).\n",
+        "            Item {\n",
+        "                id: highGainMark\n",
+        "                objectName: \"compactVolumeHighGain\"\n",
+        "                anchors.verticalCenter: parent.verticalCenter\n",
+        "                visible: cluster.highGain && highGainImage.status === Image.Ready\n",
+        "                width: visible ? 28 : 0\n",
+        "                height: 23\n",
+        "                clip: true\n",
+        "                Image {\n",
+        "                    id: highGainImage\n",
+        "                    x: -5\n",
+        "                    y: -4\n",
+        "                    width: 38\n",
+        "                    height: 35\n",
+        "                    smooth: true\n",
+        "                    source: cluster.highGain ? cluster.imagePath + \"ic_volumebar_input_balance_high.png\" : \"\"\n",
+        "                }\n",
+        "            }\n"
+      ]
+    }
+  ]
+}

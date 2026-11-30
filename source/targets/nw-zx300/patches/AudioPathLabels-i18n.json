@@ -1,0 +1,31 @@
+{
+  "description": "NW-ZX300: AudioPathLabels.js names the Audio Path menu item in Sony's language and gives its importers tr() (ui/i18n/PatchmanText.js, r36).",
+  "before_sha256": "3a7ed60154738740c835eb20040269ff88fa79612309971212514002405fb179",
+  "after_sha256": "a929a8dc9881363090103141176ab2a7a44cd385ca6eb511246426f3ce4fccea",
+  "edits": [
+    {
+      "start": 1,
+      "delete": 0,
+      "insert": [
+        ".import \"i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": [
+        "    return kind(value,translated)===1 ? PmText.t(\"Audio Path\") : (value===undefined || value===null ? \"\" : String(value))\n"
+      ]
+    },
+    {
+      "start": 16,
+      "delete": 0,
+      "insert": [
+        "// NW-ZX300 port (r36): Patchman text in Sony's language for the QML that imports this file.\n",
+        "function tr(text) {\n",
+        "    return PmText.t(text)\n",
+        "}\n"
+      ]
+    }
+  ]
+}

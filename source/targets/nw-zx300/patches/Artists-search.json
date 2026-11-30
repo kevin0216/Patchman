@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300: the Artist list (photo view) loads the search bar.",
+  "before_sha256": "3c3c872290d110bbd05a9b93ce417badce84faa1c98caaa144cfbb408825f0ea",
+  "after_sha256": "e176552638e171535c442e29ee6f7ac0fed8b64568c541fb67b39b971f12d836",
+  "edits": [
+    {
+      "start": 338,
+      "delete": 0,
+      "insert": [
+        "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "description": "NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony's back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40).",
+  "before_sha256": "2559baa02eb6beb852ba5c1be7bf326436c183e7e58e989c84a131036d000181",
+  "after_sha256": "9ec409987a723302f77a4fac8162748d4934f9ece0f24231d3d61f8653117d73",
+  "edits": [
+    {
+      "start": 7,
+      "delete": 0,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 13,
+      "delete": 0,
+      "insert": [
+        "function openWifiPanel(){wifiPanelLoader.active=true}\n"
+      ]
+    },
+    {
+      "start": 14,
+      "delete": 0,
+      "insert": [
+        "if(wifiPanelLoader.active){\n",
+        "if(!wifiPanelLoader.item||wifiPanelLoader.item.close())wifiPanelLoader.active=false\n",
+        "return true\n",
+        "}\n"
+      ]
+    },
+    {
+      "start": 102,
+      "delete": 1,
+      "insert": [
+        "readonly property int flickableAreaMaxHeight:574\n"
+      ]
+    },
+    {
+      "start": 315,
+      "delete": 2,
+      "insert": [
+        "title:PmText.t(\"Sorting Options\")+viewstyle.empty_string\n",
+        "description:PmText.t(\"Album order inside an artist\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 324,
+      "delete": 2,
+      "insert": [
+        "title:PmText.t(\"Cassette Screen\")+viewstyle.empty_string\n",
+        "description:PmText.t(rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:\"Show cassette while HOLD is on\"):\"Loading...\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 342,
+      "delete": 2,
+      "insert": [
+        "title:PmText.t(\"Parametric EQ\")+viewstyle.empty_string\n",
+        "description:PmText.t(\"On / Off and .txt profiles\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 368,
+      "delete": 3,
+      "insert": [
+        "checked:isSourceDirectOn||pmLlOn\n",
+        "enabled:!is_usb_audio_connect&&!pmLlOn\n",
+        "checkboxHideWhenDisabled:!pmLlOn\n"
+      ]
+    },
+    {
+      "start": 406,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/dsee/DseeRow.qml\";onLoaded:item.attach(rootSetting)}\n",
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/dsee/BtEffectsRow.qml\";onLoaded:item.attach(rootSetting)}\n"
+      ]
+    },
+    {
+      "start": 556,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml\";onLoaded:item.attach(rootSetting)}\n"
+      ]
+    },
+    {
+      "start": 688,
+      "delete": 0,
+      "insert": [
+        "Loader{\n",
+        "id:wifiPanelLoader\n",
+        "anchors.fill:parent\n",
+        "z:1002\n",
+        "active:false\n",
+        "source:\"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml\"\n",
+        "onLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n"
+      ]
+    },
+    {
+      "start": 689,
+      "delete": 0,
+      "insert": [
+        "property bool pmLlOn:pmLl.item?pmLl.item.on:false\n",
+        "Loader{id:pmLl;source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml\"}\n",
+        "}\n"
+      ]
+    }
+  ]
+}

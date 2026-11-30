@@ -1,0 +1,198 @@
+#!/bin/sh
+# Host test for the NW-ZX300 installer/remover guard logic.
+#
+#   [ZX500_DSEE=DIR] sh source/tests/test-zx300-preflight.sh [WALKMAN_ONE_ZX300_HgrmMediaPlayerApp_n]
+#
+# Runs the real "ZX300 PREFLIGHT" blocks and the installer's decision block,
+# cut out of targets/nw-zx300/{install,remove}.sh, against synthetic files.
+# With the optional argument (the _n player extracted from Walkman One for
+# ZX300, see docs/ZX300-PORT.md) it also checks the pinned hashes. With ZX500_DSEE
+# (the folder tools/zx500-dsee.py writes) it checks DSEE Ultimate's engine and
+# model too. No device access, no firmware in the repository.
+set -eu
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/zx300-preflight.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+PASS=0
+ok() { PASS=$((PASS + 1)); echo "ok - $*"; }
+die() { echo "not ok - $*"; exit 1; }
+
+# Minimal busybox stand-in for the commands the blocks use.
+cat > "$WORK/bb" <<'SH'
+#!/bin/sh
+cmd=$1; shift
+case "$cmd" in
+    sha256sum) if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi ;;
+    *) "$cmd" "$@" ;;
+esac
+SH
+chmod 755 "$WORK/bb"
+sha() { "$WORK/bb" sha256sum "$1" | cut -d' ' -f1; }
+
+block() { sed -n '/^# BEGIN ZX300 PREFLIGHT$/,/^# END ZX300 PREFLIGHT$/p' "$1"; }
+for script in install remove; do
+    block "$HERE/targets/nw-zx300/$script.sh" > "$WORK/$script-block.sh"
+    grep -q '^zx300_preflight() {$' "$WORK/$script-block.sh" || die "$script.sh has no ZX300 PREFLIGHT block"
+done
+
+# Synthetic players: distinct contents stand in for each known build.
+printf 'walkman-one base player\n' > "$WORK/base"
+printf 'base + wampy cue byte\n' > "$WORK/cue"
+printf 'npaudio player\n' > "$WORK/np"
+printf 'something else\n' > "$WORK/other"
+: > "$WORK/marker"
+
+run_preflight() { # SCRIPT MARKER W1 ACTIVE -> state word
+    BB="$WORK/bb" sh -c '
+        hash_is() { [ "$("$BB" sha256sum "$1" 2>/dev/null | cut -d" " -f1)" = "$2" ]; }
+        . "$1"
+        PLAYER_BASE=$5 PLAYER_WAMPY_CUE=$6 PLAYER_NPAUDIO=$7
+        zx300_preflight "$2" "$3" "$4" || :
+    ' sh "$WORK/$1-block.sh" "$2" "$3" "$4" "$(sha "$WORK/base")" "$(sha "$WORK/cue")" "$(sha "$WORK/np")"
+}
+expect() { # SCRIPT MARKER W1 ACTIVE EXPECTED
+    got="$(run_preflight "$1" "$2" "$3" "$4")"
+    [ "$got" = "$5" ] || die "$1: marker=$(basename "$2") w1=$(basename "$3") active=$(basename "$4"): got '$got', want '$5'"
+    ok "$1: $(basename "$4") with w1=$(basename "$3") -> $5"
+}
+for s in install remove; do
+    expect $s "$WORK/marker" "$WORK/base" "$WORK/base" native
+    expect $s "$WORK/marker" "$WORK/base" "$WORK/cue" wampy-cue
+    expect $s "$WORK/marker" "$WORK/base" "$WORK/np" npaudio
+    expect $s "$WORK/marker" "$WORK/base" "$WORK/other" unknown-active-player
+    expect $s "$WORK/marker" "$WORK/other" "$WORK/base" unsupported-walkman-one
+    expect $s "$WORK/no-marker" "$WORK/base" "$WORK/base" not-zx300
+done
+
+# Installer decision block: which states install and which fail, and with what message.
+sed -n '/^ZX300_STATE=/,/^esac$/p' "$HERE/targets/nw-zx300/install.sh" | sed '1d' > "$WORK/decide.sh"
+grep -q '^case "\$ZX300_STATE" in$' "$WORK/decide.sh" || die "installer decision block not found"
+decide() {
+    ZX300_STATE=$1 sh -c 'fail() { echo "FAIL: $*"; exit 0; }; . "$1"; echo PROCEED' sh "$WORK/decide.sh"
+}
+for state in native wampy-cue; do
+    [ "$(decide $state | tail -1)" = PROCEED ] || die "installer should proceed for $state"
+    ok "installer proceeds for $state"
+done
+for pair in 'not-zx300:only for the NW-ZX300' 'npaudio:NP=0' 'unsupported-walkman-one:Unsupported Walkman One player' 'unknown-active-player:Unsupported Walkman One player'; do
+    state=${pair%%:*} msg=${pair#*:}
+    out="$(decide "$state" | tail -1)"
+    case "$out" in "FAIL: "*"$msg"*) ok "installer refuses $state" ;; *) die "installer $state: $out" ;; esac
+done
+
+# Remover: removal must still work when the marker is absent but the player is native.
+grep -q 'WARN: Walkman One for ZX300 marker not found' "$HERE/targets/nw-zx300/remove.sh" || die "remover marker warning missing"
+grep -q 'hash_is "\$BIN/HgrmMediaPlayerApp" "\$PLAYER_BASE" || hash_is "\$BIN/HgrmMediaPlayerApp" "\$PLAYER_WAMPY_CUE"' \
+    "$HERE/targets/nw-zx300/remove.sh" || die "remover player check must accept base and Wampy CUE players"
+ok "remover accepts base or Wampy CUE player and only warns on a missing marker"
+
+for f in "$HERE"/targets/nw-zx300/*.sh; do sh -n "$f"; done
+ok "shell syntax"
+
+# Overlay (r2 top bar, r3 search and battery): patches and sources rebuild the
+# pinned files from this tree, and both scripts pin exactly the overlay's
+# player, bundle, members and new files. No firmware is needed for this check.
+python3 -I -B - "$HERE" <<'PY' || die "overlay.json, patches and script pins disagree"
+import hashlib, json, os, pathlib, sys
+here = pathlib.Path(sys.argv[1]); SHA = lambda b: hashlib.sha256(b).hexdigest()
+ov = json.loads((here / 'targets/nw-zx300/overlay.json').read_text())
+install = (here / 'targets/nw-zx300/install.sh').read_text()
+remove = (here / 'targets/nw-zx300/remove.sh').read_text()
+manifest = json.loads((here / 'release-manifest.json').read_text())
+released = {f['name']: f['sha256'] for f in manifest['files']}
+in_tree = {'topbar-playbackglyph': 'src/ui/topbar/PlaybackGlyph.qml', 'topbar-rightcluster': 'src/ui/topbar/RightCluster.qml'}
+def apply(text, edit):
+    lines = text.splitlines(keepends=True)
+    for e in reversed(edit['edits']):
+        lines[e['start']:e['start'] + e['delete']] = e['insert']
+    return ''.join(lines)
+for name, m in ov['members'].items():
+    assert m['input_sha256'] == released[name], name + ' must start from the v1.5.1 payload'
+    if 'patch' in m:
+        edit = json.loads((here / m['patch']).read_text())
+        assert edit['before_sha256'] == m['input_sha256'] and edit['after_sha256'] == m['output_sha256'], name
+        if name in in_tree:
+            text = (here / in_tree[name]).read_text()
+            assert SHA(text.encode()) == m['input_sha256'] and SHA(apply(text, edit).encode()) == m['output_sha256'], name
+    else:
+        assert SHA((here / m['source']).read_bytes()) == m['output_sha256'], name
+    assert f'hash_is "$TMP/files/{name}" "{m["output_sha256"]}"' in install, name
+loop = [l for l in install.splitlines() if l.strip().startswith('for member in ')][0]
+loop = loop.split(' in ', 1)[1].replace('; do', ' ').split()
+zx500 = os.environ.get('ZX500_DSEE')   # Sony's ZX500 files (tools/zx500-dsee.py) are never in the tree
+for n in ov.get('new_members', []):
+    if n['source'].startswith('$ZX500/'):
+        if zx500:
+            assert SHA((pathlib.Path(zx500) / n['source'][7:]).read_bytes()) == n['sha256'], n['name']
+    else:
+        assert SHA((here / n['source']).read_bytes()) == n['sha256'], n['name']
+    assert f'hash_is "$TMP/files/{n["name"]}" "{n["sha256"]}"' in install, n['name']
+    assert n['name'] in loop, n['name'] + ' missing from the member list'
+    assert f'put "$TMP/files/{n["name"]}" "{n["destination"]}" {n["mode"]}' in install, n['name'] + ' not staged'
+status_bar = json.loads((here / 'patches/qml/5fefd6.json').read_text())['after_sha256']
+for r in ov['player']['resources']:
+    edit = json.loads((here / r['patch']).read_text())
+    if r['offset'] == 6287318:
+        assert edit['before_sha256'] == status_bar, 'status-bar patch must build on the v1.5.1 edit'
+p = ov['player']
+assert f'hash_is "$TMP/files/player" "{p["output_sha256"]}"' in install
+for text in (install, remove):
+    assert f'hash_is "$1" "{p["output_sha256"]}"' in text and f'hash_is "$1" "{p["input_sha256"]}"' in text, 'known_player'
+assert install.count(f'head -c {ov["bundle_size"]} ') == 4 and f"'{ov['bundle_sha256']}'" in install
+dsee = next(n['sha256'] for n in ov['new_members'] if n['name'] == 'dsee')
+for text in (install, remove):
+    assert f'known_dsee() {{\n  hash_is "$1" "{dsee}" && return 0' in text, 'known_dsee lacks the DSEE Ultimate shim'
+PY
+ok "overlay: patches and sources rebuild their pinned files; installer and remover pin the overlay player, bundle and files"
+
+# The ZX300 QML (search, battery filter, patched list screens) in Qt 5, when
+# qmltestrunner is available. Screen tests need the Walkman One player ($1).
+QMLTEST=""
+for q in qmltestrunner /opt/homebrew/opt/qt@5/bin/qmltestrunner /usr/lib/qt5/bin/qmltestrunner; do
+    if command -v "$q" >/dev/null 2>&1; then QMLTEST=$q; break; fi
+done
+if [ -n "$QMLTEST" ]; then
+    for t in tst_listsearch tst_zhuyin tst_battery tst_btreceiver; do
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$HERE/tests/zx300-qml/$t.qml" > "$WORK/$t.log" 2>&1 || { cat "$WORK/$t.log"; die "$t"; }
+        ok "$t: $(grep '^Totals' "$WORK/$t.log" | cut -d, -f1-2)"
+    done
+    # r36: DSEE Ultimate's Settings row and DSEE HX page, and Patchman's three languages (ui/i18n).
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-dsee.py" "$WORK/dsee" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/dsee/tst_dsee.qml" > "$WORK/dsee.log" 2>&1 || { cat "$WORK/dsee.log"; die "tst_dsee"; }
+    ok "tst_dsee: $(grep '^Totals' "$WORK/dsee.log" | cut -d, -f1-2)"
+    # r14: Wi-Fi settings, page, top-bar icon and battery FULL, from a fixture with Sony's imports mapped.
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-wifi.py" "$WORK/wifi" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/wifi/tst_wifi.qml" > "$WORK/wifi.log" 2>&1 || { cat "$WORK/wifi.log"; die "tst_wifi"; }
+    ok "tst_wifi: $(grep '^Totals' "$WORK/wifi.log" | cut -d, -f1-2)"
+    # r16: the network player (Home tiles, YouTube Music and DLNA pages, the hand-off with Sony's player).
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-net.py" "$WORK/net" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/net/tst_net.qml" > "$WORK/net.log" 2>&1 || { cat "$WORK/net.log"; die "tst_net"; }
+    ok "tst_net: $(grep '^Totals' "$WORK/net.log" | cut -d, -f1-2)"
+    if [ $# -ge 1 ]; then
+        python3 -I -B "$HERE/tests/zx300-qml/prepare-screens.py" "$1" "$WORK/screens" >/dev/null
+        QT_QPA_PLATFORM=offscreen "$QMLTEST" -input "$WORK/screens/tst_screens.qml" > "$WORK/screens.log" 2>&1 || { cat "$WORK/screens.log"; die "tst_screens"; }
+        ok "tst_screens: $(grep '^Totals' "$WORK/screens.log" | cut -d, -f1-2)"
+    fi
+else
+    echo "skip - Qt 5 qmltestrunner not found; QML tests not run"
+fi
+
+# Optional: the pinned hashes against the real Walkman One for ZX300 player.
+if [ $# -ge 1 ]; then
+    . "$WORK/install-block.sh"
+    [ "$(sha "$1")" = "$PLAYER_BASE" ] || die "PLAYER_BASE does not match $1"
+    python3 -I - "$1" "$WORK/cue-real" <<'PY'
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+assert d[2542992] == 1, 'unexpected byte at Wampy CUE offset'
+d[2542992] = 0
+open(sys.argv[2], 'wb').write(d)
+PY
+    [ "$(sha "$WORK/cue-real")" = "$PLAYER_WAMPY_CUE" ] || die "PLAYER_WAMPY_CUE does not match Wampy's patch of $1"
+    ok "pinned PLAYER_BASE and PLAYER_WAMPY_CUE match the Walkman One for ZX300 player"
+fi
+echo "PASS $PASS ZX300 preflight checks"

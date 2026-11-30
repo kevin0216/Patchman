@@ -1,0 +1,144 @@
+{
+  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot.",
+  "before_sha256": "73e996cf76c64cb9954931201b23f42cc36b007a7950a4ad00092426c2bf5f9b",
+  "after_sha256": "fa5e8ac465b11ba4e243fa4b94845e7b4f5f15ae32546438af921af44b7045f5",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 37,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 46,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 50,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 55,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 70,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 86,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 90,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 108,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 221,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 228,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 234,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 255,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 267,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 269,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 276,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 280,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 286,
+      "delete": 5,
+      "insert": []
+    },
+    {
+      "start": 311,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 317,
+      "delete": 11,
+      "insert": []
+    },
+    {
+      "start": 379,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 388,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 397,
+      "delete": 0,
+      "insert": [
+        "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
+      ]
+    }
+  ]
+}

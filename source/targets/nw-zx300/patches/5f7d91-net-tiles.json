@@ -1,0 +1,29 @@
+{
+  "description": "NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony's and loads ui/net/LibraryTiles.qml to draw them.",
+  "before_sha256": "f68061e52ff0f873dc6a127f260dcef20c2962f0201cc3e2253eb5128f231374",
+  "after_sha256": "da65b7c42823498911da7b5f20ff0c805994c3c4dd2a83ec0508e4dc8b2c3701",
+  "edits": [
+    {
+      "start": 11,
+      "delete": 0,
+      "insert": [
+        "property int extraCount: 0\n",
+        "property int baseCount: 0\n"
+      ]
+    },
+    {
+      "start": 87,
+      "delete": 1,
+      "insert": [
+        "p.iconCount = (base.baseCount = base.list.count()) + base.extraCount;\n"
+      ]
+    },
+    {
+      "start": 464,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml\";onLoaded:item.attach(base)}\n"
+      ]
+    }
+  ]
+}

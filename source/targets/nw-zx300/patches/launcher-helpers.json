@@ -1,0 +1,61 @@
+{
+  "description": "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40).",
+  "before_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
+  "after_sha256": "6a5ace3c0c23cf610244561ed58f54729c0004576b333b49edfcd7a39803f0f6",
+  "edits": [
+    {
+      "start": 26,
+      "delete": 1,
+      "insert": [
+        "for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log battery-diagnostic.json album-native-years.log album-year-cache.log goto-navigation-b6.json goto-target.json cassette-root.json cassette-component.json cassette-launch.txt; do\n"
+      ]
+    },
+    {
+      "start": 57,
+      "delete": 6,
+      "insert": [
+        "# NW-ZX300 port: Sony's own player when HOLD is on at start-up (wm_key: 0 = on).\n",
+        "if [ \"$(cat /sys/module/wm_key/parameters/hold_key_value 2>/dev/null)\" = 0 ]; then\n",
+        "    original hold \"$@\"\n",
+        "fi\n"
+      ]
+    },
+    {
+      "start": 94,
+      "delete": 0,
+      "insert": [
+        "# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n",
+        "if [ -x /system/vendor/patchman/btrx ]; then\n",
+        "    /system/vendor/patchman/btrx </dev/null >/data/sony-peq/runtime/btrx.log 2>&1 &\n",
+        "fi\n",
+        "# NW-ZX300 port: list search through Sony's media store (one per boot).\n",
+        "if [ -x /system/vendor/patchman/listsearch ]; then\n",
+        "    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\n",
+        "fi\n",
+        "# NW-ZX300 port: Wi-Fi daemon (setuid root, one per boot).\n",
+        "if [ -x /system/vendor/patchman/wifid ]; then\n",
+        "    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\n",
+        "fi\n",
+        "# NW-ZX300 port: network player (YouTube Music, DLNA receiver; one per boot).\n",
+        "if [ -x /system/vendor/patchman/netplayd ]; then\n",
+        "    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\n",
+        "fi\n",
+        "# NW-ZX300 port r40: llusbdac, the low-latency USB DAC: loads its module once per boot (setuid root),\n",
+        "# so Sony's USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony's own.\n",
+        "if [ -x /system/vendor/patchman/llusbdac ]; then\n",
+        "    /system/vendor/patchman/llusbdac </dev/null >/data/sony-peq/runtime/llusbdac.log 2>&1 &\n",
+        "fi\n"
+      ]
+    },
+    {
+      "start": 110,
+      "delete": 0,
+      "insert": [
+        "# NW-ZX300 port r28: the track hand-off and side-button hook (only the modified player gets it).\n",
+        "if [ -r /system/vendor/patchman/libpm_apphook.so ]; then\n",
+        "    export LD_PRELOAD=\"/system/vendor/patchman/libpm_apphook.so${LD_PRELOAD:+:$LD_PRELOAD}\"\n",
+        "fi\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300: v1.5.1's menu items Go to and Audio Path in Sony's language (AudioPathLabels.js tr(), ui/i18n, r36).",
+  "before_sha256": "fd2010942b8c52820e6ed77a249ad2f48fc2752b5488aa1738ef28bccb58cd9b",
+  "after_sha256": "eb630e930523f8a3edb87dc08194bae898e99f37f89d2e9b6d9052b11e7683d7",
+  "edits": [
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": [
+        "tempModel.append({goTo:go,list_data: go ? PathLabels.tr(\"Go to\") : nav ? PathLabels.tr(\"Audio Path\") : label, originalIndex: base.model.listIndex(i),\n"
+      ]
+    }
+  ]
+}

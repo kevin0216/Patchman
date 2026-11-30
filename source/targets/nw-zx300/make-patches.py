@@ -1,0 +1,564 @@
+"""Regenerate the NW-ZX300 overlay patches from your own Walkman One player.
+
+    python3 source/targets/nw-zx300/make-patches.py HgrmMediaPlayerApp_n
+
+HgrmMediaPlayerApp_n is Walkman One for ZX300's /system/etc/.mod/HgrmMediaPlayerApp_n
+(see docs/ZX300-PORT.md). The script applies the v1.5.1 source patches to it,
+makes the ZX300 edits below as exact string edits, and writes line-edit JSON in
+the format of patches/qml/*.json to targets/nw-zx300/patches/. No Sony text is
+written except inside those edits, as in the rest of this source tree. It is a
+maintenance tool: tools/build-zx300.py only reads the JSON it produces.
+"""
+import difflib, hashlib, importlib.util, json, pathlib, sys
+
+sys.dont_write_bytecode = True
+HERE = pathlib.Path(__file__).resolve().parent          # source/targets/nw-zx300
+SRC = HERE.parent.parent                                # source/
+OUT = HERE / 'patches'
+SHA = lambda s: hashlib.sha256(s.encode()).hexdigest()
+spec = importlib.util.spec_from_file_location('apply_player_patches', SRC / 'tools/apply-player-patches.py')
+ap = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ap)
+
+SEARCH_URL = 'file:///system/vendor/sony-peq/ui/search/ListSearch.qml'
+HOOK = 'Loader{anchors.fill:parent;source:"%s";onLoaded:item.attach(screen,listView,title_text)}\n' % SEARCH_URL
+BTRX_HOOK = 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml";onLoaded:item.attach(parent)}\n'
+WIFI_ROWS_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml";onLoaded:item.attach(rootSetting)}\n'
+WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
+NET_TILES_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'
+NET_HOME_HOOK = ('Loader{id:netLoader;anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/net/NetHome.qml";onLoaded:item.attach(root)}\n'
+                 'function closePeqPanel(){return !!(netLoader.item&&netLoader.item.back())}\n'
+                 'function openNetPanel(k){if(netLoader.item)netLoader.item.openPanel(k)}\n')
+ALL_TRACKS_SHIM ='import "file:///system/vendor/sony-peq/ui/search" as Search\nSearch.AllTracks{}\n'
+DSEE_UI = 'file:///system/vendor/sony-peq/ui/dsee/'
+DSEE_ROW_HOOK = 'Loader{source:"%sDseeRow.qml";onLoaded:item.attach(rootSetting)}\n' % DSEE_UI
+BT_ROW_HOOK = 'Loader{source:"%sBtEffectsRow.qml";onLoaded:item.attach(rootSetting)}\n' % DSEE_UI   # r40
+DSEE_LIST_STATE = 'Loader{id:pmDsee;source:"%sDseeState.qml"}\n' % DSEE_UI
+BT_LIST_STATE = 'Loader{id:pmBt;source:"%sBtState.qml"}\n' % DSEE_UI   # r40
+PM_TEXT = 'file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js'
+DSEE_PAGE_HOOK = 'Loader{source:"%sDseePage.qml";onLoaded:item.attach(base,soundSettingHeader,pullDown,heading,typeImage,explanation,dseeHxSwitch)}\n' % DSEE_UI
+DCPHASE_PAGE_HOOK = 'Loader{source:"%sBtUnavailable.qml";onLoaded:item.attach(base,soundSettingHeader,dcPhaseLinearizerSwitch)}\n' % DSEE_UI   # r40
+
+
+def once(text, old, new):
+    assert text.count(old) == 1, (old[:60], text.count(old))
+    return text.replace(old, new)
+
+
+def patch(before, after, desc):
+    a = before.splitlines(keepends=True)
+    b = after.splitlines(keepends=True)
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    edits = [{'start': i1, 'delete': i2 - i1, 'insert': b[j1:j2]} for tag, i1, i2, j1, j2 in ops if tag != 'equal']
+    return {'description': desc, 'before_sha256': SHA(before), 'after_sha256': SHA(after), 'edits': edits}
+
+
+def write(name, before, after, desc):
+    p = patch(before, after, desc)
+    (OUT / name).write_text(json.dumps(p, indent=2, ensure_ascii=False))
+    print(f'{name}: {len(p["edits"])} edits, after {p["after_sha256"][:12]}')
+
+
+def drop_comment_lines(text):
+    """Delete whole-line // and /* */ comments and blank lines; code lines stay byte-identical."""
+    keep, block = [], False
+    for line in text.splitlines(keepends=True):
+        s = line.strip()
+        if block:
+            if '*/' in s:
+                block = False
+                assert s.endswith('*/'), line
+            continue
+        if s.startswith('/*'):
+            if '*/' not in s:
+                block = True
+                continue
+            assert s.endswith('*/'), line
+            continue
+        if s.startswith('//') or not s:
+            continue
+        keep.append(line)
+    return ''.join(keep)
+
+
+def drop_inline_comments(text):
+    """drop_comment_lines, then also // and /* */ comments after code on a line (outside strings)."""
+    out = []
+    for line in drop_comment_lines(text).splitlines(keepends=True):
+        body, nl = (line[:-1], '\n') if line.endswith('\n') else (line, '')
+        res, i, quote = '', 0, None
+        while i < len(body):
+            c = body[i]
+            if quote:
+                res += c
+                if c == '\\' and i + 1 < len(body):
+                    res += body[i + 1]; i += 2; continue
+                if c == quote: quote = None
+            elif c in '"\'':
+                quote = c; res += c
+            elif body.startswith('//', i):
+                break
+            elif body.startswith('/*', i):
+                end = body.find('*/', i + 2)
+                assert end >= 0, line
+                i = end + 2; continue
+            else:
+                res += c
+            i += 1
+        assert quote is None, line
+        res = res.rstrip()
+        if res.strip():
+            out.append(res + nl)
+    return ''.join(out)
+
+
+def fit_settings_list(text):
+    """r40: a settings list's 612 px maximum height down to 574 (the 72 px navigation bar)."""
+    import re
+    t, n = re.subn(r'(\b\w*[Ff]lickableAreaMaxHeight\s*:\s*)612\b', r'\g<1>574', text)
+    assert n == 1, n
+    return t
+
+
+def with_line(text, line):
+    """text with line added before its closing brace."""
+    lines = text.splitlines(keepends=True)
+    assert lines[-1].strip() == '}', lines[-1]
+    return ''.join(lines[:-1]) + line + lines[-1]
+
+
+def with_import(text, line):
+    """text with an import line added after its last leading import."""
+    lines = text.splitlines(keepends=True)
+    last = max(i for i, l in enumerate(lines[:40]) if l.lstrip().startswith('import '))
+    return ''.join(lines[:last + 1]) + line + ''.join(lines[last + 1:])
+
+
+def translated(text, url, pairs):
+    """r36: Patchman's English in Sony's language (ui/i18n): import the table, wrap each text."""
+    t = with_import(text, 'import "%s" as PmText\n' % url)
+    for old, new in pairs:
+        t = once(t, old, new)
+    return t
+
+
+def with_hook(text):
+    lines = text.splitlines(keepends=True)
+    assert lines[-1].strip() == '}', lines[-1]
+    return ''.join(lines[:-1]) + HOOK + lines[-1]
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    data = pathlib.Path(sys.argv[1]).read_bytes()
+    spec_json = json.loads((SRC / 'patches/player.json').read_text())
+    assert hashlib.sha256(data).hexdigest() == spec_json['input_sha256'], 'not the supported Walkman One player'
+    res = {r['offset']: r for r in spec_json['resources']}
+    sony = lambda off, compressed=True: ap.read(data, off, compressed)
+    v151 = lambda off: ap.edited(sony(off, res[off]['compressed']), json.loads((SRC / res[off]['patch']).read_text()))
+    OUT.mkdir(exist_ok=True)
+
+    # r2: status bar (player 0x5fefd6, on top of the v1.5.1 edit).
+    before = v151(6287318)
+    t = once(before, 'id: volumeBar\nobjectName: "removedVolumeBar"\nvisible: false\n', 'id: volumeBar\n')
+    t = once(t, 'when: volumeDisplayType == "Numeric"\nPropertyChanges { target: volumeBar; visible: false }\n',
+             'when: volumeDisplayType == "Numeric"\nPropertyChanges { target: volumeBar; visible: true }\n')
+    # The badge moves to the first row at 75% only while there is format text; without it (nothing
+    # playing), it keeps Sony's own position and size.
+    t = once(t, 'id: balanceIcon\nwidth: 114\n', 'id: balanceIcon\nx: soundQualityText.length ? 3 : 0\ny: soundQualityText.length ? -7 : 0\nscale: soundQualityText.length ? 0.75 : 1\ntransformOrigin: Item.TopLeft\nsmooth: true\nwidth: 114\n')
+    t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\n',
+             'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon ? 8 : 0\n')
+    # r16: while the network player is active, its format (from RightCluster) replaces Sony's.
+    t = once(t, 'Rectangle{\nwidth: 480\nheight: 54\n', 'Rectangle{\nid: volumeRect\nreadonly property string qualityText: extras.item && extras.item.netFormat ? extras.item.netFormat : soundQualityText\nreadonly property bool qualityHiRes: extras.item && extras.item.netFormat ? extras.item.netHiRes : isHighResolution\nwidth: 480\nheight: 54\n')
+    t = once(t, 'x: soundQualityText.length ? 3 : 0\ny: soundQualityText.length ? -7 : 0\nscale: soundQualityText.length ? 0.75 : 1\n',
+             'x: volumeRect.qualityText.length ? 3 : 0\ny: volumeRect.qualityText.length ? -7 : 0\nscale: volumeRect.qualityText.length ? 0.75 : 1\n')
+    t = once(t, 'text: soundQualityText\ncolor: isHighResolution ? viewstyle.textcolor.Y1 : viewstyle.textcolor.L1\n',
+             'text: volumeRect.qualityText\ncolor: volumeRect.qualityHiRes ? viewstyle.textcolor.Y1 : viewstyle.textcolor.L1\n')
+    # r40: Sony's BLUETOOTH (and USB AUDIO) label, in the same 114 px slot as the BALANCED badge, as
+    # the badge: on row 1 at 75% with the format text on row 2 under it, Sony's place and size when
+    # there is no format text (it took the row's left 114 px beside the text before).
+    t = once(t, 'id: outputTypeLabel\nwidth: 114\n', 'id: outputTypeLabel\nx: volumeRect.qualityText.length ? 3 : 0\ny: volumeRect.qualityText.length ? -7 : 0\nscale: volumeRect.qualityText.length ? 0.75 : 1\ntransformOrigin: Item.TopLeft\nsmooth: true\nwidth: 114\n')
+    t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon ? 8 : 0\n',
+             'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n')
+    write('5fefd6-status-bar.json', before, t,
+          'NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony\'s position and size. r40: Sony\'s BLUETOOTH and USB AUDIO labels the same way.')
+
+    # r39: Sony's navigation bar at Sony's own height (player 0x5ef44c, on top of the v1.5.1 edit,
+    # which made it 40 px): 72 px, as asked on the player (56 was tried: worse). Sony's windows size
+    # their screens to the space above their footer (mini player and bar), so the screens follow;
+    # Sony's fixed-layout screens tuned for v1.5.1's 40 px are fitted below (mini player, USB DAC).
+    before = v151(6222924)
+    t = once(before, 'id: navigationBar\ncolor: "black"\nwidth: parent.width\nheight: 40\n',
+             'id: navigationBar\ncolor: "black"\nwidth: parent.width\nheight: 72\n')
+    write('5ef44c-navigation-bar.json', before, t,
+          'NW-ZX300 r39: Sony\'s navigation bar at Sony\'s own 72 px (v1.5.1 made it 40 px); Sony\'s screens size themselves to the space above it.')
+
+    # r39: on Sony's sound effects (…FromPlayer) the mini player has only its buttons (Sony's own
+    # dispMode 1, 110 px rather than 158 with the title): with the 72 px bar the effects' content,
+    # laid out from the top, met the title row and the page dots over it. Sony's screenID does not
+    # tell bindings it changed: read at its signals.
+    before = v151(6210665)
+    t = once(before, 'property int dispMode: properties["dispMode"]\n',
+             'property int dispMode: properties["dispMode"] === 0 && basicPlayerControls.pmEffect ? 1 : properties["dispMode"]\n')
+    t = with_line(t, 'property bool pmEffect: false\n'
+                     'Connections{target:screenController;ignoreUnknownSignals:true;'
+                     'onScreenIDChanged:basicPlayerControls.pmEffect=/FromPlayer$/.test(String(screenController.screenID));'
+                     'onUpdateScreen:basicPlayerControls.pmEffect=/FromPlayer$/.test(String(screenController.screenID))}\n')
+    write('5ec469-mini-player.json', before, t,
+          'NW-ZX300 r39: on Sony\'s sound effect screens the mini player shows only its buttons (Sony\'s dispMode 1), so their content fits above it with the 72 px navigation bar.')
+
+    # r39: USB DAC (0x679458): with the 72 px bar its volume buttons ran under the bar (its parts are
+    # stacked from the top). The AVLS mark's row takes no room while the mark is hidden, and the
+    # level meter sits 4 px under the title, not 12.
+    before = sony(6788184)
+    t = drop_comment_lines(before)
+    t = once(t, 'property int peakMeterAreaTopMargin: 12\n', 'property int peakMeterAreaTopMargin: 4\n')
+    t = once(t, 'height: avls.height\n', 'height: avls.visible ? avls.height : 0\n')
+    # r40: llusbdac (llusbdac-zx300/): the Direct switch (Sony's SourceDirectSwitchButton) at the
+    # right of the title, and, while llusbdac is the route, Sony's format line and level meter fed
+    # from the module (ui/usbdac/UsbDacPage.qml sets streamingInfo and calls frameUpdate).
+    t = with_line(t, 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacPage.qml";'
+                     'onLoaded:{item.page=dacScreenBase;item.titleItem=titleArea}}\n')
+    write('679458-usb-dac.json', before, t,
+          'NW-ZX300 r39: USB DAC screen fits above the 72 px navigation bar: the hidden AVLS mark takes no room and the level meter is 8 px higher; whole-line comments removed to fit the slot. r40: loads ui/usbdac/UsbDacPage.qml (llusbdac\'s Direct switch; Sony\'s format line and level meter while llusbdac plays).')
+
+    # r40: Sony's Direct switch on the sound settings pages (the shared switch panel, 0x5fc962)
+    # shows on and is disabled while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml);
+    # Sony's own setting is never changed. Comments removed to fit the slot (682 bytes).
+    before = sony(0x5fc962)
+    t = drop_comment_lines(before)
+    t = with_line(t, 'Loader{source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml";onLoaded:item.attach(base,directSound)}\n')
+    write('5fc962-direct-switch.json', before, t,
+          'NW-ZX300 r40: Sony\'s Direct switch on the sound settings pages shows on and cannot be changed while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml); Sony\'s setting is untouched and shows again afterwards; comments removed to fit the slot.')
+
+    # r40: Sony's settings lists are at most 612 px tall, under Patchman's 100 px screen title from
+    # y 54: they reach y 766, past the top of the 72 px navigation bar (728), and Sony's screen clips
+    # them there, so their last row was cut (seen on Device Settings, 2026-11-30). 574 px ends at the
+    # bar. Settings itself (0x649c14) and Unit Information (0x65ba26) are in their own edits below;
+    # the language list (0x658e32) and the library icon list (0x632325) size themselves otherwise.
+    for off, name in [(0x65ad72, 'device-settings'), (0x66d09b, 'settings-list'),
+                      (0x66db67, 'settings-list'), (0x66f4ba, 'settings-list'), (0x690cf7, 'settings-list')]:
+        before = v151(off) if off in res else sony(off)
+        t = fit_settings_list(before)
+        write('%x-%s.json' % (off, name), before, t,
+              'NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).')
+    # r40: Language Settings (0x658e32): a fixed 501 px list from y 88 of the screen, then the
+    # Cancel / OK row (2 px down, the buttons 14 px into it, 62 px tall) ended at 667, past the
+    # screen's 662 (y 66 to the 72 px bar's 728); a 489 px list leaves Sony's 7 px under the buttons.
+    before = sony(0x658e32)
+    write('658e32-language.json', before, once(before, '        height: 501\n', '        height: 489\n'),
+          'NW-ZX300 r40: Language Settings fits above the 72 px navigation bar (its list 489 px, was 501, so Cancel and OK end above the bar).')
+
+    # r2: play/pause glyph size (external top-bar file).
+    before = (SRC / 'src/ui/topbar/PlaybackGlyph.qml').read_text()
+    t = once(before, '    readonly property var metrics: Layout.playbackMetrics(nativeName)\n',
+             '    readonly property var metrics: Layout.playbackMetrics(nativeName)\n'
+             '    // NW-ZX300 port: play and pause keep Sony\'s own pixel size instead of 22 px.\n'
+             '    readonly property bool nativeSize: nativeName === "stat_notify_audio_track_play.png" || nativeName === "stat_notify_audio_track_pause.png"\n')
+    t = once(t, '        inkHeight: Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n',
+             '        inkHeight: playback.nativeSize ? inkRect.height : Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n')
+    # r16: the network player's own play/pause state replaces Sony's while it plays or is paused.
+    t = once(t, '    property string nativeName: ""\n', '    property string nativeName: ""\n    property string overrideName: ""\n    onOverrideNameChanged: playbackRefresh.restart()\n')
+    t = once(t, '        nativeName = selected\n', '        nativeName = overrideName.length ? overrideName : selected\n')
+    write('PlaybackGlyph.json', before, t, 'NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player\'s play/pause state while it is active (overrideName).')
+    # r9: the battery indicator is Patchman v1.5's own file (ui/topbar/BatteryIndicator.qml), not a patch.
+    # r11 (high-gain mark) and r14 (Wi-Fi icon): RightCluster.json is written with the r14 edits below.
+
+    # r3: search hooks. Album and Folder lists are edited in place: whole-line
+    # comments are removed to make room, then one Loader line is added.
+    for off, name, what in ((6539201, '63c7c1-album-search.json', 'Album list'), (6561520, '641ef0-folder-search.json', 'Folder list (all eight levels)')):
+        before = sony(off)
+        write(name, before, with_hook(drop_comment_lines(before)),
+              f'NW-ZX300: {what} loads the search bar ({SEARCH_URL}); whole-line comments removed to fit the resource slot.')
+    # All Songs (qrc:/framework/AllTrackView.qml, 91 bytes) imports the external AllTracks.qml.
+    before = sony(6571755, False)
+    assert before.endswith('\nTrackView {\n  is_exist_initial_char: true\n}\n'), before
+    write('6446eb-all-songs.json', before, ALL_TRACKS_SHIM,
+          'NW-ZX300: All Songs is loaded from ui/search/AllTracks.qml (TrackView with the same setting, plus the search bar).')
+    # Artist list: Patchman's external Artists.qml (photo view) gets the same Loader line.
+    ext = {e['output']: e for e in spec_json['external']}['Artists.qml']
+    before = ap.edited(sony(ext['resource_offset']), json.loads((SRC / ext['patch']).read_text()))
+    write('Artists-search.json', before, with_hook(before), 'NW-ZX300: the Artist list (photo view) loads the search bar.')
+
+    # r4: Bluetooth receiver screen (0x694701, no root id) loads the Now Playing panel.
+    before = sony(6899457)
+    lines = drop_comment_lines(before).splitlines(keepends=True)
+    assert lines[-1].strip() == '}'
+    write('694701-bt-receiver.json', before, ''.join(lines[:-1]) + BTRX_HOOK + lines[-1],
+          'NW-ZX300: the Bluetooth receiver screen loads the Now Playing panel; whole-line comments removed to fit the slot.')
+    # r4/r5: the launcher starts the Bluetooth bridge and the list search helper
+    # next to Patchman's other helpers.
+    before = (SRC / 'src/runtime/player-launch.sh').read_text()
+    t = once(before, 'if [ -x /system/vendor/patchman/goto-target ]; then\n    /system/vendor/patchman/goto-target serve /db/MTPDB.dat /data/sony-peq/runtime </dev/null >/dev/null 2>&1 &\nfi\n',
+             'if [ -x /system/vendor/patchman/goto-target ]; then\n    /system/vendor/patchman/goto-target serve /db/MTPDB.dat /data/sony-peq/runtime </dev/null >/dev/null 2>&1 &\nfi\n'
+             '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n'
+             'if [ -x /system/vendor/patchman/btrx ]; then\n    /system/vendor/patchman/btrx </dev/null >/data/sony-peq/runtime/btrx.log 2>&1 &\nfi\n'
+             '# NW-ZX300 port: list search through Sony\'s media store (one per boot).\n'
+             'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n')
+    # Export the previous run's helper logs to the internal storage, with Patchman's other diagnostics.
+    t = once(t, 'for file in battery-diagnostic.json ', 'for file in btrx.log listsearch.log battery-diagnostic.json ')
+    # r14: the Wi-Fi daemon (wifid, setuid root).
+    t = once(t, 'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n',
+             'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n'
+             '# NW-ZX300 port: Wi-Fi daemon (setuid root, one per boot).\n'
+             'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n')
+    t = once(t, 'for file in btrx.log listsearch.log ', 'for file in btrx.log listsearch.log wifid.log ')
+    # r16: the network player (netplayd: signed-out YouTube Music and the DLNA receiver), as the
+    # player's own user (no root); its log starts afresh each boot.
+    t = once(t, 'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n',
+             'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n'
+             '# NW-ZX300 port: network player (YouTube Music, DLNA receiver; one per boot).\n'
+             'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n')
+    t = once(t, 'for file in btrx.log listsearch.log wifid.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log ')
+    # r23: Sony's own player when the HOLD switch is on at start-up, instead of when USB is
+    # connected (any USB power counted, a charger too). Sony's key service reads the switch from
+    # the key driver's module parameter; on the player it reads 1 with HOLD off and 0 with HOLD on.
+    # Missing or unreadable: Patchman's player, as without the switch.
+    t = once(t, 'for node in /sys/class/android_usb/android0/state /sys/class/power_supply/usb/online /sys/class/power_supply/usb/present; do\n'
+                '    [ -r "$node" ] || continue\n'
+                '    case "$(cat "$node" 2>/dev/null)" in\n'
+                '        CONFIGURED|CONNECTED|1) original usb "$@" ;;\n'
+                '    esac\n'
+                'done\n',
+             '# NW-ZX300 port: Sony\'s own player when HOLD is on at start-up (wm_key: 0 = on).\n'
+             'if [ "$(cat /sys/module/wm_key/parameters/hold_key_value 2>/dev/null)" = 0 ]; then\n'
+             '    original hold "$@"\n'
+             'fi\n')
+    # r28: the modified player (only it: `original` has exec'd Sony's player before this line) gets
+    # Patchman's hook (native/apphook.cpp), which lets the network player borrow Sony's music track
+    # and gives it the side buttons while it plays.
+    t = once(t, 'export LD_LIBRARY_PATH="/system/vendor/sony/lib:/system/lib:/usr/lib:/lib:$LD_LIBRARY_PATH"\n',
+             'export LD_LIBRARY_PATH="/system/vendor/sony/lib:/system/lib:/usr/lib:/lib:$LD_LIBRARY_PATH"\n'
+             '# NW-ZX300 port r28: the track hand-off and side-button hook (only the modified player gets it).\n'
+             'if [ -r /system/vendor/patchman/libpm_apphook.so ]; then\n'
+             '    export LD_PRELOAD="/system/vendor/patchman/libpm_apphook.so${LD_PRELOAD:+:$LD_PRELOAD}"\n'
+             'fi\n')
+    # r40: llusbdac (llusbdac-zx300/, native/llusbdac.cpp), setuid root: loads the USB DAC module once
+    # per boot with the saved route; its log is exported with the others.
+    t = once(t, 'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n',
+             'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n'
+             '# NW-ZX300 port r40: llusbdac, the low-latency USB DAC: loads its module once per boot (setuid root),\n'
+             '# so Sony\'s USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony\'s own.\n'
+             'if [ -x /system/vendor/patchman/llusbdac ]; then\n    /system/vendor/patchman/llusbdac </dev/null >/data/sony-peq/runtime/llusbdac.log 2>&1 &\nfi\n')
+    t = once(t, 'for file in btrx.log listsearch.log wifid.log netplayd.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log ')
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40).")
+
+    # r14: Settings (0x649c14, on top of the v1.5.1 edit) gets a Wi-Fi category after Bluetooth
+    # (ui/wifi/WifiRows.qml, Sony's own setting rows) and the Wi-Fi page as a panel, closed by
+    # Sony's back key through closePeqPanel() like the PEQ and sorting panels.
+    before = v151(6593556)
+    t = once(before, 'function closePeqPanel(){\nif(sortPanelLoader.active){\n',
+             'function openWifiPanel(){wifiPanelLoader.active=true}\n'
+             'function closePeqPanel(){\n'
+             'if(wifiPanelLoader.active){\nif(!wifiPanelLoader.item||wifiPanelLoader.item.close())wifiPanelLoader.active=false\nreturn true\n}\n'
+             'if(sortPanelLoader.active){\n')
+    t = once(t, '}\n}\nSettingItemCategory{\nid:functionCategory\n',
+             '}\n}\n' + WIFI_ROWS_HOOK + 'SettingItemCategory{\nid:functionCategory\n')
+    lines = t.splitlines(keepends=True)
+    assert lines[-1] == '}' or lines[-1].strip() == '}', lines[-1]
+    t = ''.join(lines[:-1]) + WIFI_PANEL_HOOK + lines[-1]
+    # r36: Sound gets a DSEE Ultimate checkbox row after Sound Settings (ui/dsee/DseeRow.qml).
+    t = once(t, 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n', DSEE_ROW_HOOK + BT_ROW_HOOK + 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n')
+    # r36: v1.5.1's Settings rows (Sorting Options, Cassette Screen, Parametric EQ) in Sony's language;
+    # r37: with Sony's "+viewstyle.empty_string", as Settings is made before Sony's translation loads.
+    t = translated(t, PM_TEXT, [
+        ('title:"Sorting Options"', 'title:PmText.t("Sorting Options")+viewstyle.empty_string'),
+        ('description:"Album order inside an artist"', 'description:PmText.t("Album order inside an artist")+viewstyle.empty_string'),
+        ('title:"Cassette Screen"', 'title:PmText.t("Cassette Screen")+viewstyle.empty_string'),
+        ('description:rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:"Show cassette while HOLD is on"):"Loading..."',
+         'description:PmText.t(rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:"Show cassette while HOLD is on"):"Loading...")+viewstyle.empty_string'),
+        ('title:"Parametric EQ"', 'title:PmText.t("Parametric EQ")+viewstyle.empty_string'),
+        ('description:"On / Off and .txt profiles"', 'description:PmText.t("On / Off and .txt profiles")+viewstyle.empty_string')])
+    # r40: llusbdac: while USB DAC mode plays through llusbdac (Direct on, on the USB DAC screen), the
+    # Direct Source row shows on, keeps its box, and cannot be changed (ui/usbdac/UsbDacDirect.qml);
+    # Sony's setting is untouched and shows again afterwards.
+    t = once(t, 'checked:isSourceDirectOn\nenabled:!is_usb_audio_connect\ncheckboxHideWhenDisabled:true\n',
+             'checked:isSourceDirectOn||pmLlOn\nenabled:!is_usb_audio_connect&&!pmLlOn\ncheckboxHideWhenDisabled:!pmLlOn\n')
+    t = with_line(t, 'property bool pmLlOn:pmLl.item?pmLl.item.on:false\n'
+                     'Loader{id:pmLl;source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml"}\n')
+    t = fit_settings_list(t)       # r40: the list fits above the 72 px navigation bar
+    write('649c14-wifi-settings.json', before, t,
+          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40).')
+
+    # r14: the top bar's wireless group shows Sony's Wi-Fi strength icon while Wi-Fi is connected
+    # (ui/topbar/WifiGlyph.qml), beside Sony's Bluetooth and NFC icons.
+    before = (SRC / 'src/ui/topbar/RightCluster.qml').read_text()
+    t = once(before, '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter }\n',
+             '            // NW-ZX300 port: at high gain (4.4 mm balanced), Sony\'s high-gain mark instead of the speaker, as in Sony\'s status bar.\n'
+             '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter; visible: !highGainMark.visible }\n'
+             '            // r16: 25% larger and cropped to its ink (22x18 at x 4, y 3 of the 30x28 image).\n'
+             '            Item {\n'
+             '                id: highGainMark\n'
+             '                objectName: "compactVolumeHighGain"\n'
+             '                anchors.verticalCenter: parent.verticalCenter\n'
+             '                visible: cluster.highGain && highGainImage.status === Image.Ready\n'
+             '                width: visible ? 28 : 0\n'
+             '                height: 23\n'
+             '                clip: true\n'
+             '                Image {\n'
+             '                    id: highGainImage\n'
+             '                    x: -5\n'
+             '                    y: -4\n'
+             '                    width: 38\n'
+             '                    height: 35\n'
+             '                    smooth: true\n'
+             '                    source: cluster.highGain ? cluster.imagePath + "ic_volumebar_input_balance_high.png" : ""\n'
+             '                }\n'
+             '            }\n')
+    # r16: a more compact cluster: 6 px between groups and between the wireless icons (8 before),
+    # and 2 px either side of the volume (6 before).
+    t = once(t, '    spacing: 8\n    height: 28\n', '    spacing: 6\n    height: 28\n')
+    t = once(t, '        height: cluster.height\n        spacing: 8\n', '        height: cluster.height\n        spacing: 6\n')
+    t = once(t, '        width: Math.ceil(volumeContent.implicitWidth) + 12\n', '        width: Math.ceil(volumeContent.implicitWidth) + 4\n')
+    t = once(t, '            hasWireless = found\n', '            if (wifiGlyph.enabledIcon) found = true\n            hasWireless = found\n')
+    # r16: the network player's state: its play/pause glyph, and its format for the status bar's text
+    t = once(t, 'import "HeaderLayout.js" as Layout\n', 'import "HeaderLayout.js" as Layout\nimport "../net"\n')
+    t = once(t, '    BatteryState { id: batteryState; visible: false }\n',
+             '    BatteryState { id: batteryState; visible: false }\n'
+             '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000 }\n'
+             '    readonly property string netFormat: netTop.active ? netTop.format : ""\n'
+             '    readonly property bool netHiRes: netTop.active && netTop.hiRes\n')
+    t = once(t, '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n    }\n',
+             '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n'
+             '        overrideName: netTop.active ? (netTop.playing ? "stat_notify_audio_track_play.png" : "stat_notify_audio_track_pause.png") : ""\n    }\n')
+    t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n',
+             '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n'
+             '        // NW-ZX300 port: Sony\'s Wi-Fi strength icon while Wi-Fi is connected.\n'
+             '        WifiGlyph {\n'
+             '            id: wifiGlyph\n'
+             '            imagePath: cluster.imagePath\n'
+             '            onEnabledIconChanged: wirelessRefresh.restart()\n'
+             '        }\n')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding.')
+
+    # r16: the network player on Home. The library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91,
+    # on top of the v1.5.1 edit) counts two more tiles in its pages and loads ui/net/LibraryTiles.qml,
+    # which draws them after Sony's in its own cells; the Home screen (qrc:/sid_0901_library/
+    # Contents.qml, 0x633519, uncompressed, not edited by v1.5.1; whole-line comments removed to make
+    # room) loads ui/net/NetHome.qml, opens its pages, and hands it Sony's back key.
+    before = v151(6258065)
+    t = once(before, 'property int icon_image_top_margin: 0\n', 'property int icon_image_top_margin: 0\nproperty int extraCount: 0\nproperty int baseCount: 0\n')
+    t = once(t, 'p.iconCount = base.list.count();\n', 'p.iconCount = (base.baseCount = base.list.count()) + base.extraCount;\n')
+    lines = t.splitlines(keepends=True)
+    assert lines[-1].strip() == '}', lines[-1]
+    write('5f7d91-net-tiles.json', before, ''.join(lines[:-1]) + NET_TILES_HOOK + lines[-1],
+          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them.')
+    before = sony(6501657, False)
+    lines = drop_comment_lines(before).splitlines(keepends=True)
+    assert lines[-1].strip() == '}', lines[-1]
+    write('633519-net-home.json', before, ''.join(lines[:-1]) + NET_HOME_HOOK + lines[-1],
+          'NW-ZX300: Home loads the network player (ui/net/NetHome.qml), opens its pages from the library tiles, and passes Sony\'s back key to them; whole-line comments removed to fit the slot.')
+
+    # r36: DSEE Ultimate. With its switch on (ui/dsee/DseeState.qml), Sound Settings (0x66ee00)
+    # names the DSEE HX row DSEE Ultimate and shows only On/Off, without the type; the DSEE HX page
+    # (0x678bb6) is relabelled and loses its type selection through ui/dsee/DseePage.qml. With the
+    # switch off both are Sony's. Comments are removed to make room in the resource slots.
+    before = sony(6745600)
+    t = drop_comment_lines(before)
+    t = once(t, 'title: qsTr("020102") + viewstyle.empty_string\n',
+             'title: pmDsee.item && pmDsee.item.on ? "DSEE Ultimate\u2122" : qsTr("020102") + viewstyle.empty_string\n')
+    t = once(t, 'description: hasFeatureVpt ? dispEnableText(dsee_hx_enabled) : dispTypeText(dsee_hx_enabled, dsee_hx_type)\n',
+             'description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt || pmDsee.item && pmDsee.item.on ? dispEnableText(dsee_hx_enabled) : dispTypeText(dsee_hx_enabled, dsee_hx_type)\n'
+             'enabled: !(pmBt.item && pmBt.item.bluetooth)\n')
+    # r40: on Bluetooth (ui/dsee/BtState.qml) the DSEE and DC Phase rows are disabled (Sony greys
+    # them) and say they are not supported: Sony's sound service runs neither on Bluetooth.
+    t = once(t, 'description: hasFeatureVpt ? dispEnableText(dc_phase_enabled) : dispTypeText(dc_phase_enabled, dc_phase_type)\n',
+             'description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt ? dispEnableText(dc_phase_enabled) : dispTypeText(dc_phase_enabled, dc_phase_type)\n'
+             'enabled: !(pmBt.item && pmBt.item.bluetooth)\n')
+    write('66ee00-dsee-list.json', before, with_line(t, DSEE_LIST_STATE + BT_LIST_STATE),
+          'NW-ZX300: with DSEE Ultimate on (ui/dsee/DseeState.qml), Sound Settings names the DSEE HX row DSEE Ultimate and shows On/Off without the type (r36); on Bluetooth the DSEE and DC Phase rows are disabled and say they are not supported (ui/dsee/BtState.qml, r40); comments removed to fit the slot.')
+    before = sony(6785974)
+    write('678bb6-dsee-page.json', before, with_line(drop_inline_comments(before), DSEE_PAGE_HOOK),
+          'NW-ZX300: with DSEE Ultimate on, the DSEE HX page is titled DSEE Ultimate, shows Sony\'s DSEE AI picture and has no type selection (ui/dsee/DseePage.qml, r36); on Bluetooth its switch is off and it says DSEE is not available (r40); comments removed to fit the slot.')
+    # r40: Sony's DC Phase Linearizer page (0x671aa1), built as the DSEE HX page: on Bluetooth its
+    # switch is off and it says the feature is not available (ui/dsee/BtUnavailable.qml).
+    before = sony(6757025)
+    write('671aa1-dc-phase-page.json', before, with_line(drop_inline_comments(before), DCPHASE_PAGE_HOOK),
+          'NW-ZX300: on Bluetooth the DC Phase Linearizer page\'s switch is off and it says the feature is not available (ui/dsee/BtUnavailable.qml, r40); comments removed to fit the slot.')
+    # r40: Sony's Source Direct / ClearAudio+ message on the sound settings pages (0x670eb3,
+    # SrcDirectOrClearAudioDialog) centred, as the Bluetooth panel's (ui/dsee/BtUnavailable.qml).
+    before = sony(0x670eb3)
+    write('670eb3-src-direct-dialog.json', before, once(before, 'horizontalAlignment: Text.AlignLeft\n', 'horizontalAlignment: Text.AlignHCenter\n'),
+          'NW-ZX300 r40: the Source Direct / ClearAudio+ message on the sound settings pages is centred, as the Bluetooth panel\'s.')
+
+    # r36: Patchman v1.5.1's own text in Sony's language (English, Traditional Chinese, Japanese;
+    # ui/i18n/PatchmanText.js). Its menu items and titles in Sony's screens, on top of the v1.5.1 edits:
+    # The two option menus already import v1.5.1's AudioPathLabels.js, which gets tr() (below):
+    # no second import fits 0x60eaae's slot.
+    for off, name, what, old, new in (
+            (0x60db93, '60db93-i18n.json', 'menu item Audio Path',
+             'menu_text:kind === 1 ? "Audio Path" : row.label', 'menu_text:kind === 1 ? PathLabels.tr("Audio Path") : row.label'),
+            (0x60eaae, '60eaae-i18n.json', 'menu items Go to and Audio Path',
+             'list_data: go ? "Go to" : nav ? "Audio Path" : label', 'list_data: go ? PathLabels.tr("Go to") : nav ? PathLabels.tr("Audio Path") : label')):
+        before = v151(off)
+        assert 'AudioPathLabels.js" as PathLabels' in before, hex(off)
+        write(name, before, once(before, old, new), f'NW-ZX300: v1.5.1\'s {what} in Sony\'s language (AudioPathLabels.js tr(), ui/i18n, r36).')
+    for off, name, what, pairs in (
+            (0x631b5e, '631b5e-i18n.json', 'Audio Path title',
+             [('text: "Audio Path" + viewstyle.empty_string', 'text: PmText.t("Audio Path") + viewstyle.empty_string')]),
+            (0x83c118, '83c118-i18n.json', 'Audio Path screen title',
+             [('property string screen_title: "Audio Path"', 'property string screen_title: PmText.t("Audio Path") + viewstyle.empty_string')]),
+            (0x647534, '647534-i18n.json', 'cassette Remaining label',
+             [('text:"Remaining · " + screen.modRemaining', 'text:PmText.t("Remaining · ") + viewstyle.empty_string + screen.modRemaining')]),
+            (0x65ba26, '65ba26-i18n.json', 'Unit Information row Installed patch',
+             [('title: "Installed patch"', 'title: PmText.t("Installed patch") + viewstyle.empty_string')])):
+        before = v151(off)
+        tight = off == 0x631b5e     # comments go to make room in this slot
+        t = translated(drop_inline_comments(before) if tight else before, PM_TEXT, pairs)
+        fit = off == 0x65ba26       # r40: its list fits above the 72 px navigation bar
+        if fit: t = fit_settings_list(t)
+        write(name, before, t,
+              f'NW-ZX300: v1.5.1\'s {what} in Sony\'s language (ui/i18n/PatchmanText.js, r36)'
+              + ('; comments removed to fit the slot.' if tight else '.')
+              + (' r40: the list fits above the 72 px navigation bar (at most 574 px, was 612).' if fit else ''))
+    # Its own screens (payload files in sony-peq/ui, next to ui/i18n):
+    local = 'i18n/PatchmanText.js'
+    before = (SRC / 'src/ui/AudioPathLabels.js').read_text(encoding='utf-8')
+    t = once(before, '.pragma library\n', '.pragma library\n.import "%s" as PmText\n' % local)
+    t = once(t, 'kind(value,translated)===1 ? "Audio Path" :', 'kind(value,translated)===1 ? PmText.t("Audio Path") :')
+    t += '// NW-ZX300 port (r36): Patchman text in Sony\'s language for the QML that imports this file.\nfunction tr(text) {\n    return PmText.t(text)\n}\n'
+    write('AudioPathLabels-i18n.json', before, t, 'NW-ZX300: AudioPathLabels.js names the Audio Path menu item in Sony\'s language and gives its importers tr() (ui/i18n/PatchmanText.js, r36).')
+    # r37: each binding also reads pmLang (Sony's viewstyle.empty_string, when there is one), so it
+    # is evaluated again when Sony's translation is loaded or changed, like Sony's own text.
+    LANG = '    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""\n'
+    for src, name, pairs in (
+            ('src/ui/PeqPanel.qml', 'PeqPanel-i18n.json', [
+                ('    id: panel\n', '    id: panel\n' + LANG),
+                ('text: "Parametric EQ"', 'text: PmText.t("Parametric EQ") + pmLang'),
+                ('text: "Back"', 'text: PmText.t("Back") + pmLang'),
+                ('text: panel.eqEnabled ? "PEQ On" : "PEQ Off"', 'text: (panel.eqEnabled ? PmText.t("PEQ On") : PmText.t("PEQ Off")) + pmLang'),
+                ('text: panel.selected.length ? panel.selected : "No profile selected"', 'text: (panel.selected.length ? panel.selected : PmText.t("No profile selected")) + pmLang'),
+                ('text: "Load profile (.txt)"', 'text: PmText.t("Load profile (.txt)") + pmLang'),
+                ('text: "Refresh"', 'text: PmText.t("Refresh") + pmLang'),
+                ('text: "No .txt profiles in PEQ"', 'text: PmText.t("No .txt profiles in PEQ") + pmLang'),
+                ('text: panel.message.length ? panel.message : "Tap a profile to load and enable it."',
+                 'text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Tap a profile to load and enable it.")) + pmLang')]),
+            ('src/ui/SortingOptions.qml', 'SortingOptions-i18n.json', [
+                ('    id: panel\n', '    id: panel\n' + LANG),
+                ('text: "Sorting Options"', 'text: PmText.t("Sorting Options") + pmLang'),
+                ('text: "Albums inside an artist"', 'text: PmText.t("Albums inside an artist") + pmLang'),
+                ('                    text: modelData\n', '                    text: PmText.t(modelData) + pmLang\n'),
+                ('text: panel.message.length ? panel.message : "Albums without a year stay at the end of year order."',
+                 'text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Albums without a year stay at the end of year order.")) + pmLang'),
+                ('text: "Back"', 'text: PmText.t("Back") + pmLang')]),
+            ('src/ui/AudioPath.qml', 'AudioPath-i18n.json', [
+                ('    id: panel\n', '    id: panel\n' + LANG),
+                ('liveTitle || "No track information"', '(liveTitle || PmText.t("No track information")) + pmLang'),
+                ('text: "Audio Path"', 'text: PmText.t("Audio Path") + pmLang'),
+                ('text: modelData.label;', 'text: PmText.t(modelData.label) + pmLang;'),
+                ('text: modelData.value;', 'text: PmText.value(modelData.value) + pmLang;'),
+                ('text: "Format text is reported by Sony. Output stream format is not verified. PEQ status shows configuration, not proof of live processing."',
+                 'text: PmText.t("Format text is reported by Sony. Output stream format is not verified. PEQ status shows configuration, not proof of live processing.") + pmLang')]),
+            ('src/ui/GoToNavigator_v11.qml', 'GoToNavigator-i18n.json', [
+                ('    id:nav\n', '    id:nav\n' + LANG),
+                ('Text {text:"Go to";', 'Text {text:PmText.t("Go to")+nav.pmLang;'),
+                ('text:modelData;color:"white";font.family:nav.fontFamily;font.pixelSize:23', 'text:PmText.t(modelData)+nav.pmLang;color:"white";font.family:nav.fontFamily;font.pixelSize:23'),
+                ('text:nav.message || "Opening library...";', 'text:PmText.t(nav.message || "Opening library...")+nav.pmLang;'),
+                ('text:"Cancel";', 'text:PmText.t("Cancel")+nav.pmLang;')])):
+        before = (SRC / src).read_text(encoding='utf-8')
+        write(name, before, translated(before, local, pairs), f'NW-ZX300: {src.split("/")[-1]} in Sony\'s language, following a change of language (ui/i18n/PatchmanText.js, r36, r37).')
+
+
+if __name__ == '__main__':
+    main()

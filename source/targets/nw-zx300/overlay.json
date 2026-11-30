@@ -1,0 +1,665 @@
+{
+  "description": "NW-ZX300 changes on top of the Patchman v1.5.1 payloads. Applied by tools/build-zx300.py; every input and output is hash-checked. Patches are regenerated with targets/nw-zx300/make-patches.py.",
+  "changes": [
+    "Sony's volume bar is shown again along the top edge (Numeric volume mode), as in the original firmware.",
+    "With the 4.4 mm balanced jack, the BALANCED badge sits on a first row at 75% size and the audio format text on a second row, instead of overlapping.",
+    "The play and pause status glyphs are drawn at Sony's own pixel size (pause 18 px instead of 22 px).",
+    "With the 4.4 mm balanced output at high gain, the top bar's volume shows Sony's high-gain mark instead of the speaker, as Sony's status bar does.",
+    "Battery: Patchman v1.5's battery icon (a battery outline with a white fill and the percentage inside, charging mark and FULL beside it) instead of v1.5.1's half-ring, a little smaller in the top bar.",
+    "Search bar on the Album, Artist, All Songs and Folder lists, in Sony's button style: Sony's keyboard or Patchman's Zhuyin keyboard (candidates from Sony's own Chinese input dictionary on the player, filtered by tone with a table from Unicode's Unihan, traditional characters first); Album, Artist and All Songs ask Sony's own media-store search through Patchman's listsearch helper (case, width and kana ignored), Folder lists filter their own rows; results are drawn by the list's own Sony rows (cover art, counts, the … menu).",
+    "Battery percentage filtered from the kernel's voltage-based value: no jump at plug-in, no rise on battery, no fall on the charger, gradual steps, 100 only at Full.",
+    "Bluetooth receiver: while a phone is connected, Sony's connection screen fills the upper half and the lower half shows the phone's track with Sony's Now Playing controls (the player's own transport buttons, Sony's seek bar, which can be dragged to seek) and the phone's volume keys as in Sony's volume dialog; Patchman's btrx bridge to Sony's BtPlayerService.",
+    "Wi-Fi (r14): Settings has a Wi-Fi category after Bluetooth. Settings ▸ Wi-Fi is laid out as Sony's Bluetooth screen and built from Sony's own parts (title bar, setting row switch, search button with Sony's searching animation, list rows and separators): turn Wi-Fi on or off, search, join a network with Sony's keyboard, connect to or forget a saved one. Patchman's wifid (setuid root, started with the player) loads the Wi-Fi modules built from Sony's NW-ZX300 GPL kernel source, runs wpa_supplicant and DHCP, and remembers the networks and the switch.",
+    "Top bar (r14): while Wi-Fi is connected, Sony's own Wi-Fi strength icon (stat_sys_wifi_active_signal_level_1..4.png) beside Bluetooth.",
+    "Battery (r14): when the charger reports Full, the battery says FULL inside instead of 100%, instead of beside it.",
+    "Wi-Fi (r15): turning Wi-Fi off and on again works every time. The fault was the DHCP client, not the driver: wifid stopped only the client its pid file named, so older ones outlived Off, stayed bound to the old interface and kept On from starting a new one, and each extra client wiped the address as it started. wifid now finds every udhcpc on wlan0 by its command line, stops them all at Off, never starts a second, and starts a new one if wlan0 is recreated under it. The driver stays loaded across Off and On (no reload). If the player joins but gets no address within 20 s, wifid restarts DHCP, and 20 s later restarts the radio with the driver reloaded. Failures add the kernel's Wi-Fi lines to wifid.log (lines that could name a network are left out).",
+    "Network player (r16): two tiles on Home after Sony's own, YouTube Music and DLNA, drawn as the theme's tiles. Patchman's netplayd (started with the player, as the player's user) does the work. YouTube Music, signed out: YouTube Music's own home, search, albums, playlists and artists as Sony's lists; a song from an album or playlist plays on through it, a song from Home or search plays YouTube Music's radio of it; AAC 128 kbit/s through the headphone output. When YouTube asks the player to prove it is not a bot, playback stops and says so; nothing tries to get around it. DLNA: a UPnP MediaRenderer on Wi-Fi (shown as “Walkman NW-ZX300”) for BubbleUPnP and other controllers: FLAC, ALAC, WAV, MP3, AAC, Ogg Vorbis, gapless next track, seek, events; above 48 kHz is converted to 44.1 or 48 kHz. Sony's player is paused when the network player takes the output, and the network player lets go when Sony's player starts.",
+    "Top bar (r16): 6 px between groups and between the wireless icons (8 before), 2 px either side of the volume (6 before); the Wi-Fi icon cropped to its ink (Sony's image leaves 14 px empty); Sony's high-gain mark 25% larger, cropped to its ink.",
+    "Battery (r16): 22 px high instead of 24, the text at 80% of the volume digits' size, FULL and the percentage centred on their letters.",
+    "Network player (r17): the YouTube Music and DLNA pages open on the window's top-most item (as Patchman's keyboards do; r16 put them on Sony's player window, where they were created but not seen), with a diagnostic line per opening in /data/sony-peq/runtime/net-diag.txt; the format is written as Sony's status bar writes it (\"FLAC 96 kHz / 24 bit\", \"AAC 128 kbps\"); netplayd leaves a half-written command file for the next round.",
+    "Network player (r18): the page closes when Sony leaves Home (r17 left it over Now Playing and every other screen), and while it is open a touch area over Sony's Back button takes Back for it (up a level, then closed); Sony's player window is looked up when it is needed (r16/r17 kept Sony's hidden start-up window, so Sony's player could not be paused for the network player); the duration at the end of YouTube's search rows is no longer taken for the album; YouTube's refusal message wraps.",
+    "YouTube sign-in (r19): YouTube Music ▸ Sign in opens a page on the Walkman, on Wi-Fi, with a 6-digit code; on a phone or computer the owner pastes their YouTube cookies there, and that browser prepares YouTube's TV player code with yt-dlp's solver scripts (yt-dlp/ejs) — the step the Walkman has too little memory for. Signed in, songs are asked for with YouTube's TV client and the owner's session, and their stream addresses are completed on the Walkman by QuickJS-ng (about 5 s and 56 MB a song, capped at 90 MB) from the prepared player; Home and search are the owner's. The page closes with the screen, after 15 minutes or after 5 wrong codes; Sign out and the remover delete the cookies.",
+    "YouTube sign-in (r20): signed-in songs play. YouTube refused r19's TV client with \"The page needs to be reloaded.\" because it did not say which device it runs on; netplayd now asks as yt-dlp's tv_samsung client (yt-dlp PR 17723: Samsung, UKS9800, Tizen 2.4.0, its User-Agent), with the account's session id (from YouTube's TV page) in the Authorization header and the visitor id, as YouTube's apps send them. The solver reads the solver scripts and the prepared player itself (no copies in netplayd or in /tmp), runs under a 64 MB heap limit as the low-memory killer's first choice (netplayd itself after it, Sony's player last), and starts only with about 96 MB spare: a solve beside Sony's player at the same priority very likely restarted the Walkman once in testing. On the player: 4.2 s, QuickJS 51 MB, at least 61 MB still free. The sign-in screen's hint hides once it is done.",
+    "YouTube sign-in (r21): signed-in songs start in about half a second of solving instead of five, and need about 8 MB instead of 51 MB. r20 compiled YouTube's 3.6 MB prepared player for every song, which beside Sony's player and Wampy left too little memory (r20's 96 MB check then refused every song); r21 compiles it once per player version to QuickJS bytecode (source and debug information stripped, 2.5 MB, kept beside the prepared player) and each song loads that and calls the two functions; yt-dlp's solver library now runs only in the owner's browser. Memory checks: 56 MB spare for the one-off compile, 24 MB for a song; when memory is short or QuickJS is stopped for memory, the song says so and nothing falls back to signed-out playback. During YouTube's rollouts, a player version that is not yet prepared uses the newest prepared one (the Sign in row turns red). On the player: compile 4.1 s once, solve 0.45 s, stream open 2.1 s.",
+    "Network player (r22): on r21 the first signed-in song after start-up got stuck on Loading: the kernel's low-memory killer stopped the one-off compile and, in the same pass, netplayd itself (this kernel's first level, under 48 MB of free and cached memory, takes every process at oom_score_adj 15 or more, and r20 had set netplayd to 300). netplayd now keeps the player's priority (0) and only QuickJS asks to go first; netplayd serve runs the daemon in a child and starts it again if it is killed (5 times in 10 minutes at most); signed in with a prepared player not yet compiled, it compiles it in the background two minutes after start once 64 MB are spare, so the first song does not have to; solver scripts a killed solver left in /tmp are removed at start.",
+    "Start-up (r23): Sony's own player starts when the HOLD switch is on at start-up, instead of when USB is connected (upstream Patchman counted any USB power, a charger too). The launcher reads the switch as Sony's key service does, from the key driver's parameter /sys/module/wm_key/parameters/hold_key_value (1 = off, 0 = on, measured on the player); if it cannot be read, Patchman's player starts. A crash in the same boot still falls back to Sony's player, and a USB-connected start still defers the first-start playback check.",
+    "Network player (r24): Recently played, Favorites and search history (kept on the Walkman in /data/sony-peq/runtime/ytm-library.json); press and hold a row for Play next, Add to queue and Add to / Remove from favorites (an album's or playlist's songs are queued); Now Playing has Add to favorites and Up next (the queue, with an Autoplay switch: YouTube Music's suggestions follow when a queue ends); Search opens the history first. Sony's navigation bar: Back is drawn with Sony's enabled image while a page is open (Sony greys it on Home); the go-to-player button opens the network player's Now Playing while it plays; Sony's dialogs (the Options menu) are no longer drawn under the page, which steps aside while one is open. Pages slide in, Now Playing slides up. netplayd holds a wake lock while it loads and plays (the Walkman suspended with the screen off and aplay died: 'Broken pipe') and opens the output again if it fails; the Sign in row shows the account's name again after a restart.",
+    "Network player (r25): with the screen off playback stalled until the screen came on: netplayd's aplay used hw:0,4, the MT8590's low-power path driven by a Cortex-M4 coprocessor that stops answering ('CM4 not respond?') unless Sony's sound service manages it; netplayd now plays to hw:0,0 (the codec's hi-res output) first. Sony's go-to-player button opens the network player's Now Playing on any screen whenever the network player played last (the navigation bar on screen is found each time). The YouTube Music and DLNA pages sit in Sony's main window under its popup, dialog and overlay layers, so Sony's Options menu opens over the page as over Sony's screens (r24 hid the page). Seeking: the bar stays where it was let go until playback gets there, and netplayd reports the target at once. Drag Now Playing down to dismiss it. Sony's own icons: its Bookmark option icon for Favorites and the favourite options, its Recently added filter icon for Recently played, its Add to playlists icon for Play next and Add to queue.",
+    "Network player (r26): the sound goes through Sony's own sound service when it can, so Sony's sound processing applies (DSEE HX, the EQs, DC Phase, Vinyl processor, Patchman's PEQ) and the service routes it: sstrack (native, built like btrx against libSoundService.so) plays netplayd's PCM as a music track of its own, with the calls and track settings of Sony's own line-in player (AudioInPlayerExhal). The service has one music track, which Sony's player keeps while paused once it has played since start-up; then sstrack is refused at once and netplayd plays through aplay as in r25. sstrack deletes its track on every exit (end of input, SIGTERM, crash signals) and netplayd stops it with SIGTERM, never SIGKILL first. Now Playing adds 'Sony sound processing' to the format while it applies; netplay.conf sound_service=off turns it off.",
+    "Network player (r27): the Walkman stays awake while a computer is connected (USB configured): with the screen off and no wake lock its autosleep suspended even on USB, and suspending turned the USB PHY off, so the computer lost the Walkman (adb and mass storage) whenever the screen went off. netplayd holds a wake lock (patchman-usb) while /sys/class/android_usb/android0/state is CONFIGURED; a charger alone never configures USB, so the Walkman still sleeps on a charger; netplay.conf usb_awake=off turns it off. sstrack is rebuilt from its source without the PlayerService suspend experiment (unsafe: a second 'MusicPlayerNode' controller is a separate one, and its orphan was followed by a restart by Sony's fr_job), so Sony's sound processing still applies only when Sony's player does not hold the music track.",
+    "Network player (r28): Sony's sound processing for YouTube Music and the DLNA receiver, and the side buttons. Patchman's hook (native/apphook.cpp, libpm_apphook.so), preloaded into the modified player only, finds Sony's FunctionMgr and key objects through the Qt calls the app imports (string connect, QMetaObject::activate). Before netplayd opens its sound-service track it asks the app for 'no function' (kFuncNone), which closes Sony's player and frees the one music track, keeping its resume point; 1.5 s after the network player lets the track go, the app's music function comes back and Sony's player reopens paused where it was. The app's boot function is stored as music again, so a restart starts Sony's player as usual. While something plays or is paused in the network player, the side buttons play/pause, next and previous control it (holding next or previous seeks 5 s per repeat); volume and HOLD stay Sony's. A song picked in Sony's player stops the network player first; the app's own requests for its player (after its database check, back from Settings) are held back while the network player plays.",
+    "Network player (r29): on r28 a resume right after a pause could find Sony's app still reopening its player; it answered 'not now' to the request for no function, so Sony's player kept its function (the network player still got the track, since a reopened player takes it only when it plays). The hook now asks again every 2 s while the network player holds the track, and a song picked in Sony's player stops the network player first whenever the network player asked for the track, not only once the app had switched.",
+    "Network player (r30): r28-r29 switched Sony's app to 'no function' to free the music track; the app treats that like USB mass storage (a database update on every switch, with a computer connected the SD card handed over and back with a 'not removed safely' dialog), and a pause and resume chained the updates into a loop. The hook no longer switches functions and netplayd no longer asks: sstrack is used when the track is free (until Sony's player has played since start-up), aplay otherwise, as in r27. The side buttons stay (play/pause, next, previous, hold to seek) and a song picked in Sony's player while sstrack holds the track stops the network player first.",
+    "Network player (r31): Sony's sound processing for YouTube Music and the DLNA receiver again. When Sony's player holds the music track, Patchman's hook in Sony's app pauses and suspends Sony's player through the app's own audio-player requests (reqPause, reqSuspend: what the app does during its database update; the player closes and keeps its place), netplayd's sstrack gets the track, and 1.5 s after the network player pauses or stops the hook resumes Sony's player (reqResume), paused where it was. No function switch, so no database update. While the track is the network player's, Sony's own requests to play, open, seek or skip first stop the network player and resume Sony's player; the app's own resume is held back until then.",
+    "Network player (r32): on r31 a resume a few seconds after a pause could fall back to the headphone output: right after Sony's player reopened, sstrack's track request was left unanswered instead of refused, so netplayd did not ask Patchman's hook to suspend Sony's player. netplayd now asks before every sstrack start, retries on a refusal or no answer, and gives an unanswered sstrack longer to end before killing it.",
+    "Network player (r33): a skip or a seek no longer lets the end of the last song be heard (sstrack flushes on SIGUSR1: its pipe is read away and its track's queue dropped; aplay is restarted). Now Playing answers a tap at once (the page changes its own state and reads netplayd's more often after a command; netplayd publishes state changes within 0.2 s and says paused before it closes the output). Shuffle and repeat buttons with Sony's own images (shuffle reorders the songs after the current one and can put them back; repeat off, all, one; both kept in netplay.conf). Up next is laid out as Sony's own playing list.",
+    "Network player (r34): shuffle and repeat use the images Sony's player screen draws (its simple-mode set: crossed arrows, a rectangular loop), and Up next is titled Up next (Sony's own title string is translated only in its own file).",
+    "Network player (r35): shuffle and repeat in Now Playing are drawn as Patchman draws them on Sony's player screen (crossed arrows, a rectangular loop, 1 for one song; white when on); Sony's own images are an older style.",
+    "DSEE Ultimate (r36): with DSEE HX on in Sony's sound settings, the music goes through the NW-ZX500's DSEE AI engine instead of the ZX300's DSEE HX. The engine and its model are Sony's ZX500 audio HAL (Effect*DPFDSX in audio.primary.icx1295.so) and DseeAi_ICX1295.bin, taken from the builder's own NW-ZX500 firmware by tools/zx500-dsee.py and never kept in the tree. libpm_dsee.so (native/dsee.cpp, native/dsxload.h) is installed as sony-peq/preload/SoundServiceFw.so, which Patchman's hagodaemon wrapper already preloads into Sony's sound service; it loads the HAL with its own loader (Android packed relocations, softfp math bridges) and takes over the nine Effect*DSX calls libSoundServiceFw.so makes through its PLT. Sony's ZX300 engine stays configured, and any unexpected format, rate or error sends the audio back to it. Its switch is Settings > Sound > DSEE Ultimate (ui/dsee/DseeRow.qml, a Sony checkbox row after Sound Settings), stored in /data/sony-peq/runtime/dsee-ultimate.txt (1 on, the default; 0 off) and read by the sound service when a track starts and every 0.75 s while it plays. While it is on, Sound Settings calls the DSEE HX row DSEE Ultimate with On/Off only, and the DSEE HX page (ui/dsee/DseePage.qml) is titled DSEE Ultimate, shows Sony's DSEE AI picture and has no type selection; while it is off both screens are Sony's. Measured on the ZX300: 30% of one core at 1.04 GHz, against 11.5% for DSEE HX.",
+    "Languages (r36): Patchman's own text follows Sony's language setting in English, Traditional Chinese and Japanese (other languages show English). ui/i18n/Tr.js finds the language from one string of Sony's own translation (qsTranslate of the DSEE HX screen's On) and tables give each English text in Traditional Chinese and Japanese, with Sony's own words where Sony has the term (演出者/アーティスト, 專輯/アルバム, 程式庫/ライブラリー, 均衡器/イコライザー). ui/i18n/PatchmanText.js covers v1.5.1's PEQ, Audio Path, Go to, sorting and cassette text, its menu items and Settings rows in Sony's screens (resources 0x60db93, 0x60eaae, 0x631b5e, 0x83c118, 0x647534, 0x65ba26, 0x649c14), and the port's search and Bluetooth receiver; Wi-Fi and the network player have their own tables; DSEE Ultimate uses the NW-ZX500's own name and description.",
+    "Fixes (r37), from r36 on the player: turning DSEE Ultimate off in Settings left Sound Settings and the DSEE HX page showing DSEE Ultimate, because Sony keeps those screens alive and they had read the switch once; they now read it again when shown and every second while visible. v1.5.1's Settings rows (Parametric EQ, Sorting Options, Cassette Screen) stayed in English, because Settings is made before Sony's translation is loaded; Patchman's text now follows Sony's \"+ viewstyle.empty_string\" signal, as Sony's own does. The DSEE Ultimate row's description ran past the screen edge: Sony's row descriptions do not wrap, so it now carries line breaks as Sony's own do (measured with the player's fonts).",
+    "Screen off while the network player plays (r38): while Patchman's hook had Sony's player suspended so YouTube Music or DLNA could play through Sony's sound processing, Sony's app thought nothing was playing; 10 s after the screen timed out its auto-sleep sequence waited for the suspended player to close, which never came, and the app then ignored the power key (only USB woke the screen). The hook (native/apphook.cpp, libpm_apphook.so) now votes through Sony's PowerSave slot as Sony's own music source does: playing (no auto-sleep) while it holds the sound track, paused when it gives it back.",
+    "Navigation bar (r39): Sony's navigation bar is Sony's own 72 px again (Patchman v1.5.1 made it 40 px; player resource 0x5ef44c). Sony's windows size their screens to the space above the mini player and the bar, so every screen follows. Sony's screens laid out for v1.5.1's 40 px are fitted: on the sound effects the mini player shows only its buttons (0x5ec469), and the USB DAC screen's hidden AVLS row takes no room (0x679458). The network player's page and its buttons over Sony's bar use the bar's height."
+  ],
+  "player": {
+    "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
+    "output_sha256": "e690178755fd7a5dd1c51160cc66f3c19b62e4bb7bcf8eb7786a2259cb20c7f5",
+    "resources": [
+      {
+        "offset": 6287318,
+        "slot": 2208,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/5fefd6-status-bar.json"
+      },
+      {
+        "offset": 6222924,
+        "slot": 2759,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/5ef44c-navigation-bar.json"
+      },
+      {
+        "offset": 6210665,
+        "slot": 1943,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/5ec469-mini-player.json"
+      },
+      {
+        "offset": 6788184,
+        "slot": 2612,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/679458-usb-dac.json"
+      },
+      {
+        "offset": 6539201,
+        "slot": 3886,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/63c7c1-album-search.json"
+      },
+      {
+        "offset": 6561520,
+        "slot": 3438,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/641ef0-folder-search.json"
+      },
+      {
+        "offset": 6571755,
+        "slot": 95,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/6446eb-all-songs.json"
+      },
+      {
+        "offset": 6899457,
+        "slot": 1708,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/694701-bt-receiver.json"
+      },
+      {
+        "offset": 6593556,
+        "slot": 4859,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/649c14-wifi-settings.json"
+      },
+      {
+        "offset": 6258065,
+        "slot": 4222,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/5f7d91-net-tiles.json"
+      },
+      {
+        "offset": 6501657,
+        "slot": 5753,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/633519-net-home.json"
+      },
+      {
+        "offset": 6745600,
+        "slot": 1596,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/66ee00-dsee-list.json"
+      },
+      {
+        "offset": 6785974,
+        "slot": 1950,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/678bb6-dsee-page.json"
+      },
+      {
+        "offset": 6757025,
+        "slot": 1973,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/671aa1-dc-phase-page.json"
+      },
+      {
+        "offset": 6753971,
+        "slot": 936,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/670eb3-src-direct-dialog.json"
+      },
+      {
+        "offset": 6663538,
+        "slot": 3252,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/65ad72-device-settings.json"
+      },
+      {
+        "offset": 6738075,
+        "slot": 2764,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/66d09b-settings-list.json"
+      },
+      {
+        "offset": 6740839,
+        "slot": 1973,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/66db67-settings-list.json"
+      },
+      {
+        "offset": 6747322,
+        "slot": 2428,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/66f4ba-settings-list.json"
+      },
+      {
+        "offset": 6884599,
+        "slot": 1791,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/690cf7-settings-list.json"
+      },
+      {
+        "offset": 6655538,
+        "slot": 2308,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/658e32-language.json"
+      },
+      {
+        "offset": 6347667,
+        "slot": 1689,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/60db93-i18n.json"
+      },
+      {
+        "offset": 6351534,
+        "slot": 2896,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/60eaae-i18n.json"
+      },
+      {
+        "offset": 6495070,
+        "slot": 923,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/631b5e-i18n.json"
+      },
+      {
+        "offset": 8634648,
+        "slot": 5772,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/83c118-i18n.json"
+      },
+      {
+        "offset": 6583604,
+        "slot": 3918,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/647534-i18n.json"
+      },
+      {
+        "offset": 6666790,
+        "slot": 2319,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/65ba26-i18n.json"
+      },
+      {
+        "offset": 6277474,
+        "slot": 682,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/5fc962-direct-switch.json"
+      }
+    ]
+  },
+  "members": {
+    "topbar-playbackglyph": {
+      "input_sha256": "378a3baeacc6fd99964012e89bf5b93d788c560b2d7c2af8e86a5fbe3b7da3aa",
+      "output_sha256": "ccdf1c99878fee58963f8a2de16836b6a3b8ce9f8335b2dc5d3d38e30b4ba638",
+      "patch": "targets/nw-zx300/patches/PlaybackGlyph.json"
+    },
+    "topbar-batteryindicator": {
+      "input_sha256": "233112513ea117e2946ece5088d6f44c6b92c72d70bbe5670aa9c8ab41eee939",
+      "output_sha256": "217cbc553727c5ac10d875e421f4bbea6a51ade4099b65265500f746b4a6151b",
+      "source": "targets/nw-zx300/ui/topbar/BatteryIndicator.qml"
+    },
+    "photo-view": {
+      "input_sha256": "3c3c872290d110bbd05a9b93ce417badce84faa1c98caaa144cfbb408825f0ea",
+      "output_sha256": "e176552638e171535c442e29ee6f7ac0fed8b64568c541fb67b39b971f12d836",
+      "patch": "targets/nw-zx300/patches/Artists-search.json"
+    },
+    "topbar-batterystate": {
+      "input_sha256": "35598ff81c59c565678e1ee09b8c55710e9283e2604a224694ec2bb9bee73cd1",
+      "output_sha256": "d26a307ef096be8110a22822450e4de2c9f5cd521254e34c52c6eace132ae658",
+      "source": "targets/nw-zx300/ui/topbar/BatteryState.qml"
+    },
+    "launcher": {
+      "input_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
+      "output_sha256": "fb4d829347c7599bfce185d2cb80cf1b54a0c79dfdcdf984dcde1a6de58bbce8",
+      "patch": "targets/nw-zx300/patches/launcher-helpers.json"
+    },
+    "topbar-rightcluster": {
+      "input_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
+      "output_sha256": "6973198cd56cea1599b7c66acd4b04a07b61ef16a85656301f1e018188d8639f",
+      "patch": "targets/nw-zx300/patches/RightCluster.json"
+    },
+    "panel": {
+      "input_sha256": "bf7f0e5915dbbdc08ef5c1117c516b9764bf014865b98d8a8631310b54c70039",
+      "output_sha256": "193f65160f1be89a7dce0026ff6153bd0cd5d51a6b2af2bc76aefe8e57e7efdf",
+      "patch": "targets/nw-zx300/patches/PeqPanel-i18n.json"
+    },
+    "sort-panel": {
+      "input_sha256": "a942290769a13f91abc7983552f25b3e761569cccb8794e0c54e2f9170a95494",
+      "output_sha256": "15a24491245da4a4bb474efc7e58b130d7d792cc74acc77108cc6478a2126918",
+      "patch": "targets/nw-zx300/patches/SortingOptions-i18n.json"
+    },
+    "audio-path": {
+      "input_sha256": "8e8c5a32a04d398048455395c645bdf8120ccfafbf9365546205b001436f2135",
+      "output_sha256": "209a35f8d30a4a6e8843db67621de23bab650eaac48c9e7fe97ea3e6e999eb46",
+      "patch": "targets/nw-zx300/patches/AudioPath-i18n.json"
+    },
+    "goto-navigator": {
+      "input_sha256": "a0f8559b39b863b159ebe5031c92ba1e8a8f01451c96f146a85efd4b4ebb4469",
+      "output_sha256": "6a00eb657b65bef78302d33f4eb62be31ccf29be60a965d5c843889f1849b147",
+      "patch": "targets/nw-zx300/patches/GoToNavigator-i18n.json"
+    },
+    "audio-path-labels": {
+      "input_sha256": "3a7ed60154738740c835eb20040269ff88fa79612309971212514002405fb179",
+      "output_sha256": "a929a8dc9881363090103141176ab2a7a44cd385ca6eb511246426f3ce4fccea",
+      "patch": "targets/nw-zx300/patches/AudioPathLabels-i18n.json"
+    }
+  },
+  "bundle_sha256": "66f71632bc8697ed437002a06ad7f33ed9198fd9a6c929037c9409e03a6788ec",
+  "bundle_size": 16799463,
+  "new_members": [
+    {
+      "name": "list-search",
+      "source": "targets/nw-zx300/ui/search/ListSearch.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/ListSearch.qml",
+      "sha256": "158cda4a6982225f314baf6e2593bf8d4c481eb6aa176e460391f966546119ea"
+    },
+    {
+      "name": "all-tracks",
+      "source": "targets/nw-zx300/ui/search/AllTracks.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/AllTracks.qml",
+      "sha256": "2c1482c24e2dd4ca50ada6e7cd5f21300288f71a84f7bfb9e1fbb8aca0d6b768"
+    },
+    {
+      "name": "bt-panel",
+      "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
+      "sha256": "174fa7f769e49c6ee68d40abd90c8f17aa257776081d753775eaedbd9712cd4a"
+    },
+    {
+      "name": "bt-button",
+      "source": "targets/nw-zx300/ui/btrx/TransportButton.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/btrx/TransportButton.qml",
+      "sha256": "50862c2cf02b858a2728999bc51ec72fdc2bdf83a5fcc9d2f7f35caecc6bcf66"
+    },
+    {
+      "name": "btrx",
+      "source": "targets/nw-zx300/bin/btrx",
+      "mode": "755",
+      "destination": "$PM/btrx",
+      "sha256": "96db5b13be2b9799cd5b543ae867334b0a2f10087c84b35939e1e9a9d67ba22d"
+    },
+    {
+      "name": "listsearch",
+      "source": "targets/nw-zx300/bin/listsearch",
+      "mode": "755",
+      "destination": "$PM/listsearch",
+      "sha256": "cb5f621a57652657d8ffe9d2c1168cd7e62d1d4dd93c60bb8bc4853e484be98a"
+    },
+    {
+      "name": "zhuyin-js",
+      "source": "targets/nw-zx300/ui/search/Zhuyin.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/Zhuyin.js",
+      "sha256": "4a0666b9077fe4c6c22d64e058aa110d3494a0fb82ce7261e1f07f9e8472f01c"
+    },
+    {
+      "name": "zhuyin-keyboard",
+      "source": "targets/nw-zx300/ui/search/ZhuyinKeyboard.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/ZhuyinKeyboard.qml",
+      "sha256": "7e37efb1712c3368e6a7ab4114cf44d64cd71edb9b52b788cea677ff974b4fe1"
+    },
+    {
+      "name": "zhuyin-key",
+      "source": "targets/nw-zx300/ui/search/ZhuyinKey.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/ZhuyinKey.qml",
+      "sha256": "843c0423d488ed895ddf7810c2b1d6c005217aa49e7920dc524de78a9fa2d9ad"
+    },
+    {
+      "name": "zhuyin-tones",
+      "source": "targets/nw-zx300/bin/zhuyin-tones.bin",
+      "mode": "644",
+      "destination": "$PM/zhuyin-tones.bin",
+      "sha256": "66a67dc0f78f868b6aa42e9ecaf14938241534b3763aa254ecdc518e0c29f2e4"
+    },
+    {
+      "name": "wifid",
+      "source": "targets/nw-zx300/bin/wifid",
+      "mode": "4750",
+      "destination": "$PM/wifid",
+      "sha256": "de1bda5243b52a20cb35bb68fe64e1285f03a634f5ce54ee02a982580b6b17ee",
+      "owner": "0:100"
+    },
+    {
+      "name": "wifi-mod-compat",
+      "source": "targets/nw-zx300/bin/wifi/compat.ko",
+      "mode": "644",
+      "destination": "$PM/wifi/compat.ko",
+      "sha256": "760bc06fedf4ee96e733ac15b3726ff7584b97a16c57c5987c6832cfb489925a"
+    },
+    {
+      "name": "wifi-mod-cfg80211",
+      "source": "targets/nw-zx300/bin/wifi/cfg80211.ko",
+      "mode": "644",
+      "destination": "$PM/wifi/cfg80211.ko",
+      "sha256": "59d2aabcc03df154d62ca010f41c729b2ff171486f716c3b13f9bf1bc38ff221"
+    },
+    {
+      "name": "wifi-mod-wmt",
+      "source": "targets/nw-zx300/bin/wifi/mtk_wmt_wifi_soc.ko",
+      "mode": "644",
+      "destination": "$PM/wifi/mtk_wmt_wifi_soc.ko",
+      "sha256": "924c5432bb5dfe583e74168117a08aab62e35f2c9e398d1397dedc374993f253"
+    },
+    {
+      "name": "wifi-mod-wlan",
+      "source": "targets/nw-zx300/bin/wifi/wlan_mt.ko",
+      "mode": "644",
+      "destination": "$PM/wifi/wlan_mt.ko",
+      "sha256": "105daedc705a14dbdf565fc036699d9076d5ef1eebca6f0532f95af3fa90087e"
+    },
+    {
+      "name": "wifi-wpa-supplicant",
+      "source": "targets/nw-zx300/bin/wifi/wpa_supplicant",
+      "mode": "755",
+      "destination": "$PM/wifi/wpa_supplicant",
+      "sha256": "27e35b4b4958fee9c8603608db064271022bc90f7c1a25742fe065872522a08e"
+    },
+    {
+      "name": "wifi-wpa-cli",
+      "source": "targets/nw-zx300/bin/wifi/wpa_cli",
+      "mode": "755",
+      "destination": "$PM/wifi/wpa_cli",
+      "sha256": "9b9d070f968ca89b1860e930de9e71de5f699a1d94856fec090fe2d46271f7eb"
+    },
+    {
+      "name": "wifi-iw",
+      "source": "targets/nw-zx300/bin/wifi/iw",
+      "mode": "755",
+      "destination": "$PM/wifi/iw",
+      "sha256": "85686d6574031b9b428734b2a248dddb43c4138fd80e5c6df3f9dab587d74196"
+    },
+    {
+      "name": "wifi-dhcp",
+      "source": "targets/nw-zx300/bin/wifi/dhcp.sh",
+      "mode": "755",
+      "destination": "$PM/wifi/dhcp.sh",
+      "sha256": "9b91a3bc30062c42f46d25d8d12940bf084330bc53e641b44221f84759750742"
+    },
+    {
+      "name": "wifi-state",
+      "source": "targets/nw-zx300/ui/wifi/WifiState.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/wifi/WifiState.qml",
+      "sha256": "01b60104eda474c8916c4abe14e62a35de0561fe5912669fc38d4a1634fde465"
+    },
+    {
+      "name": "wifi-rows",
+      "source": "targets/nw-zx300/ui/wifi/WifiRows.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/wifi/WifiRows.qml",
+      "sha256": "238bc4242a002b34cb6f1124052bd3e588f35ebc99a1b0929ec99902047043aa"
+    },
+    {
+      "name": "wifi-panel",
+      "source": "targets/nw-zx300/ui/wifi/WifiPanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/wifi/WifiPanel.qml",
+      "sha256": "24b8591dc045bfdc0c85d684c3f31b51378d4410c2d286d905b754782c4bcf8d"
+    },
+    {
+      "name": "topbar-wifiglyph",
+      "source": "targets/nw-zx300/ui/topbar/WifiGlyph.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/topbar/WifiGlyph.qml",
+      "sha256": "13a6952fc9a58192593780084321ced3e3a93e9d483c1be302872c2ce4196624"
+    },
+    {
+      "name": "netplayd",
+      "source": "targets/nw-zx300/bin/netplayd",
+      "mode": "755",
+      "destination": "$PM/netplayd",
+      "sha256": "87bae9cf4bf284734e058397fd2ab3d515cd04dbdc67f4cc8e8548c8dce0409e"
+    },
+    {
+      "name": "net-state",
+      "source": "targets/nw-zx300/ui/net/NetState.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NetState.qml",
+      "sha256": "2f61ad34269c96064f8a61c21b817ec2613d0b25408cceeb9e2623bfb338820f"
+    },
+    {
+      "name": "net-home",
+      "source": "targets/nw-zx300/ui/net/NetHome.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NetHome.qml",
+      "sha256": "8f2d3509076c90a8ec5f6884ee86a5f3e9b6448dcf1cda5c15b4f208029cdbff"
+    },
+    {
+      "name": "net-tiles",
+      "source": "targets/nw-zx300/ui/net/LibraryTiles.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/LibraryTiles.qml",
+      "sha256": "5a3a89e391d0394ba85782023a1a30645afce37dca41b75c70f384647f3cd7c9"
+    },
+    {
+      "name": "net-row",
+      "source": "targets/nw-zx300/ui/net/NetRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NetRow.qml",
+      "sha256": "df4147866eaeb12a1ea301e487fad20cb3f012b809cdbbbe4dcfc01423848bcd"
+    },
+    {
+      "name": "net-nowbar",
+      "source": "targets/nw-zx300/ui/net/NowBar.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NowBar.qml",
+      "sha256": "52b44cb6c502dd27e1a6b310db0729af116d9cede4427723ca23db1d5f40382e"
+    },
+    {
+      "name": "net-nowplaying",
+      "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NowPlaying.qml",
+      "sha256": "b64dde2498bb5ce1075ff1782ca752a0e4db9fc40a53c1bb025c3bb6e328eb57"
+    },
+    {
+      "name": "net-music",
+      "source": "targets/nw-zx300/ui/net/MusicPanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/MusicPanel.qml",
+      "sha256": "0efc634175b650815fd07df098b36ad40e2884e127ac808d518b71baa24e4ba5"
+    },
+    {
+      "name": "net-receiver",
+      "source": "targets/nw-zx300/ui/net/ReceiverPanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/ReceiverPanel.qml",
+      "sha256": "88de0f0ded0e116cac9048b75f20363b953f2b31d8d30344ade9b88511d0c722"
+    },
+    {
+      "name": "net-img-music",
+      "source": "targets/nw-zx300/ui/net/images/net_music_normal.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_music_normal.png",
+      "sha256": "d558df3384dd06c3b5898fa80f6658c58c00281c0ddb15cce7e8a7cf2355b759"
+    },
+    {
+      "name": "net-img-music-pressed",
+      "source": "targets/nw-zx300/ui/net/images/net_music_pressed.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_music_pressed.png",
+      "sha256": "0ad33216783a0c56d50724cbc14efe3596c9fbb81edc5921a63456b0a4360f7e"
+    },
+    {
+      "name": "net-img-receiver",
+      "source": "targets/nw-zx300/ui/net/images/net_receiver_normal.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_receiver_normal.png",
+      "sha256": "bccfc4c11f0c18e8efd602a40ece8145412d6f219e061dba7ddb07e275b5a57f"
+    },
+    {
+      "name": "net-img-receiver-pressed",
+      "source": "targets/nw-zx300/ui/net/images/net_receiver_pressed.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_receiver_pressed.png",
+      "sha256": "ec6cecf751911156fa7510542d826a763a3956b916b119ac91c355421150918b"
+    },
+    {
+      "name": "qjs",
+      "source": "targets/nw-zx300/bin/qjs",
+      "mode": "755",
+      "destination": "$PM/qjs",
+      "sha256": "c05f7a54b94806567d6ab9f72edcbe985433ad974e6eda8a7cbc52fe4328fa46"
+    },
+    {
+      "name": "yt-solver-lib",
+      "source": "targets/nw-zx300/bin/yt-solver/yt.solver.lib.min.js",
+      "mode": "644",
+      "destination": "$PM/yt-solver/yt.solver.lib.min.js",
+      "sha256": "c55987fe697e5b9ee18830163f7af85327e9bb5c3e674b969d38c8d205eaa577"
+    },
+    {
+      "name": "yt-solver-core",
+      "source": "targets/nw-zx300/bin/yt-solver/yt.solver.core.min.js",
+      "mode": "644",
+      "destination": "$PM/yt-solver/yt.solver.core.min.js",
+      "sha256": "18da6ce0758b416e7ae645084f4f8801f9f9d59d6c477c05eaa0ff94ebd8cc00"
+    },
+    {
+      "name": "net-signin",
+      "source": "targets/nw-zx300/ui/net/SignInView.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/SignInView.qml",
+      "sha256": "7a68e1dd06918c8c0e453984a3a4e8c194b0bad49088d14a5fe3c144fd2ecab8"
+    },
+    {
+      "name": "net-rowoptions",
+      "source": "targets/nw-zx300/ui/net/RowOptions.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/RowOptions.qml",
+      "sha256": "e41f3e799349553c7c8d27e8de70565c22e64cc22cec2a02750e524f16abf965"
+    },
+    {
+      "name": "net-queue",
+      "source": "targets/nw-zx300/ui/net/QueueView.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/QueueView.qml",
+      "sha256": "9db19f8951883860c38f34cfcf82cc29d90a5371bbb07ca25d83a9c357f2d336"
+    },
+    {
+      "name": "sstrack",
+      "source": "targets/nw-zx300/bin/sstrack",
+      "mode": "755",
+      "destination": "$PM/sstrack",
+      "sha256": "c47c9b446a25561ca1965041f16e2d999867056de61166d717374201efee448d"
+    },
+    {
+      "name": "apphook",
+      "source": "targets/nw-zx300/bin/libpm_apphook.so",
+      "mode": "644",
+      "destination": "$PM/libpm_apphook.so",
+      "sha256": "e5b5a632a4f343751f488a3a19b963ecbd2adc20467b1b9943bc3f50fc377cc1"
+    },
+    {
+      "name": "dsee",
+      "source": "targets/nw-zx300/bin/libpm_dsee.so",
+      "mode": "644",
+      "destination": "$ROOT/preload/SoundServiceFw.so",
+      "sha256": "6fe3ecd578fe598c8995ec150e894a8cbc2e7b726ba29c21ee8b19143275e05a"
+    },
+    {
+      "name": "dsee-engine",
+      "source": "$ZX500/audio.primary.icx1295.so",
+      "mode": "644",
+      "destination": "$PM/dsee/audio.primary.icx1295.so",
+      "sha256": "dfd3481e5be322f306acef4fac08ce85b204821570597e72c541a1978ce305b8"
+    },
+    {
+      "name": "dsee-model",
+      "source": "$ZX500/DseeAi.bin",
+      "mode": "644",
+      "destination": "$PM/dsee/DseeAi.bin",
+      "sha256": "dfc87d4b071c8b6a295690daefc2df889e827c393ae0411d54bcd14d5d3956f4"
+    },
+    {
+      "name": "dsee-state",
+      "source": "targets/nw-zx300/ui/dsee/DseeState.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/dsee/DseeState.qml",
+      "sha256": "f61a85bc02427912367c469c368fd773bf99f078c6a21b431a22263b87f61e5c"
+    },
+    {
+      "name": "dsee-row",
+      "source": "targets/nw-zx300/ui/dsee/DseeRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/dsee/DseeRow.qml",
+      "sha256": "ea84b6c632de68b9c59c0b523138c094c09b4469fba9d09f8f50f99448b57ff8"
+    },
+    {
+      "name": "dsee-page",
+      "source": "targets/nw-zx300/ui/dsee/DseePage.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/dsee/DseePage.qml",
+      "sha256": "184c63a409760457cb4669634b212db37a800729b601aa7a38b9b9615257beab"
+    },
+    {
+      "name": "i18n-tr",
+      "source": "targets/nw-zx300/ui/i18n/Tr.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/i18n/Tr.js",
+      "sha256": "1eec0eca1ecc5b36285f201adc23f3a7a4e3ce85da0dd5a5cf0e5539392a3c00"
+    },
+    {
+      "name": "i18n-patchman",
+      "source": "targets/nw-zx300/ui/i18n/PatchmanText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/i18n/PatchmanText.js",
+      "sha256": "5a397f75b46c16a8c858b825c06783a7343fc76cfa85fd07afc55960ada378ec"
+    },
+    {
+      "name": "dsee-text",
+      "source": "targets/nw-zx300/ui/dsee/DseeText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/dsee/DseeText.js",
+      "sha256": "9b8da16e225ed6e0ad5f427868d2feeb35054acfae5b5559775782d963ca5630"
+    },
+    {
+      "name": "wifi-text",
+      "source": "targets/nw-zx300/ui/wifi/WifiText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/wifi/WifiText.js",
+      "sha256": "1c27b8923899dcf86e8b8509e23ac5be460bee1adbd3881641418f0e70274d97"
+    },
+    {
+      "name": "net-text",
+      "source": "targets/nw-zx300/ui/net/NetText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NetText.js",
+      "sha256": "189d29a361a2891e132894da6cdf5b8643ffed85bb728c0ea71a9ced1c911768"
+    }
+  ]
+}
