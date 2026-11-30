@@ -143,5 +143,44 @@ Item {
             wait(1500)
             compare(c.owner, "sony")
         }
+
+        // r41: netplayd's "usbdac" (Sony's USB DAC mode has the output, the network player paused for
+        // it): Sony's side, Sony's own glyph and format text (Sony's USB DAC format line), whatever
+        // started last. NetState reads it as "sony"; read as an unknown value, the cluster fell back to
+        // the last start it had seen, the network player's, and showed YouTube's format over USB DAC.
+        function test_4_usbdac_owner() {
+            make(stateJson({ st: "playing", owner: "net", seq: 4, fmt: "AAC 256 kbps" }), root.pause)
+            showsNet(root.play, "AAC 256 kbps", "the network player plays")
+            net({ st: "paused", owner: "usbdac", seq: 5, fmt: "AAC 256 kbps" })
+            tryCompare(findChild(c, "compactNetState"), "usbDac", true, 3000)
+            showsSony(root.pause, "USB DAC mode")
+            wait(1500)
+            compare(c.owner, "sony", "stays Sony's")
+            compare(c.netFormat, "")
+            // USB DAC mode ends (netplayd: "sony"), then the owner plays YouTube again from its page
+            net({ st: "paused", owner: "sony", seq: 6, fmt: "AAC 256 kbps" })
+            tryCompare(findChild(c, "compactNetState"), "usbDac", false, 3000)
+            showsSony(root.pause, "after USB DAC mode")
+            net({ st: "playing", owner: "net", seq: 7, fmt: "AAC 256 kbps" })
+            showsNet(root.play, "AAC 256 kbps", "played again from its page")
+        }
+
+        // r41: netplayd's "btrx" (Sony's Bluetooth receiver has the output, the network player paused
+        // for it): Sony's own status bar, as for "usbdac"
+        function test_5_btrx_owner() {
+            make(stateJson({ st: "playing", owner: "net", seq: 8, fmt: "AAC 256 kbps" }), root.pause)
+            showsNet(root.play, "AAC 256 kbps", "the network player plays")
+            net({ st: "paused", owner: "btrx", seq: 9, fmt: "AAC 256 kbps" })
+            tryCompare(findChild(c, "compactNetState"), "btReceiver", true, 3000)
+            showsSony(root.pause, "the Bluetooth receiver")
+            wait(1500)
+            compare(c.owner, "sony", "stays Sony's")
+            compare(c.netFormat, "")
+            net({ st: "paused", owner: "sony", seq: 10, fmt: "AAC 256 kbps" })
+            tryCompare(findChild(c, "compactNetState"), "btReceiver", false, 3000)
+            showsSony(root.pause, "after the Bluetooth receiver")
+            net({ st: "playing", owner: "net", seq: 11, fmt: "AAC 256 kbps" })
+            showsNet(root.play, "AAC 256 kbps", "played again from its page")
+        }
     }
 }

@@ -38,10 +38,22 @@
 // PowerSave lives on the app's main thread; a vote decided on the hook's thread is cast at the next
 // signal the main thread emits.
 //
+// Functions (r41). Sony's player pauses when the app leaves music playback for another function
+// (USB DAC, the Bluetooth receiver, …); the network player kept playing through Sony's sound service
+// over USB DAC (2026-11-30). Every function change of the app goes through Sony's function
+// manager, FuncMgrService::EnterFuncMode (wrapped here, see the end of the file), so when the app
+// enters a function that takes the output the hook asks netplayd to pause where it is: "usbdac" for
+// Sony's USB DAC mode (state.json's owner "usbdac"), "btrx" for Sony's Bluetooth receiver (owner
+// "btrx"), "away" for the others (owner "sony"); it gives the side buttons back to Sony at once and
+// ends its own suspension of Sony's player without resuming it (the function change takes the
+// player over). When USB DAC mode or the Bluetooth receiver ends, "usbdac-end" or "btrx-end" (owner
+// "sony": the app goes back to Sony's player). Nothing resumes the network player: its owner does.
+//
 // The keys. Sony's HardkeyModel emits keyEventSignal(HardKey, HardkeyEventType) for each side
 // button; two more objects relay it. HardKey: 4 play/pause, 5 next, 6 previous (volume and HOLD
 // are not touched). Event: 1 press, 2 short release, 3 long press, 5 repeat, 4 long release.
-// While netplayd owns the keys ("keys net": something is playing, paused or loading there), those
+// While netplayd owns the keys ("keys net": something is playing, paused or loading there; r41: and
+// the network player is its owner, not Sony's player or USB DAC mode), those
 // three keys never reach Sony's player: a short press is toggle / next / prev for netplayd, and
 // holding next or previous seeks 5 s per repeat.
 //
@@ -52,11 +64,13 @@
 //
 // netplayd talks to it through /tmp/patchman-app (rootfs, cleared at every boot):
 //   cmd     a FIFO, one line per command:  release | restore | keys net | keys sony | flush
-//   state   "keys K suspended S sony R sleep L": who has the keys, whether the hook has Sony's
-//           player suspended, how many times the app's requests made the network player stop, and
-//           whether the hook holds the app's auto-sleep off (held) or leaves it to Sony (sony)
+//   state   "keys K suspended S sony R sleep L func F": who has the keys, whether the hook has Sony's
+//           player suspended, how many times the app's requests made the network player stop,
+//           whether the hook holds the app's auto-sleep off (held) or leaves it to Sony (sony), and
+//           (r41) the function mode the app last entered (Sony's FuncMode, 1 USB DAC; -1 not seen yet)
 //   log     what happened (capped)
-// Commands to netplayd are files /tmp/patchman-net/app-N, read like the QML's cmd.N.
+// Commands to netplayd are files /tmp/patchman-net/app-N, read like the QML's cmd.N (the side
+// buttons' toggle, next, prev, seekby; yield; r41: usbdac, usbdac-end, btrx, btrx-end, away).
 //
 // The launcher preloads it into the modified player only; the hook drops itself from LD_PRELOAD
 // there, so the processes the app starts do not load it. Built without any SDK (see build.sh);
@@ -131,6 +145,21 @@ const void *volatile g_facade_meta;
 int g_sig_open = -1, g_sig_close = -1, g_sig_suspend = -1, g_sig_resume = -1, g_sig_pause = -1;
 volatile int g_suspended;  // the hook has suspended the music player for netplayd
 volatile unsigned g_sony;  // requests from the app that made the network player stop
+// r41: the app's function mode (Sony's FuncMode, see the end of the file); -1 not seen yet
+const int kModeMediaPlay = 0, kModeUsbDac = 1, kModeInitial = 6, kModeA2dpSink = 7;
+volatile int g_func = -1;
+// What netplayd is told when the app is in `mode`: "usbdac" (USB DAC), "btrx" (the Bluetooth
+// receiver), "away" (another function that takes the output: 2–5), none (music playback, Initial, not
+// known)
+const char *away_command(int mode) {
+    if (mode == kModeUsbDac) return "usbdac";
+    if (mode == kModeA2dpSink) return "btrx";
+    return mode > kModeUsbDac && mode < kModeInitial ? "away" : nullptr;
+}
+// ... and when the app leaves `mode` for one of none: "usbdac-end", "btrx-end", or none
+const char *end_command(int mode) {
+    return mode == kModeUsbDac ? "usbdac-end" : mode == kModeA2dpSink ? "btrx-end" : nullptr;
+}
 
 // ---- side buttons -----------------------------------------------------------------------------
 
@@ -177,8 +206,8 @@ void log(const char *text) {
 
 void publish() {
     char text[112], tmp[64];
-    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
-             g_vote == kTriggerMusicPlay ? "held" : "sony");
+    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s func %d\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
+             g_vote == kTriggerMusicPlay ? "held" : "sony", g_func);
     snprintf(tmp, sizeof tmp, "%s.tmp", kState);
     put(tmp, text, O_TRUNC);
     rename(tmp, kState);
@@ -371,7 +400,10 @@ void make_room(int facade, int signal) {
     g_sony++;
     int waited = 0;
     if (sstrack_running()) {
-        send_netplayd("yield");
+        // r41: within another function (its player opening, say) the network player pauses as on
+        // the function change itself, instead of stopping
+        const char *away = away_command(g_func);
+        send_netplayd(away ? away : "yield");
         while (sstrack_running() && waited < 1500) { usleep(50000); waited += 50; }
     }
     bool resumed = g_suspended;
@@ -737,4 +769,90 @@ extern "C" int _ZN3pst8services20audioanalyzerservice20AudioAnalyzerService13Set
     if (g_suspended) return 0;
     if (!real) real = (Fn)aa_real(PM_AA "13SetUpdateRateEf");
     return real ? real(self, hz) : 0;
+}
+
+// ---- Sony's function changes (r41) ---------------------------------------------------------------
+// The app's FuncControl::setFuncTree (and its EnterInitalMode / ExitInitalMode) asks Sony's function
+// manager for a new FuncMode with FuncMgrService::EnterFuncMode(const FuncMode &) (an int; the answer
+// 0 when done), and only when GetCurrentFuncMode() says another; the manager then logs "FuncMode
+// [UsbDac] transition is completed". The app is the only caller on the Walkman (no other binary or
+// library imports it), so this sees every way into a function, however the app gets there: Home's
+// tiles, a computer connecting, the function restored at start-up. FuncMode (GetName in
+// libFuncMgrServiceFw.so): 0 MediaPlay, 1 UsbDac, 2 Fm, 3 DirectRec, 4 Dmr, 5 Dms, 6 Initial,
+// 7 A2dpSink. The app's FunctionId to FuncMode (its QMap, FuncControlImpl): kFuncMusicPlay and
+// kFuncLanguageStudy 0, kFuncUsbMusic 1, kFuncFmRadio 2, kFuncDirectRec 3, kFuncDlnaDmp 4,
+// kFuncBtReceiver 7, kFuncNone 6 (not in the map). (Read from the ZX300's files.) Modes 1–5 and 7
+// take the output (away_command; USB DAC and the Bluetooth receiver as owners of their own, the
+// other modes as Sony's player); MediaPlay keeps it, and Initial (no function: the app's USB mass
+// storage state) is left alone, as before. A mode the app finds already set when it starts (the app
+// restarted inside USB DAC mode: no EnterFuncMode follows) is learnt from GetCurrentFuncMode's first
+// answer. The calls are passed on unchanged; what is done around them only writes small files (no
+// waiting, no Qt call: a vote it changes is cast at the main thread's next signal).
+namespace {
+// The app is in a function that takes the output: netplayd pauses where it is (`command`: "usbdac",
+// owner "usbdac", "btrx", owner "btrx", or "away", owner "sony"), the side buttons are Sony's at once (netplayd then says
+// the same), and a suspension of Sony's player by the hook ends without reqResume, as when the app
+// closes the player itself: a later "restore" would reopen Sony's music player inside the other
+// function.
+void leave_music(int mode, const char *command) {
+    send_netplayd(command);
+    g_net_keys = 0;
+    bool was = g_suspended;
+    if (was) {
+        g_music_votes_at_restore = g_music_votes;
+        g_suspended = 0;
+    }
+    char m[128];
+    snprintf(m, sizeof m, "function mode %d: netplayd asked to pause (%s)%s", mode, command,
+             was ? ", Sony's player left to the app" : "");
+    log(m);
+    publish();
+}
+}  // namespace
+// int FuncMgrService::EnterFuncMode(const FuncMode &)
+extern "C" int _ZN3pst8services8funcarch7funcmgr14FuncMgrService13EnterFuncModeERKNS1_8FuncModeE(void *self, const int *mode) {
+    typedef int (*Fn)(void *, const int *);
+    static Fn real = 0;
+    int m = mode ? *mode : -1;
+    if (g_enabled && mode) {
+        int was = g_func;
+        g_func = m;
+        if (const char *command = away_command(m)) {
+            leave_music(m, command);
+        } else if (const char *end = end_command(was)) {
+            // USB DAC mode or the Bluetooth receiver ends (back to music, or Initial): Sony's
+            // player's turn, nothing resumed
+            send_netplayd(end);
+            char line[64];
+            snprintf(line, sizeof line, "function mode %d ended: netplayd told (%s)", was, end);
+            log(line);
+            publish();
+        } else {
+            publish();
+        }
+    }
+    if (!real) real = (Fn)dlsym(RTLD_NEXT, "_ZN3pst8services8funcarch7funcmgr14FuncMgrService13EnterFuncModeERKNS1_8FuncModeE");
+    int st = real ? real(self, mode) : 1;  // (1: what Sony's client answers without its service)
+    if (g_enabled && mode) {
+        char line[64];
+        snprintf(line, sizeof line, "function mode %d: answer %d", m, st);
+        log(line);
+    }
+    return st;
+}
+// FuncMode FuncMgrService::GetCurrentFuncMode(): the mode before the hook has seen the app enter one
+extern "C" int _ZN3pst8services8funcarch7funcmgr14FuncMgrService18GetCurrentFuncModeEv(void *self) {
+    typedef int (*Fn)(void *);
+    static Fn real = 0;
+    if (!real) real = (Fn)dlsym(RTLD_NEXT, "_ZN3pst8services8funcarch7funcmgr14FuncMgrService18GetCurrentFuncModeEv");
+    int m = real ? real(self) : 9;  // (9: what Sony's client answers without its service)
+    if (g_enabled && g_func < 0 && m >= kModeMediaPlay && m <= kModeA2dpSink) {
+        g_func = m;
+        char line[64];
+        snprintf(line, sizeof line, "function mode %d (the app's first look)", m);
+        log(line);
+        if (const char *command = away_command(m)) leave_music(m, command);
+        else publish();
+    }
+    return m;
 }

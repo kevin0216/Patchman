@@ -526,6 +526,12 @@ fn handle_action(ctx: &Ctx, service: &str, action: &str, body: &str) -> Result<S
     let st = ctx.sh.state.lock().unwrap().clone();
     let media = ctx.media.lock().unwrap().clone();
     let has_media = !media.uri.is_empty() || !st.t.is_empty();
+    // r41: while Sony's USB DAC mode or Bluetooth receiver has the output (State::held), a controller starts nothing here
+    // (only the page does): a new address while something is loaded here would play at once
+    let active = st.st == "playing" || st.st == "loading" || st.st == "paused";
+    if st.held() && service == AVT && (matches!(action, "Play" | "Next" | "Previous") || (action == "SetAVTransportURI" && active)) {
+        return Err((701, "Transition not available"));
+    }
     Ok(match (service, action) {
         (AVT, "SetAVTransportURI") => {
             let uri = arg("CurrentURI");
@@ -538,7 +544,7 @@ fn handle_action(ctx: &Ctx, service: &str, action: &str, body: &str) -> Result<S
                 let mut m = ctx.media.lock().unwrap();
                 *m = Media { uri: uri.clone(), meta, ..Default::default() };
             }
-            if st.st == "playing" || st.st == "loading" || st.st == "paused" {
+            if active {
                 send(ctx, Cmd::Play { items: vec![it], start: 0, radio: false });
             } else {
                 send(ctx, Cmd::SetNext(it));
