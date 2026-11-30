@@ -1,13 +1,14 @@
 {
-  "description": "NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player's play/pause state while it is active (overrideName).",
+  "description": "NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player's play/pause state while the bar shows it (overrideName); r41: Sony's own icon kept as sonyName.",
   "before_sha256": "378a3baeacc6fd99964012e89bf5b93d788c560b2d7c2af8e86a5fbe3b7da3aa",
-  "after_sha256": "ccdf1c99878fee58963f8a2de16836b6a3b8ce9f8335b2dc5d3d38e30b4ba638",
+  "after_sha256": "0e9b4475931c6c84ad1bee903038965ebe7fc450086323729933307a4780f595",
   "edits": [
     {
       "start": 10,
       "delete": 0,
       "insert": [
         "    property string overrideName: \"\"\n",
+        "    property string sonyName: \"\"\n",
         "    onOverrideNameChanged: playbackRefresh.restart()\n"
       ]
     },
@@ -23,6 +24,7 @@
       "start": 20,
       "delete": 1,
       "insert": [
+        "        sonyName = selected\n",
         "        nativeName = overrideName.length ? overrideName : selected\n"
       ]
     },

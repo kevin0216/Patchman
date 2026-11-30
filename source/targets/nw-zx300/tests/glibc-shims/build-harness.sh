@@ -2,8 +2,8 @@
 # build-harness.sh: the ARM (glibc 2.23) test programs and stand-in libraries for the old/new shim
 # comparison, into $RUN/h. Needs the glibc 2.23 headers/crt files and compiler-rt sources that
 # build-glibc-shims.sh downloads (unpacked here from the same pinned .debs). Sources: peq-harness.c,
-# years-harness.c (the checks of source/tests/native-order-driver.c and sorting.c, adapted) and the
-# asound/ssfw/msc stubs here; flags as the shims': clang --target=armv7a-linux-gnueabihf -mcpu=cortex-a7 -mfpu=neon-vfpv4
+# years-harness.c (the checks of source/tests/native-order-driver.c and sorting.c, adapted), dsee-harness.c
+# (r41, run by test-dsee-shim.sh) and the asound/ssfw/msc stubs here; flags as the shims': clang --target=armv7a-linux-gnueabihf -mcpu=cortex-a7 -mfpu=neon-vfpv4
 # -mfloat-abi=hard -mthumb -O2, linked by rust-lld against the device's glibc. Run by test-glibc-shims.sh,
 # whose OVERALL PASS is the check.
 #
@@ -49,4 +49,6 @@ lib libSoundServiceFw.so ssfw-stub.c
 lib libpm_msc_stub.so msc-stub.c
 exe SoundServiceFw-harness peq-harness.c "$H/lib/libasound.so" "$H/lib/libSoundServiceFw.so"
 exe years-harness years-harness.c "$H/lib/libpm_msc_stub.so" "$SYSROOT/libMediaStoreServiceClient.so"
+# r41: the DSEE shim's status-bar state (test-dsee-shim.sh); the device's libc++ for the shim's Bluetooth strings
+exe dsee-harness dsee-harness.c "$H/lib/libSoundServiceFw.so" "$SYSROOT/libcxxrt.so.1" "$SYSROOT/libc++.so.1"
 ls -la "$H" "$H/lib"

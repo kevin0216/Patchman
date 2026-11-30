@@ -28,6 +28,21 @@
 // table changed in memory) Sony's sound service restarted the player as it set DSEE up for the
 // Bluetooth device (2026-11-30, twice). A thread here reads the file every second and sends Sony's
 // switch when it changes, so the row takes effect at once.
+//
+// r41: the status bar's DSEE logo (ui/topbar/DseeBadge.qml). Sony calls EffectExecuteDSX only while
+// DSEE takes the track, so a frame there means DSEE processes the playback now; each frame stores
+// which engine ran it and bumps a count (two plain stores: no lock and no system call on the audio
+// thread). The watcher thread writes /tmp/pm-dsee-active: "ultimate", "hx" or empty (0 bytes), only
+// when that changes, through a temporary file and rename, so the player never reads half a file.
+// It looks every 0.1 s: a frame since its last look -> that frame's engine at once (a track DSEE
+// takes, as its first frame confirms it); empty at once when a hook asked for it and no frame came
+// after the request: a track Sony's DSEE refuses or DSEE Ultimate's hi-res rule refuses
+// (CheckAudioInfo), a configuration Sony's engine fails (EffectSetParamDSX), EffectFinalizeDSX;
+// empty when a whole second of its own ticks saw no frame, 1-2 s after the last (a pause, Direct
+// Source turned on); empty as the thread starts (a restarted sound service leaves no old state).
+// The hooks only store (atomics); the watcher does the writing. It also logs, one line each, the
+// calls of Init, SetParam, Update, Reset and Finalize (never a frame), which the hooks leave in a
+// ring: at most 20 lines a second, the rest counted.
 #include "dsxload.h"
 
 extern "C" {
@@ -39,19 +54,30 @@ int vsnprintf(char *, size_t, const char *, __builtin_va_list);
 char *getenv(const char *);
 int memcmp(const void *, const void *, size_t);
 int pthread_create(unsigned long *, const void *, void *(*)(void *), void *);
+int pthread_attr_init(void *);
+int pthread_attr_setinheritsched(void *, int);
+int pthread_attr_setschedpolicy(void *, int);
+int pthread_attr_setschedparam(void *, const void *);
+int pthread_attr_destroy(void *);
 unsigned int sleep(unsigned int);
+int usleep(unsigned int);
 int fsync(int);
 long lseek(int, long, int);
+int rename(const char *, const char *);
+int fchmod(int, unsigned int);
+int unlink(const char *);
 }
 
 namespace {
 
-// PM_DSEE_HAL, PM_DSEE_MODEL, PM_DSEE_SWITCH and PM_DSEE_LOG override these (for tests).
+// PM_DSEE_HAL, PM_DSEE_MODEL, PM_DSEE_SWITCH, PM_DSEE_LOG and (r41) PM_DSEE_ACTIVE override these (for tests).
 const char *kHal = "/system/vendor/patchman/dsee/audio.primary.icx1295.so";
 const char *kModel = "/system/vendor/patchman/dsee/DseeAi.bin";
 const char *kSwitch = "/data/sony-peq/runtime/dsee-ultimate.txt";
 const char *kBtSwitch = "/data/sony-peq/runtime/bt-effects.txt";
 const char *kLog = "/tmp/pm-dsee.log";
+// r41: the engine on the playback now, for the status bar (tmpfs: gone at a reboot)
+const char *kActive = "/tmp/pm-dsee-active";
 // Sony's fatal checks and the Bluetooth switch's changes, kept across a restart (the sound
 // service's fatal checks restart the whole player): synced, at most 256 KB
 const char *kKeep = "/data/sony-peq/runtime/pm-dsee.log";
@@ -124,6 +150,7 @@ void takePaths() {
     if ((v = getenv("PM_DSEE_MODEL")) && *v) kModel = v;
     if ((v = getenv("PM_DSEE_SWITCH")) && *v) kSwitch = v;
     if ((v = getenv("PM_DSEE_LOG")) && *v) kLog = v;
+    if ((v = getenv("PM_DSEE_ACTIVE")) && *v) kActive = v;
 }
 
 bool bindSony() {
@@ -234,30 +261,146 @@ int callWith(ParamsFn orig, void *self, const char *text, u32 len) {
     return r;
 }
 
-// The app's filter parameters as they come ("filter::master:set:eqtone,type=1,centerfreq=2"):
-// "btaudiosoundeffect=off" is sent on as "=on" while the switch is on; with the first one (the app
-// sends its settings as it starts) the watcher starts.
-void *btWatch(void *) {
-    for (;;) {
-        int want = btWanted() ? 1 : 0;
-        if (want != g_btSent) {
-            int b = want ? callWith(g_setParamsFilter, g_impl, kBtOn, sizeof kBtOn - 1)
-                         : callWith(g_setParamsFilter, g_impl, kBtOff, sizeof kBtOff - 1);
-            say("Bluetooth: sound effects %s (%d)", want ? "on" : "off", b);
-            keep("Bluetooth: sound effects %s (%d)", want ? "on" : "off", b);
-            g_btSent = want;
+// ---- r41: the engine on the playback, for the status bar ------------------------------------
+// Written by EffectExecuteDSX for every frame (relaxed atomics: plain loads and stores on ARM),
+// read by the watcher: the frame count and the engine of the latest frame (1 DSEE Ultimate, 0 Sony's).
+u32 g_frames, g_latestUltimate;
+void countFrame(u32 ultimate) {
+    __atomic_store_n(&g_latestUltimate, ultimate, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_frames, __atomic_load_n(&g_frames, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+}
+// A hook's request for "no DSEE" at once, with the frame count it was made at (frames after it win).
+u32 g_noneSeq, g_noneAt;
+void noneNow() {
+    __atomic_store_n(&g_noneAt, __atomic_load_n(&g_frames, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_noneSeq, 1, __ATOMIC_RELEASE);
+}
+// The call log's ring: a hook claims a slot, fills it and marks it with its number + 1.
+enum { kCallInit, kCallSetParam, kCallUpdate, kCallReset, kCallFinalize };
+const char *const kCallNames[] = {"EffectInitDSX", "EffectSetParamDSX", "EffectUpdateDSX", "EffectResetDSX", "EffectFinalizeDSX"};
+struct Call { u32 seq, kind, unit, frames; s32 arg, result; };
+const u32 kRing = 64, kCallLines = 20;
+Call g_ring[kRing];
+u32 g_ringHead;
+void logCall(u32 kind, const void *unit, s32 arg, s32 result) {
+    u32 i = __atomic_fetch_add(&g_ringHead, 1, __ATOMIC_RELAXED);
+    Call &c = g_ring[i % kRing];
+    __atomic_store_n(&c.seq, 0, __ATOMIC_RELAXED);
+    c.kind = kind; c.unit = (u32)unit; c.arg = arg; c.result = result;
+    c.frames = __atomic_load_n(&g_frames, __ATOMIC_RELAXED);
+    __atomic_store_n(&c.seq, i + 1, __ATOMIC_RELEASE);
+}
+u32 g_ringTail, g_callLines, g_callsSkipped;
+void drainCalls() {
+    u32 head = __atomic_load_n(&g_ringHead, __ATOMIC_ACQUIRE);
+    if (head - g_ringTail > kRing) { g_callsSkipped += head - g_ringTail - kRing; g_ringTail = head - kRing; }
+    while (g_ringTail != head) {
+        Call &slot = g_ring[g_ringTail % kRing];
+        if (__atomic_load_n(&slot.seq, __ATOMIC_ACQUIRE) != g_ringTail + 1) break;     // still being written
+        Call c = slot;
+        if (__atomic_load_n(&slot.seq, __ATOMIC_ACQUIRE) != g_ringTail + 1) { g_callsSkipped++; g_ringTail++; continue; }
+        g_ringTail++;
+        if (c.kind > kCallFinalize) continue;
+        if (g_callLines >= kCallLines) { g_callsSkipped++; continue; }
+        g_callLines++;
+        say("call: %s unit %#x arg %d -> %d (frame %u)", kCallNames[c.kind], c.unit, c.arg, c.result, c.frames);
+    }
+}
+const char kNone[] = "", kHx[] = "hx\n", kUltimate[] = "ultimate\n";
+const u32 kTick = 100000, kTicks = 10;     // the watcher's look (us); a second of them
+char g_activeNew[300];  // kActive + ".new", written first and renamed over kActive
+const char *g_shown;    // what kActive says (kNone, kHx, kUltimate); 0 before the first write
+bool g_activeFailed;    // logged once
+// kActive says `state` (one of the three above), written only when it differs
+void showDsee(const char *state) {
+    if (state == g_shown) return;
+    u32 n = state == kUltimate ? sizeof kUltimate - 1 : state == kHx ? sizeof kHx - 1 : 0;
+    int fd = open(g_activeNew, 01 | 0100 | 01000 | 02000000, 0644);   // O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC
+    bool ok = fd >= 0;
+    if (ok) fchmod(fd, 0644);       // the player reads it, whatever the service's umask
+    if (ok && n) ok = write(fd, state, n) == (int)n;
+    if (fd >= 0) close(fd);
+    if (ok) ok = rename(g_activeNew, kActive) == 0;
+    if (!ok) {
+        if (fd >= 0) unlink(g_activeNew);
+        if (!g_activeFailed) say("status bar: cannot write %s", kActive);
+        g_activeFailed = true;
+        return;                     // g_shown unchanged: tried again next time
+    }
+    g_shown = state;
+    say("status bar: %s", n ? (state == kUltimate ? "DSEE Ultimate" : "DSEE HX") : "no DSEE");
+}
+
+// The watcher, every 0.1 s: the status bar's DSEE state (above) and the call log; every second, the
+// Bluetooth switch once Sony's SoundServiceImpl is known. The app's filter parameters as they come
+// ("filter::master:set:eqtone,type=1,centerfreq=2"): "btaudiosoundeffect=off" is sent on as "=on"
+// while the switch is on.
+void *watch(void *) {
+    showDsee(kNone);
+    u32 seen = __atomic_load_n(&g_frames, __ATOMIC_RELAXED), second = seen;
+    u32 noneSeen = __atomic_load_n(&g_noneSeq, __ATOMIC_ACQUIRE);
+    for (u32 tick = 0;; tick++) {
+        if (tick % kTicks == 0) {
+            void *impl = __atomic_load_n(&g_impl, __ATOMIC_ACQUIRE);
+            int want = btWanted() ? 1 : 0;
+            if (impl && want != g_btSent) {
+                int b = want ? callWith(g_setParamsFilter, impl, kBtOn, sizeof kBtOn - 1)
+                             : callWith(g_setParamsFilter, impl, kBtOff, sizeof kBtOff - 1);
+                say("Bluetooth: sound effects %s (%d)", want ? "on" : "off", b);
+                keep("Bluetooth: sound effects %s (%d)", want ? "on" : "off", b);
+                g_btSent = want;
+            }
         }
-        sleep(1);
+        u32 none = __atomic_load_n(&g_noneSeq, __ATOMIC_ACQUIRE);
+        u32 frames = __atomic_load_n(&g_frames, __ATOMIC_RELAXED);
+        if (none != noneSeen) {
+            noneSeen = none;
+            u32 at = __atomic_load_n(&g_noneAt, __ATOMIC_RELAXED);
+            if (frames == at) { showDsee(kNone); seen = frames; }      // no frame since the request
+        }
+        if (frames != seen) {
+            seen = frames;
+            showDsee(__atomic_load_n(&g_latestUltimate, __ATOMIC_RELAXED) ? kUltimate : kHx);
+        }
+        if (tick % kTicks == kTicks - 1) {
+            if (frames == second) showDsee(kNone);      // a whole second without a frame
+            second = frames;
+            if (g_callsSkipped) say("call: %u more not logged", g_callsSkipped);
+            g_callsSkipped = 0;
+            g_callLines = 0;
+        }
+        if (!g_shown) showDsee(kNone);  // the first write failed: again
+        drainCalls();
+        usleep(kTick);
     }
     return 0;
 }
+// The watcher starts with the first call of the app's parameters (the app sends its settings as it
+// starts), of Sony's DSEE filter or of the DSX engine, whichever comes first, once; as an ordinary
+// thread (SCHED_OTHER), not one inheriting a real-time caller's priority.
+u32 g_watching;
+void startWatch() {
+    if (__atomic_exchange_n(&g_watching, 1, __ATOMIC_ACQ_REL)) return;
+    snprintf(g_activeNew, sizeof g_activeNew, "%s.new", kActive);
+    alignas(8) u8 attr[64] = {0};   // pthread_attr_t is 36 bytes on 32-bit glibc
+    int prio = 0;
+    unsigned long t;
+    bool ok = !pthread_attr_init(attr);
+    if (ok) {
+        pthread_attr_setinheritsched(attr, 1);  // PTHREAD_EXPLICIT_SCHED
+        pthread_attr_setschedpolicy(attr, 0);   // SCHED_OTHER
+        pthread_attr_setschedparam(attr, &prio);
+        ok = !pthread_create(&t, attr, watch, 0);
+        pthread_attr_destroy(attr);
+    }
+    if (!ok) ok = !pthread_create(&t, 0, watch, 0);     // as before r41
+    if (!ok) say("no watcher thread");
+}
 int passParams(ParamsFn orig, void *self, const void *str, const char *which) {
     int r = passParams1(orig, self, str, which);
-    if (!g_impl && orig == g_setParamsFilter) {
-        g_impl = self;
-        unsigned long t;
-        if (pthread_create(&t, 0, btWatch, 0)) say("Bluetooth: no watcher thread");
-    }
+    if (orig == g_setParamsFilter && !__atomic_load_n(&g_impl, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&g_impl, self, __ATOMIC_RELEASE);
+    startWatch();
     return r;
 }
 int passParams1(ParamsFn orig, void *self, const void *str, const char *which) {
@@ -382,7 +525,9 @@ extern "C" {
 
 __attribute__((visibility("default"))) int EffectInitDSX(u32 *unit, void *work, u32 size, void *scratch, u32 ssize) {
     if (!bindSony()) return 2;
+    startWatch();       // r41
     int r = sony.init(unit, work, size, scratch, ssize);
+    logCall(kCallInit, unit, (s32)size, r);
     Unit *u = find(unit, true);
     if (u) { u->active = false; u->broken = false; u->haveHeader = false; u->hires = false; u->unit[0] = 0; }
     return r;
@@ -391,6 +536,8 @@ __attribute__((visibility("default"))) int EffectInitDSX(u32 *unit, void *work, 
 __attribute__((visibility("default"))) int EffectSetParamDSX(u32 *unit, const void *param, u32 size, u32 update) {
     if (!bindSony()) return 2;
     int r = sony.setParam(unit, param, size, update);
+    logCall(kCallSetParam, unit, (s32)update, r);
+    if (r & 0xffff) noneNow();      // r41: Sony's engine cannot take this configuration: no DSEE
     Unit *u = find(unit, false);
     if (u && (r & 0xffff) == 0 && size >= kHeader) {
         memcpy(u->header, param, kHeader);
@@ -419,11 +566,12 @@ __attribute__((visibility("default"))) int EffectExecuteDSX(u32 *unit, void *fra
     }
     if (u && u->active) {
         int r = run(*u, (u8 *)frame);
-        if (r == 0) { u->frames++; return 0; }
+        if (r == 0) { u->frames++; countFrame(1); return 0; }
         u->active = false;
         u->broken = true;
         say("falling back to Sony's DSEE HX after %u frames: %d", u->frames, r);
     }
+    countFrame(0);      // r41: Sony's DSEE HX runs this frame
     return sony.execute(unit, frame);
 }
 
@@ -438,21 +586,28 @@ __attribute__((visibility("default"))) int EffectUpdateDSX(u32 *unit) {
     if (!bindSony()) return 2;
     Unit *u = find(unit, false);
     if (u && u->active) ultimate.reset(u->unit);
-    return sony.update(unit);
+    int r = sony.update(unit);
+    logCall(kCallUpdate, unit, 0, r);
+    return r;
 }
 
 __attribute__((visibility("default"))) int EffectResetDSX(u32 *unit) {
     if (!bindSony()) return 2;
     Unit *u = find(unit, false);
     if (u && u->active) ultimate.reset(u->unit);
-    return sony.reset(unit);
+    int r = sony.reset(unit);
+    logCall(kCallReset, unit, 0, r);
+    return r;
 }
 
 __attribute__((visibility("default"))) int EffectFinalizeDSX(u32 *unit) {
     if (!bindSony()) return 2;
     Unit *u = find(unit, false);
     if (u) u->active = false;
-    return sony.finalize(unit);
+    int r = sony.finalize(unit);
+    logCall(kCallFinalize, unit, 0, r);
+    noneNow();          // r41: DSEE is gone from the chain
+    return r;
 }
 
 __attribute__((visibility("default"))) int EffectGetParamDSX(u32 *unit, void *out, u32 size) {
@@ -473,6 +628,7 @@ __attribute__((visibility("default"))) int _ZN3pst8services5sound6mobile12DseeHx
     if (!orig) orig = (CheckFn)sonySym("_ZN3pst8services5sound6mobile12DseeHxCustom14CheckAudioInfoERKNS1_10TrackParamE");
     if (!orig) return 0;
     bindSony();
+    startWatch();       // r41
     int ok = orig(self, tp) & 0xff;
     u32 fs; s32 bits, codec;
     bool hr = hiRes(tp, &fs, &bits, &codec);
@@ -482,8 +638,9 @@ __attribute__((visibility("default"))) int _ZN3pst8services5sound6mobile12DseeHx
     if (g_lastHr && wanted()) {
         say("hi-res: no DSEE for this track");
         g_lastHr = false;
-        return 0;
+        ok = 0;
     }
+    if (!ok) noneNow();     // r41: no DSEE for this track: the logo goes at once
     return ok;
 }
 

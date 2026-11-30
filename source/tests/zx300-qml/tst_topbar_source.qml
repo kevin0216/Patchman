@@ -1,0 +1,147 @@
+import QtQuick 2.3
+import QtTest 1.0
+import "topbar"
+
+// Host test for the ZX300 top bar's source (r41): the right cluster (RightCluster and PlaybackGlyph as
+// the overlay patches them) shows the source that last started playing, paused or not, until the other
+// one starts: netplayd's "owner" in state.json when it is there, else the network player starting to
+// play or Sony's own play icon coming on; "sony" at start-up unless the network player plays. Its play
+// glyph and the format the status bar shows (netFormat, netHiRes) follow it. Run from the fixture
+// prepare-topbar-source.py writes, with QML_XHR_ALLOW_FILE_READ=1 and QML_XHR_ALLOW_FILE_WRITE=1
+// (Qt 5.15). netplayd is played by state/state.json; Sony's player by its status icon model.
+Item {
+    id: root
+    width: 480
+    height: 200
+    readonly property string dir: Qt.resolvedUrl("state/")
+    readonly property string play: "stat_notify_audio_track_play.png"
+    readonly property string pause: "stat_notify_audio_track_pause.png"
+    property QtObject viewstyle: QtObject {
+        property string empty_string: ""
+        property string font_family: ""
+        property var textsize: ({ LL: 36, L: 30, M: 26, S: 22, SS: 18 })
+        property var textcolor: ({ L1: "#ffffff", L2: "#b4b4b4", L3: "#646464", Y1: "#ffd200" })
+        property var bgcolor: ({ D1: "#000000" })
+    }
+    function put(name, text) {
+        var x = new XMLHttpRequest()
+        x.open("PUT", dir + name)
+        x.send(text)
+    }
+    // netplayd's state.json; `owner` only when given
+    function stateJson(extra) {
+        var s = { st: "paused", src: "yt", t: "Song A", a: "Artist A", al: "Album A", artf: "", pos: 12.5, dur: 200,
+                  idx: 0, qlen: 3, msg: "", fmt: "AAC 256 kbps", hires: false, want: 1, vol: 100, mute: false, uri: "", seq: 1,
+                  out: "sony", dlna: true, dlnaName: "Walkman NW-ZX300", net: true }
+        for (var k in extra) s[k] = extra[k]
+        return JSON.stringify(s)
+    }
+    ListModel {
+        id: sonyStatus
+        ListElement { QmlIntRole: 1; ParamAnimationImageRole: "stat_notify_audio_track_pause.png"; ParamIntFrameSize: 1; ParamQvariantRole: 0 }
+    }
+    QtObject {
+        id: fakeHeader
+        property var stateIconList: sonyStatus
+        property int volume: 30
+        property string volumeDisplayType: "Numeric"
+        property bool isVolPopupOpen: false
+        property bool visibleVolumeChange: false
+        property bool isChgPlusVolume: false
+        property bool isHighGain: false
+    }
+    Component { id: clusterComponent; RightCluster { } }
+
+    TestCase {
+        name: "TopBarSource"
+        when: windowShown
+        property var c: null
+        property var glyph: null
+        // the cluster with netplayd saying `json` (read from the fixture: the first read, to the host's
+        // /tmp, finds nothing) and Sony's player showing `sonyIcon`
+        function make(json, sonyIcon) {
+            put("state.json", json)
+            sonyStatus.setProperty(0, "ParamAnimationImageRole", sonyIcon)
+            c = clusterComponent.createObject(root, { headerValues: fakeHeader, imagePath: Qt.resolvedUrl("net/images/") })
+            verify(c !== null)
+            findChild(c, "compactNetState").dir = dir
+            glyph = findChild(c, "compactPlaybackGlyph")
+            tryVerify(function () { return findChild(c, "compactNetState").installed }, 3000, "netplayd read")
+        }
+        function cleanup() { if (c) c.destroy(); c = null; sonyStatus.setProperty(0, "ParamAnimationImageRole", root.pause) }
+        function sony(icon) { sonyStatus.setProperty(0, "ParamAnimationImageRole", icon) }
+        function net(extra) { put("state.json", stateJson(extra)) }
+        // the bar shows Sony's player: Sony's own glyph, no network format (the status bar's own text)
+        function showsSony(icon, what) {
+            tryCompare(c, "owner", "sony", 3000, what)
+            compare(c.netFormat, "", what + ": Sony's format text")
+            verify(!c.netHiRes, what)
+            tryCompare(glyph, "nativeName", icon, 1000, what + ": Sony's glyph")
+        }
+        function showsNet(icon, fmt, what) {
+            tryCompare(c, "owner", "net", 3000, what)
+            tryCompare(c, "netFormat", fmt, 3000, what + ": the network player's format")
+            tryCompare(glyph, "nativeName", icon, 3000, what + ": the network player's glyph")
+        }
+
+        function test_1_start_up() {
+            // netplayd paused (no owner field): Sony's player
+            make(stateJson({}), root.pause)
+            showsSony(root.pause, "start-up, the network player paused")
+            wait(1500)
+            compare(c.owner, "sony", "stays")
+            c.destroy()
+            // netplayd playing: the network player
+            make(stateJson({ st: "playing", fmt: "FLAC 96kHz/24bit", hires: true }), root.pause)
+            showsNet(root.play, "FLAC 96kHz/24bit", "start-up, the network player playing")
+            verify(c.netHiRes)
+        }
+
+        // no owner field (an older netplayd): the cluster sees the starts itself
+        function test_2_fallback_last_started() {
+            make(stateJson({ st: "playing" }), root.pause)
+            showsNet(root.play, "AAC 256 kbps", "the network player plays")
+            net({ st: "paused" })
+            showsNet(root.pause, "AAC 256 kbps", "the network player paused: still the network player")
+            // Sony's player starts while the network player is paused: Sony's at once
+            sony(root.play)
+            showsSony(root.play, "Sony's player plays")
+            wait(1500)
+            compare(c.owner, "sony", "the paused network player does not take it back")
+            sony(root.pause)
+            showsSony(root.pause, "Sony's player paused: still Sony's")
+            wait(1500)
+            compare(c.netFormat, "")
+            // the network player starts (a new track): it again
+            net({ st: "playing", seq: 2, fmt: "OPUS 160 kbps" })
+            showsNet(root.play, "OPUS 160 kbps", "the network player plays again")
+            net({ st: "paused", seq: 2, fmt: "OPUS 160 kbps" })
+            showsNet(root.pause, "OPUS 160 kbps", "paused: still the network player")
+            // stopped: nothing of its own to show, Sony's
+            net({ st: "stopped", fmt: "" })
+            tryCompare(c, "netFormat", "", 5000)
+            tryCompare(glyph, "nativeName", root.pause, 3000)
+        }
+
+        // netplayd's owner: followed whatever else says
+        function test_3_owner_field() {
+            make(stateJson({ st: "paused", owner: "sony" }), root.play)
+            showsSony(root.play, "owner sony, the network player paused: Sony's glyph and format")
+            sony(root.pause)
+            showsSony(root.pause, "owner sony, Sony's player paused")
+            net({ st: "playing", owner: "net", seq: 3, fmt: "AAC 128 kbps" })
+            showsNet(root.play, "AAC 128 kbps", "owner net")
+            net({ st: "paused", owner: "net", seq: 3, fmt: "AAC 128 kbps" })
+            showsNet(root.pause, "AAC 128 kbps", "owner net, paused")
+            sony(root.play)
+            wait(1500)
+            compare(c.owner, "net", "owner net: Sony's icon alone does not take it")
+            net({ st: "paused", owner: "sony", seq: 3, fmt: "AAC 128 kbps" })
+            showsSony(root.play, "owner sony again")
+            // the owner field gone (netplayd restarted, older): the last start seen (Sony's icon came on)
+            net({ st: "paused", seq: 3, fmt: "AAC 128 kbps" })
+            wait(1500)
+            compare(c.owner, "sony")
+        }
+    }
+}
