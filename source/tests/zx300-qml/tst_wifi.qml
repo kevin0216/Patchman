@@ -1,0 +1,254 @@
+import QtQuick 2.3
+import QtTest 1.0
+import "wifi"
+import "topbar"
+import "i18n/Tr.js" as Tr
+import "wifi/WifiText.js" as WifiText
+
+// Host test for the ZX300 Wi-Fi QML (r14): WifiState, the Settings row, the Wi-Fi page, the
+// top-bar icon, and FULL inside the battery. Run from the fixture prepare-wifi.py writes, with
+// QML_XHR_ALLOW_FILE_READ=1 and QML_XHR_ALLOW_FILE_WRITE=1 (Qt 5.15). wifid is played by files.
+Item {
+    id: root
+    width: 480
+    height: 800
+    readonly property string dir: Qt.resolvedUrl("state/")
+    // Sony's window gives every screen this object (resource 0x611889).
+    property QtObject viewstyle: QtObject {
+        property string empty_string: ""
+        property string font_family: ""
+        property var textsize: ({ L: 30, M: 26, S: 22, SS: 18 })
+        property var textcolor: ({ L1: "#ffffff", L2: "#b4b4b4", L3: "#646464" })
+        property var bgcolor: ({ D1: "#000000" })
+    }
+
+    function put(name, text) {
+        var x = new XMLHttpRequest()
+        x.open("PUT", dir + name)
+        x.send(text)
+    }
+    property var files: ({})
+    function fetch(name) {
+        var x = new XMLHttpRequest()
+        x.onreadystatechange = function() {
+            if (x.readyState === XMLHttpRequest.DONE) { var f = files; f[name] = x.responseText; files = f }
+        }
+        x.open("GET", dir + name + "?r=" + Date.now())
+        x.send()
+    }
+    function findAll(item, name, out) {
+        out = out || []
+        if (!item) return out
+        if (item.objectName === name && out.indexOf(item) < 0) out.push(item)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) findAll(kids[i], name, out)
+        if (item.contentItem) findAll(item.contentItem, name, out)
+        return out
+    }
+    function hexOf(s) {
+        var h = ""
+        for (var i = 0; i < s.length; i++) h += ("0" + s.charCodeAt(i).toString(16)).slice(-2)
+        return h
+    }
+    function net(name, level, security, saved, current) {
+        return {ssid: name, hex: hexOf(name), signal: -50, level: level, security: security, saved: saved, current: current}
+    }
+    function wifiJson(phase, extra) {
+        var s = {installed: true, enabled: phase !== "off", state: phase, wpa: "", busy: "", message: "",
+                 ssid: phase === "connected" ? "Home" : "", hex: phase === "connected" ? hexOf("Home") : "",
+                 signal: -58, level: 3, ip: phase === "connected" ? "10.0.0.160" : "", scanning: false,
+                 networks: [net("Home", 3, "wpa2", true, phase === "connected"), net("Cafe", 2, "open", false, false),
+                            net("Office", 4, "wpa2", false, false), net("Lab", 1, "wpa2", true, false)],
+                 saved: [{ssid: "Home", hex: hexOf("Home")}, {ssid: "Lab", hex: hexOf("Lab")}]}
+        for (var k in extra) s[k] = extra[k]
+        return JSON.stringify(s) + "\n"
+    }
+
+    Component { id: stateComponent; WifiState { interval: 200 } }
+    Component { id: panelComponent; WifiPanel { width: 480; height: 692 } }
+    Component { id: glyphComponent; WifiGlyph { } }
+    Component { id: batteryComponent; BatteryIndicator { compactMode: true } }
+    Component { id: rowsComponent; WifiRows { } }
+    QtObject {
+        id: fakeSettings
+        property bool opened: false
+        function openWifiPanel() { opened = true }
+        function onReleased() { }
+        function pressedYPosition(y) { }
+        function movingYPosition(y) { }
+    }
+    QtObject {
+        id: fakeBattery
+        property bool available: true
+        property int percent: 100
+        property bool full: true
+        property bool charging: false
+        property bool screenOn: true
+        function acquire() { }
+        function release() { }
+    }
+
+    TestCase {
+        name: "Wifi"
+        when: windowShown
+
+        function test_1_state_file() {
+            put("wifi.json", wifiJson("connected", {}))
+            var s = stateComponent.createObject(root, {stateUrl: dir + "wifi.json", commandUrl: dir + "unused"})
+            tryCompare(s, "phase", "connected", 3000)
+            compare(s.summary, "Home")
+            compare(s.level, 3)
+            compare(s.networks.length, 4)
+            verify(s.isSaved(hexOf("Lab")))
+            verify(!s.isSaved(hexOf("Cafe")))
+            put("wifi.json", wifiJson("connecting", {ssid: "Lab"}))
+            tryCompare(s, "summary", "Connecting to Lab…", 3000)
+            put("wifi.json", wifiJson("off", {enabled: false}))
+            tryCompare(s, "summary", "Off", 3000)
+            s.destroy()
+        }
+
+        function test_2_page_actions() {
+            put("wifi.json", wifiJson("connected", {}))
+            var p = panelComponent.createObject(root, {wifiDir: dir})
+            tryVerify(function() { return findChild(p, "patchmanWifiNetwork3") !== null }, 4000)
+            var nets = JSON.parse(wifiJson("connected", {})).networks
+            compare(p.rowStatus(nets[0]), "Connected")
+            compare(p.rowStatus(nets[1]), "Open")
+            compare(p.rowStatus(nets[2]), "Secured")
+            compare(p.rowStatus(nets[3]), "Saved")
+            // r40: the "5" on the connected network's icon only, on 5 GHz
+            var fives = findAll(p, "patchmanWifiFive")
+            verify(fives.length >= 4)
+            for (var f = 0; f < fives.length; f++) verify(!fives[f].visible)
+            put("wifi.json", wifiJson("connected", {freq: 5180}))
+            tryVerify(function () { return findAll(p, "patchmanWifiFive").filter(function (m) { return m.visible }).length === 1 }, 4000)
+            put("wifi.json", wifiJson("connected", {}))
+            tryVerify(function () { return findAll(p, "patchmanWifiFive").filter(function (m) { return m.visible }).length === 0 }, 4000)
+            // An open network joins at once; a saved one connects.
+            p.choose(nets[1])
+            p.choose(nets[3])
+            // A secured one asks for the password on Sony's keyboard; Back closes the keyboard first.
+            p.choose(nets[2])
+            verify(p.ime !== null)
+            compare(p.ime.imeType, "English")
+            compare(p.ime.inputTitle, "Office")
+            verify(!p.close())
+            verify(p.ime === null)
+            p.choose(nets[2])
+            p.ime.okButtonClicked("short")
+            verify(p.ime === null)
+            compare(p.shownMessage, "A Wi-Fi password is 8 to 63 characters.")
+            p.choose(nets[2])
+            p.ime.okButtonClicked("password123")
+            // The network the player is on: Forget, behind a confirmation that Back also closes.
+            p.choose(nets[0])
+            verify(p.forgetTarget !== null)
+            verify(!p.close())
+            verify(p.forgetTarget === null)
+            p.choose(nets[0])
+            findChild(p, "patchmanWifiForgetOk").clicked()
+            verify(p.forgetTarget === null)
+            verify(p.close())
+            // The commands, one file each, in order.
+            tryVerify(function() { fetch("cmd.0"); fetch("cmd.1"); fetch("cmd.2"); fetch("cmd.3")
+                                   return files["cmd.3"] !== undefined && files["cmd.3"].length > 0 }, 4000)
+            compare(files["cmd.0"], "join\n" + hexOf("Cafe") + "\n\n")
+            compare(files["cmd.1"], "connect\n" + hexOf("Lab") + "\n")
+            compare(files["cmd.2"], "join\n" + hexOf("Office") + "\npassword123\n")
+            compare(files["cmd.3"], "forget\n" + hexOf("Home") + "\n")
+            p.destroy()
+        }
+
+        function test_3_switch_and_empty_states() {
+            put("wifi.json", wifiJson("off", {enabled: false, networks: []}))
+            var p = panelComponent.createObject(root, {wifiDir: dir})
+            var sw = findChild(p, "patchmanWifiSwitch")
+            tryCompare(sw, "checked", false, 4000)
+            verify(findChild(p, "patchmanWifiNetwork0") === null)
+            p.destroy()
+        }
+
+        function test_4_top_bar_icon() {
+            put("wifi.json", wifiJson("connected", {level: 2}))
+            var g = glyphComponent.createObject(root, {wifiDir: dir, imagePath: Qt.resolvedUrl("images/")})
+            tryCompare(g, "visible", true, 7000)
+            verify(String(findChild(g, "compactWifiImage").source).indexOf("level_2.png") > 0)
+            verify(g.width > 0)
+            // r40: on 5 GHz, a "5" at the icon's lower right (its bottom on the dot's, row 24; its right
+            // edge at the ink's, column 34 of the image: the glyph's last); not on 2.4 GHz
+            var five = findChild(g, "patchmanWifiFive")
+            verify(!five.visible)
+            put("wifi.json", wifiJson("connected", {level: 2, freq: 5805}))
+            tryCompare(five, "visible", true, 7000)
+            var digit = findChild(five, "patchmanWifiFiveText")
+            compare(digit.text, "5")
+            compare(Math.round(digit.y + digit.baselineOffset), 25)
+            compare(Math.round(digit.x + digit.paintedWidth), 36)
+            var right = digit.mapToItem(g, digit.paintedWidth, 0).x
+            verify(right >= g.width - 1 && right <= g.width + 1, "right edge " + right + " of " + g.width)
+            compare(g.width, 21)                    // (the glyph keeps its width)
+            put("wifi.json", wifiJson("connected", {level: 2, freq: 2437}))
+            tryCompare(five, "visible", false, 7000)
+            put("wifi.json", wifiJson("on", {}))
+            tryCompare(g, "visible", false, 7000)
+            compare(g.width, 0)
+            g.destroy()
+        }
+
+        function test_5_battery_full_inside() {
+            var b = batteryComponent.createObject(root, {batteryModel: fakeBattery})
+            compare(findChild(b, "batteryPercentText").text, "FULL")
+            verify(findChild(b, "batteryFullLabel") === null)
+            fakeBattery.full = false
+            fakeBattery.percent = 87
+            compare(findChild(b, "batteryPercentText").text, "87%")
+            b.destroy()
+        }
+
+        function test_6_settings_rows() {
+            put("wifi.json", wifiJson("connected", {}))
+            var r = rowsComponent.createObject(root, {wifiDir: dir})
+            r.attach(fakeSettings)
+            var wifiRow = findChild(r, "patchmanWifiRow")
+            tryCompare(wifiRow, "description", "Home", 4000)
+            wifiRow.clicked()
+            verify(fakeSettings.opened)
+            put("wifi.json", wifiJson("off", {enabled: false}))
+            tryCompare(wifiRow, "description", "Off", 5000)
+            r.destroy()
+        }
+
+        // r36: Settings ▸ Wi-Fi in Sony's language, and wifid's English messages translated
+        function test_7_languages() {
+            Tr.force("ja")
+            put("wifi.json", wifiJson("off", {enabled: false}))
+            var r = rowsComponent.createObject(root, {wifiDir: dir})
+            var wifiRow = findChild(r, "patchmanWifiRow")
+            tryCompare(wifiRow, "description", "オフ", 5000)
+            compare(WifiText.tm("Could not connect. Check the password."), "接続できませんでした。パスワードを確認してください。")
+            compare(WifiText.t("Forget %1?", "Home"), "Home を削除しますか？")
+            r.destroy()
+            Tr.force("zh_TW")
+            compare(WifiText.t("Search networks"), "搜尋網路")
+            compare(WifiText.tm("Something new"), "Something new")
+            Tr.force("")
+        }
+
+        // r37: Settings is built before Sony's translator loads; the row's description (the
+        // state's summary) follows the language when viewstyle.empty_string tells it to
+        function test_8_language_arrives_later() {
+            Tr.force("")
+            put("wifi.json", wifiJson("off", {enabled: false}))
+            var r = rowsComponent.createObject(root, {wifiDir: dir})
+            var wifiRow = findChild(r, "patchmanWifiRow")
+            tryCompare(wifiRow, "description", "Off", 5000)
+            Tr.force("ja")
+            root.viewstyle.empty_stringChanged()
+            compare(wifiRow.description, "オフ")
+            compare(wifiRow.title, "Wi-Fi")
+            r.destroy()
+            Tr.force("")
+        }
+    }
+}

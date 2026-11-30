@@ -1,0 +1,19 @@
+Third-party software in wifi-zx300
+
+wifi-zx300 itself (the build scripts, patches, device scripts and tools/) is GPL-2.0, see LICENSE.
+The patches, device scripts and tools/wifiscan.c come from Cinder's wifi/ (GPL-2.0). The files it
+builds come from these projects, each under its own licence:
+
+  compat.ko, cfg80211.ko,         Linux backports 3.17.1 and MediaTek's mt_soc/conn_soc drivers,
+  mtk_wmt_wifi_soc.ko, wlan_mt.ko   from Sony's GPL source release for the NW-ZX300      GPL-2.0
+  wpa_supplicant, wpa_cli         wpa_supplicant 2.12, w1.fi                            BSD-3-Clause
+                                  libnl-tiny (OpenWrt)                                  LGPL-2.1
+                                  OpenSSL 3.5.9                                         Apache-2.0
+  iw                              iw 5.19, kernel.org                                   ISC
+                                  libnl 3.7.0                                           LGPL-2.1
+  (all programs)                  musl libc (musl.cc toolchain)                         MIT
+
+The LGPL-2.1 libraries are linked statically. Their source is fetched by build.sh at the versions
+above (each pinned by SHA-256). To relink the programs against a modified copy, put the modified
+source archive in dl/src (or edit dl/src/libnl-tiny), update its hash in build.sh, remove the cached
+build (docker volume rm patchman-zx300-wifi-work), and run ./build.sh userland again.
