@@ -1,0 +1,33 @@
+{
+  "description": "NW-ZX300 r41: Artist > Albums rows ask for their cover once (CoverArtAll only on the All row) and the screen loads the cover cache (ui/covers/CoverCache.qml).",
+  "before_sha256": "75a47ea8ae1acc4644f2b30260e993bfc1a7b7264db660ac6ecb8af91cc4e07e",
+  "after_sha256": "4191ba543f5172e1a577625002e951654e2a7bf606801d7c7a59d526ab15e0d8",
+  "edits": [
+    {
+      "start": 160,
+      "delete": 1,
+      "insert": [
+        "            main_contents_id: contents.is_coverart_visible ? \"\" : contents.main_contents_id_text\n"
+      ]
+    },
+    {
+      "start": 270,
+      "delete": 0,
+      "insert": [
+        "          is_coverart_visible = ((isAllRowExists == true && contents.list_index===0) ? false : true)\n"
+      ]
+    },
+    {
+      "start": 272,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 413,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmCovers;source:\"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml\"}\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "description": "NW-ZX300 r41: the All row's three covers are handed to the screen's cover cache (pmCovers, ui/covers/CoverCache.qml) once shown, like the other rows' covers; whole-line comments removed.",
+  "before_sha256": "ef4fb14973131bbf8084794b7a0c381fd13b38009046095b4a9e9304c94bd93f",
+  "after_sha256": "4b3d9177689574127fb4e75187d5690c7203be08b6f7eca25f1c1402460436ad",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 6,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 16,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 20,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 24,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 35,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 43,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 60,
+      "delete": 0,
+      "insert": [
+        "      onStatusChanged: base.pmPin(cover_image_sub2)\n"
+      ]
+    },
+    {
+      "start": 61,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 67,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 71,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 79,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 92,
+      "delete": 0,
+      "insert": [
+        "      onStatusChanged: base.pmPin(cover_image_sub1)\n"
+      ]
+    },
+    {
+      "start": 103,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 116,
+      "delete": 0,
+      "insert": [
+        "      onStatusChanged: base.pmPin(cover_image_main)\n"
+      ]
+    },
+    {
+      "start": 128,
+      "delete": 0,
+      "insert": [
+        "  function pmPin(i) { if (i.status === Image.Ready && typeof pmCovers !== \"undefined\" && pmCovers.item) pmCovers.item.pin(i) }\n"
+      ]
+    }
+  ]
+}
