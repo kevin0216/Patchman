@@ -63,11 +63,11 @@
     "Bluetooth receiver (r41): no seeking; the bar and times show the phone's position only (most phone apps ignored the fast-forward and rewind steps it used).",
     "Device information (r41): Settings ▸ Device information opens with a drawing of the ZX300, the model, and \"Nextman by Kevinowo\" with the build's date and time, Sony's copyright under it; the System software row shows Walkman One's lines without empty lines, and credits for Patchman, Wampy, Cinder and Rockbox nwztools are at the end.",
     "Spectrum analyzer and digital level meter (r41, after the owner's test): the first play after a boot gets Sony's analyzer (pmlevel takes the session over from Sony's app, which had it in level mode), so HIGH lights when DSEE upsamples; both views are lowered by YouTube's own loudness normalisation for the track (what YouTube's players play; the sound is unchanged); the spectrum stays still while panels slide or the page moves; netplayd's own spectrum uses Sony's narrow bands, so it reads like Sony's analyzer; the Change Playback Screen menu's radio marks are round (Sony's menu stretches icons to 66×88). Logging: the helpers log to memory, netplayd without its per-command lines and under 256 KiB, nothing is exported, unless /contents/Nextman-debug (or Patchman-debug) exists.",
-    "Sony's player screen (r41): the cover gives way to the time bar, title and artist (376 px above the playback controls with the 72 px navigation bar), so the artist line no longer runs under the controls."
+    "Sony's player screen (r41): the title at Sony's own size (34 px, as on the digital level meter screen) and the cover giving way to the time bar, title and artist (372 px above the playback controls with the 72 px navigation bar), so the artist line no longer runs under the controls."
   ],
   "player": {
     "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
-    "output_sha256": "c48752fae11ba167eb7e5b151a9ba90353c0414da03af63e065493cae8513775",
+    "output_sha256": "136212367491e3216f95004e2ff6cc0d8334bad924c22e1391ca7489b325b122",
     "resources": [
       {
         "offset": 6287318,
@@ -92,6 +92,12 @@
         "slot": 2799,
         "compressed": false,
         "patch": "targets/nw-zx300/patches/634b92-player.json"
+      },
+      {
+        "offset": 6493601,
+        "slot": 1469,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/6315a1-player-title.json"
       },
       {
         "offset": 6788184,
@@ -377,8 +383,8 @@
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
     }
   },
-  "bundle_sha256": "f502c02df4971f7ee71ba658f6c9afd5381b8a975dfbc7cada1f7f6581a3fb7a",
-  "bundle_size": 15979427,
+  "bundle_sha256": "e310bd6ea70a19e9f4a39ac3d12a257aa61cfacd7cc750144d059d0f6b4db08c",
+  "bundle_size": 15979401,
   "new_members": [
     {
       "name": "list-search",
@@ -996,7 +1002,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "47cbee8894807ea48bcfd9e309073f5ffdbcd4b20d8b93d2fc0a8c72bebf1408"
+      "sha256": "26ddc30a4177b5c077170c927a2e9c1a90c9bf0897976f5dbbcfb7d291579a50"
     },
     {
       "name": "info-art",

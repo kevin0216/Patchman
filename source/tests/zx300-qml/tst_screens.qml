@@ -181,11 +181,11 @@ Item {
             verify(meta && cover)
             verify(meta.compactMetadata, "v1.5.1's compact metadata")
             s.height = 552
-            compare(cover.width, 376)
-            compare(cover.height, 376)
+            compare(cover.width, 372)
+            compare(cover.height, 372)
             var top = cover.mapToItem(s, 0, 0).y
             compare(top, 8)
-            compare(meta.mapToItem(s, 0, 0).y, top + 376, "the metadata under the cover")
+            compare(meta.mapToItem(s, 0, 0).y, top + 372, "the metadata under the cover")
             compare(meta.mapToItem(s, 0, 0).y + meta.height - 17, 552 - 6, "the artist line ends 6 px above the controls")
             s.height = 800
             compare(cover.width, 400, "room enough: 400")

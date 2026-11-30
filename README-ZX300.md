@@ -790,8 +790,9 @@ state; Sony's player starting tells it at once.
 ## Sony's player screen fits (r41)
 
 With Sony's 72 px navigation bar, the player screen's artist line ran under the playback buttons.
-The album picture now gives way to the time bar, title and artist: 376 px instead of 400 on the
-ZX300, ending just above the buttons.
+The album picture now gives way to the time bar, title and artist: 372 px instead of 400 on the
+ZX300, ending just above the buttons. The title is Sony's own size again (as on the digital level
+meter screen; Patchman v1.5.1 had made it smaller).
 
 ## Device information (r41)
 
