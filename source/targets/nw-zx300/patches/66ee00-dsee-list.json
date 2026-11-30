@@ -1,0 +1,162 @@
+{
+  "description": "NW-ZX300: with DSEE Ultimate on (ui/dsee/DseeState.qml), Sound Settings names the DSEE HX row DSEE Ultimate and shows On/Off without the type (r36); on Bluetooth the DSEE and DC Phase rows are disabled and say they are not supported (ui/dsee/BtState.qml, r40); comments removed to fit the slot.",
+  "before_sha256": "3e12c3f8f277301b061681bcb492896ba2338821972a5cda3ebb85341c7d8d1f",
+  "after_sha256": "cc643bef7fce5d61e02c4241cc1df0ed55880cd48122e7ec1aec0a074cf7e394",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 13,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 16,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 23,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 27,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 34,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 38,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 42,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 47,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 49,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 51,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 54,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 62,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 74,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 84,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 93,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 97,
+      "delete": 2,
+      "insert": [
+        "              title: pmDsee.item && pmDsee.item.on ? \"DSEE Ultimate™\" : qsTr(\"020102\") + viewstyle.empty_string\n",
+        "              description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt || pmDsee.item && pmDsee.item.on ? dispEnableText(dsee_hx_enabled) : dispTypeText(dsee_hx_enabled, dsee_hx_type)\n",
+        "enabled: !(pmBt.item && pmBt.item.bluetooth)\n"
+      ]
+    },
+    {
+      "start": 101,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 109,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 114,
+      "delete": 1,
+      "insert": [
+        "                description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt ? dispEnableText(dc_phase_enabled) : dispTypeText(dc_phase_enabled, dc_phase_type)\n",
+        "enabled: !(pmBt.item && pmBt.item.bluetooth)\n"
+      ]
+    },
+    {
+      "start": 117,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 125,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 132,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 142,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 147,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 166,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 173,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmDsee;source:\"file:///system/vendor/sony-peq/ui/dsee/DseeState.qml\"}\n",
+        "Loader{id:pmBt;source:\"file:///system/vendor/sony-peq/ui/dsee/BtState.qml\"}\n"
+      ]
+    }
+  ]
+}
