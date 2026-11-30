@@ -46,7 +46,7 @@ fn supervise() {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: netplayd serve | yt-home | yt-search QUERY | yt-browse ID | yt-next VIDEO\n\
+        "usage: netplayd serve | yt-home | yt-search QUERY | yt-browse ID | yt-more 'ID PARAMS' | yt-next VIDEO\n\
          \x20      netplayd yt-player | jsc-store PLAYER FILE | jsc-solve PLAYER N [SIG]\n\
          \x20      netplayd yt-decode VIDEO OUT.wav [SECONDS] | url-decode URL OUT.wav [SECONDS]"
     );
@@ -57,6 +57,9 @@ fn print_page(p: &yt::Page) {
     println!("# {} | {}", p.title, p.subtitle);
     for s in &p.sections {
         println!("== {} ({} items)", if s.title.is_empty() { "-" } else { &s.title }, s.items.len());
+        if !s.more.is_empty() {
+            println!("   more: {}", s.more);   // (r41: yt-more ARG)
+        }
         for i in s.items.iter().take(4) {
             println!("   [{}] {} | {} | v={} b={} d={}", i.k, trunc(&i.t, 40), trunc(&i.s, 40), i.v, i.b, i.d);
         }
@@ -129,6 +132,7 @@ fn main() {
         "yt-home" => c.home().map(|p| print_page(&p)),
         "yt-search" if a.len() > 2 => c.search(&a[2]).map(|p| print_page(&p)),
         "yt-browse" if a.len() > 2 => c.browse(&a[2]).map(|p| print_page(&p)),
+        "yt-more" if a.len() > 2 => c.more(&a[2]).map(|p| print_page(&p)),   // r41: a shelf's Show all
         "jsc-store" if a.len() > 3 => std::fs::read_to_string(&a[3]).map_err(|e| e.to_string()).and_then(|t| {
             // a prepared player, or a solver result holding one (`preprocessed_player`)
             let code = serde_json::from_str::<serde_json::Value>(&t).ok()

@@ -9,7 +9,8 @@
 //! bytecode (source and debug information stripped, 2.5 MB, `<version>.qbc`); each song's solve
 //! then loads the bytecode and calls the two functions: ~8 MB and a fraction of a second, where
 //! r19/r20 compiled the 3.6 MB for every song (51 MB, ~5 s). QuickJS always runs with its own
-//! heap limit, a 192 MB address-space limit and the low-memory killer's lowest priority, so when
+//! heap limit, a 192 MB address-space limit and a lower low-memory-killer priority than Sony's
+//! player (r41: a song's solve at oom_score_adj 8, taken under 32 MB cached, not at 48 MB), so when
 //! memory runs short it is QuickJS that is stopped and not Sony's player (the Walkman restarts
 //! when its player is killed: an unlimited solve did that, and so, very likely, did a solve with
 //! everything at the same priority; 2026-11-28).
@@ -135,6 +136,10 @@ const SOLVE_SPARE_KIB: u64 = 24 * 1024;
 /// QuickJS's own heap limits (the compile fits in 64 MB, a solve in 12 MB; measured).
 const COMPILE_LIMIT_KIB: &str = "64000";
 const SOLVE_LIMIT_KIB: &str = "24000";
+/// The low-memory killer levels they run at (see run_qjs): a solve is taken under 32 MB cached,
+/// the compile under 48 MB.
+const SOLVE_OOM_SCORE_ADJ: &str = "8";
+const COMPILE_OOM_SCORE_ADJ: &str = "1000";
 
 pub fn compiled_path(player_id: &str) -> PathBuf {
     prepared_path(player_id).with_extension("qbc")
@@ -156,19 +161,28 @@ fn check_spare(need_kib: u64, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Run `script` in QuickJS (`--std`) under `limit_kib` and `timeout`, as the low-memory killer's
-/// first choice; its standard output.
-fn run_qjs(script: &str, limit_kib: &str, timeout: Duration, what: &str) -> Result<String, String> {
+/// Run `script` in QuickJS (`--std`) under `limit_kib` and `timeout`, at `oom_score_adj` (always
+/// above Sony's player, so taken first); its standard output.
+fn run_qjs(script: &str, limit_kib: &str, oom_score_adj: &'static str, timeout: Duration, what: &str) -> Result<String, String> {
     let path = std::env::temp_dir().join(format!("netplay-jsc-{}.js", std::process::id()));
     std::fs::write(&path, script).map_err(|e| format!("{what}: {e}"))?;
     let mut cmd = Command::new(qjs_path());
     cmd.args(["--std", "--memory-limit", limit_kib, "--script"]).arg(&path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             let lim = libc::rlimit { rlim_cur: 192 * 1024 * 1024, rlim_max: 192 * 1024 * 1024 };
             libc::setrlimit(libc::RLIMIT_AS, &lim);
-            // taken first by the low-memory killer, before Sony's player (adj 0)
-            let _ = std::fs::write("/proc/self/oom_score_adj", "1000").or_else(|_| std::fs::write("/proc/self/oom_adj", "15"));
+            // Taken by the low-memory killer before Sony's player (oom_score_adj 0). This MediaTek
+            // kernel compares its levels (0,1,2,4,6,8,9,12,15 for minfree 1024,3072,4096,6144,7168,
+            // 8192,9216,10240,12288 pages: 4 MB ... 48 MB cached) with oom_score_adj as they are,
+            // without the usual oom_adj conversion (2026-11-30: 58 was taken at "limit 40960kB for
+            // oom_score_adj 12"). At 1000 a solve was taken whenever under 48 MB was cached, which
+            // is the Walkman's normal state with Sony's player running (35-45 MB): solves failed
+            // with ~60 MB spare. At 1 (taken only under 12 MB) the whole Walkman hung and restarted
+            // during YouTube playback: without swap it thrashes long before that. r41: a song's
+            // solve (~8 MB) runs at 8, taken under 32 MB cached; the compile (~42 MB, normally
+            // right after start-up with ~140 MB cached) keeps 1000.
+            let _ = std::fs::write("/proc/self/oom_score_adj", oom_score_adj);
             Ok(())
         });
     }
@@ -231,7 +245,7 @@ pub fn compile(player_id: &str) -> Result<(), String> {
          var f = std.open({tmp}, \"wb\"); f.write(ab, 0, ab.byteLength); f.close();\n\
          console.log(ab.byteLength);\n",
         src = js_str(&src), tmp = js_str(&tmp));
-    let r = run_qjs(&script, COMPILE_LIMIT_KIB, Duration::from_secs(60), "compile");
+    let r = run_qjs(&script, COMPILE_LIMIT_KIB, COMPILE_OOM_SCORE_ADJ, Duration::from_secs(60), "compile");
     let size: u64 = r.as_deref().unwrap_or("").trim().parse().unwrap_or(0);
     if r.is_err() || size < 100_000 || std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0) != size {
         let _ = std::fs::remove_file(&tmp);
@@ -269,7 +283,7 @@ pub fn solve(player_id: &str, n: &[String], sig: &[String]) -> Result<(HashMap<S
          }});\n\
          console.log(JSON.stringify(out));\n",
         bc = js_str(&bc), n = json!(n), sig = json!(sig));
-    let out = run_qjs(&script, SOLVE_LIMIT_KIB, Duration::from_secs(20), "solver")?;
+    let out = run_qjs(&script, SOLVE_LIMIT_KIB, SOLVE_OOM_SCORE_ADJ, Duration::from_secs(20), "solver")?;
     let v: Value = serde_json::from_str(out.trim()).map_err(|_| "solver: no answer".to_string())?;
     if let Some(e) = v["error"].as_str() {
         return Err(format!("solver: {e}"));

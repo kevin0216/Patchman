@@ -160,8 +160,11 @@ client; netplayd then says no AAC stream is offered.
 
 Test commands on a computer: `NETPLAY_QJS` (a host qjs), `NETPLAY_SOLVER` (the two solver
 scripts), `NETPLAY_PREPARED`, `NETPLAY_SESSION`, `NETPLAY_UI` and `NETPLAY_CONF` move every path;
-`netplayd yt-player`, `jsc-store PLAYER FILE`, `jsc-solve PLAYER N [SIG]`; `cargo test` runs the
-cookie and SHA-1 tests.
+`netplayd yt-player`, `jsc-store PLAYER FILE`, `jsc-solve PLAYER N [SIG]`, `yt-more ID ARG` (an
+artist shelf's Show all list); `cargo test` runs the cookie and SHA-1 tests, the output fallback
+tests and (r41) parser tests on saved signed-out YouTube Music answers in `testdata/`: artist
+shelves and their Show all pages with continuations, Up next de-duplication of songs and music
+videos, and like counts in English, Chinese and Japanese bylines.
 
 ## Build
 

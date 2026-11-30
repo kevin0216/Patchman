@@ -3,6 +3,8 @@
 //!   cmd.0 … cmd.7   one command each, written by the QML (lines, see `handle`), deleted when read
 //!   app-0 … app-7   the same, from Patchman's hook in Sony's app (r28): the side buttons
 //!                   (toggle, next, prev, seekby ±5) and "yield" when Sony's player wants its track
+//!                   (r41: "yield", and "sony" from the QML, make Sony's player the one that played
+//!                   last: state.json's "owner", "sony" or "net")
 //!   state.json      the player: what plays, position, state; the DLNA receiver; rewritten on change
 //!   page-N.json     a YouTube Music page the QML asked for, with its artwork already in art/
 //! Signing in to YouTube happens on a page the Walkman serves while its sign-in screen is open
@@ -162,24 +164,33 @@ fn item_of(q: &QItem) -> yt::Item {
     yt::Item { k: "song".into(), t: q.t.clone(), s, th: q.art.clone(), v: q.v.clone(), d: q.d, ..Default::default() }
 }
 
+/// Songs of a page (`page`'s rows `items`) as queue entries. Album rows carry no artwork, album or
+/// artist of their own: the page's artwork (else `th`, the row it was opened from), its title for an
+/// album (`album`), and r41: its artist from its header's link to the artist (yt::Page::artist).
+/// r39-r40 took the first part of the page's subtitle that was not "Album", "Playlist", "Single",
+/// "EP" or digits, which in Chinese and Japanese was the kind ("單曲 • 2026年"): Now Playing named the
+/// artist "單曲". Without a linked artist the entry has none, and the stream's author fills it in
+/// when it plays (player.rs).
+fn page_songs<'a>(page: &yt::Page, items: impl Iterator<Item = &'a yt::Item>, album: bool, th: &str) -> Vec<QItem> {
+    items.filter(|i| !i.v.is_empty()).map(|i| {
+        let mut q = player::yt_item(i);
+        if q.art.is_empty() { q.art = yt::art_url(if page.th.is_empty() { th } else { &page.th }, 544); }
+        if q.al.is_empty() && album { q.al = page.title.clone(); }
+        if q.a.is_empty() { q.a = page.artist.clone(); }
+        q
+    }).collect()
+}
+
 /// The tracks a row stands for: the song itself, or an album's or playlist's songs (fetched).
 fn row_tracks(yt: &yt::Client, row: &yt::Item, page: &yt::Page, what: &str) -> Vec<QItem> {
     if !row.v.is_empty() {
-        let mut q = player::yt_item(row);
-        if q.art.is_empty() { q.art = yt::art_url(&page.th, 544); }
-        if q.al.is_empty() && what.starts_with("browse:MPREb_") { q.al = page.title.clone(); }
-        return vec![q];
+        return page_songs(page, std::iter::once(row), what.starts_with("browse:MPREb_"), "");
     }
     if row.b.is_empty() {
         return vec![];
     }
     match yt.browse(&row.b) {
-        Ok(p) => p.sections.iter().flat_map(|s| s.items.iter()).filter(|i| !i.v.is_empty()).map(|i| {
-            let mut q = player::yt_item(i);
-            if q.art.is_empty() { q.art = yt::art_url(if p.th.is_empty() { &row.th } else { &p.th }, 544); }
-            if q.al.is_empty() && row.b.starts_with("MPREb_") { q.al = p.title.clone(); }
-            q
-        }).collect(),
+        Ok(p) => page_songs(&p, p.sections.iter().flat_map(|s| s.items.iter()), row.b.starts_with("MPREb_"), &row.th),
         Err(_) => vec![],
     }
 }
@@ -235,6 +246,8 @@ impl Daemon {
                         "home" => yt.home(),
                         "search" if !arg.is_empty() => yt.search(&arg),
                         "browse" if !arg.is_empty() => yt.browse(&arg),
+                        // r41: an artist page shelf's whole list (its section's "more": Show all)
+                        "more" if !arg.is_empty() => yt.more(&arg),
                         // the owner's own lists (library.rs): recent, favorites, searches
                         "library" => lib.page(&arg).ok_or_else(|| "unknown list".to_string()),
                         _ => Err("unknown page".into()),
@@ -242,7 +255,11 @@ impl Daemon {
                     let path = Path::new(ui_dir()).join(format!("page-{id}.json"));
                     match r {
                         Ok(mut page) => {
-                            let local = fetch_page_art(&art, &mut page, Duration::from_secs(6));
+                            // (r41: a whole discography has up to 500 covers: longer, still within the
+                            // QML's 30 s with its continuations; covers not fetched by then show
+                            // Sony's substitute jacket)
+                            let budget = Duration::from_secs(if what == "more" { 10 } else { 6 });
+                            let local = fetch_page_art(&art, &mut page, budget);
                             let mut v = serde_json::to_value(&page).unwrap_or(json!({}));
                             // add the local artwork beside each row's remote URL
                             if let Some(secs) = v.get_mut("sections").and_then(|s| s.as_array_mut()) {
@@ -294,13 +311,9 @@ impl Daemon {
                 let cmd = if list_page {
                     let items: Vec<&yt::Item> = sec.items.iter().filter(|i| !i.v.is_empty()).collect();
                     let start = items.iter().position(|i| i.v == row.v).unwrap_or(0);
-                    let mut q: Vec<QItem> = items.into_iter().map(player::yt_item).collect();
-                    // album rows carry no artwork or album name of their own: take the page's
-                    for it in q.iter_mut() {
-                        if it.art.is_empty() { it.art = yt::art_url(&page.th, 544); }
-                        if it.al.is_empty() && what.starts_with("browse:MPREb_") { it.al = page.title.clone(); }
-                        if it.a.is_empty() { it.a = page.subtitle.split(" • ").find(|p| !p.chars().all(|c| c.is_ascii_digit()) && *p != "Album" && *p != "Playlist" && *p != "Single" && *p != "EP").unwrap_or("").to_string(); }
-                    }
+                    // album rows carry no artwork, album name or artist of their own: the page's
+                    // (r41: its artist from the header's link, page_songs)
+                    let q = page_songs(page, items.into_iter(), what.starts_with("browse:MPREb_"), "");
                     Cmd::Play { items: q, start, radio: false }
                 } else {
                     Cmd::Play { items: vec![player::yt_item(row)], start: 0, radio: true }
@@ -351,7 +364,14 @@ impl Daemon {
             "next" => { let _ = self.tx.send(Cmd::Next); }
             "prev" => { let _ = self.tx.send(Cmd::Prev); }
             "stop" => { let _ = self.tx.send(Cmd::Stop); }
-            "yield" => { let _ = self.tx.send(Cmd::Yield); }
+            "yield" => {
+                // r41: Sony's player takes over (it played or opened something): it played last
+                self.sh.state.lock().unwrap().own("sony");
+                let _ = self.tx.send(Cmd::Yield);
+            }
+            // r41: Sony's player plays while this one does not (paused, stopped): it played last,
+            // and nothing here stops (a paused song stays paused)
+            "sony" => self.sh.state.lock().unwrap().own("sony"),
             "seek" => { if let Ok(t) = a(1).parse::<f64>() { let _ = self.tx.send(Cmd::Seek(t)); } }
             // r28: holding a side button (seconds from the current position)
             "seekby" => {
@@ -571,7 +591,8 @@ pub fn run() {
     }
     // netplayd keeps the player's priority (0): on this kernel the low-memory killer's first level
     // (free and cached memory under 48 MB) takes every process at oom_score_adj 15 or more, as
-    // it took netplayd at 300 along with its solver (2026-11-29). Only the solver asks to go first.
+    // it took netplayd at 300 along with its solver (2026-11-29). Only the solver asks to go first
+    // (r41: a song's solve at oom_score_adj 8, see jsc::run_qjs, so that it is not taken at 48 MB).
     // Solver scripts a killed solver left behind:
     for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with("netplay-jsc-") {
@@ -746,6 +767,77 @@ pub fn run() {
             write_atomic(&ui.join("state.json"), s.as_bytes());
             last = s;
             last_write = Instant::now();
+        }
+    }
+}
+
+/// r41: songs started from an artist page's card (Albums, Singles & EPs) or its Show all list, on
+/// the album, single or EP page it opens, name the artist (r40 named "單曲"), in each of Sony's
+/// languages: YouTube Music's signed-out answers (2026-11-30, trimmed, testdata/) for Ado's artist
+/// page, its singles discography and the album Zanmu and the single "Love me forever!", and
+/// NewJeans' artist page and EP "Get Up".
+#[cfg(test)]
+mod album_artist_tests {
+    use super::*;
+
+    fn page(name: &str) -> yt::Page {
+        let path = format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
+        yt::page_from(&serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap())
+    }
+
+    fn card<'a>(p: &'a yt::Page, b: &str) -> &'a yt::Item {
+        p.sections.iter().flat_map(|s| s.items.iter()).find(|i| i.b == b).unwrap_or_else(|| panic!("no card {b}"))
+    }
+
+    #[test]
+    fn songs_from_cards_name_the_artist() {
+        // (artist or discography page, its card, the kind, the page it opens, the artist, its title per language)
+        let cases = [
+            ("artist-ado", "MPREb_5QgVEXrDpOw", "album", "album-ado-zanmu", "Ado", ["Zanmu", "Zanmu", "残夢"]),
+            ("discography-ado-singles", "MPREb_Z9Tjqe02xSq", "single", "album-ado-love-me-forever", "Ado",
+             ["Love me forever!", "Love me forever!", "Love me forever!"]),
+            ("artist-newjeans", "MPREb_HX4JPKKRWzI", "ep", "album-newjeans-get-up", "NewJeans",
+             ["NewJeans 2nd EP 'Get Up'", "NewJeans 2nd EP 'Get Up'", "NewJeans 2nd EP 'Get Up'"]),
+        ];
+        for (n, lang) in ["en", "zh-TW", "ja"].iter().enumerate() {
+            for (from, b, kind, album, artist, titles) in &cases {
+                let shelf = page(&format!("{from}-{lang}.json"));
+                let c = card(&shelf, b);
+                // an album card says only its year; singles and EPs their kind and year
+                if *kind != "album" {
+                    assert_eq!(c.k, *kind, "{from} {lang}: {}", c.s);
+                }
+                assert_eq!(player::split_byline(&c.s), (String::new(), String::new()), "{from} {lang}: {}", c.s);
+                let p = page(&format!("{album}-{lang}.json"));
+                assert_eq!(p.artist, *artist, "{album} {lang}");
+                assert_eq!(p.title, titles[n], "{album} {lang}");
+                let tracks = p.sections.iter().find(|s| s.items.iter().any(|i| !i.v.is_empty())).expect("tracks");
+                // what `play PAGE SECTION ITEM` queues, and Play next / Add to queue (row_tracks)
+                let queued = page_songs(&p, tracks.items.iter(), true, "");
+                let fetched = page_songs(&p, p.sections.iter().flat_map(|s| s.items.iter()), true, &c.th);
+                assert!(!queued.is_empty());
+                for q in queued.iter().chain(fetched.iter()) {
+                    assert_eq!((q.a.as_str(), q.al.as_str()), (*artist, titles[n]), "{album} {lang}: {}", q.t);
+                    assert!(yt::kind_word(&q.a).is_none() && !yt::is_year(&q.a));
+                    assert!(!q.art.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn kinds_and_years() {
+        for (w, k) in [("Single", "single"), ("單曲", "single"), ("シングル", "single"), ("EP", "ep"), ("迷你專輯", "ep"),
+                       ("Album", "album"), ("專輯", "album"), ("アルバム", "album"), ("专辑", "album"), ("单曲", "single"),
+                       ("싱글", "single"), ("앨범", "album"), ("播放清單", "playlist"), ("プレイリスト", "playlist")] {
+            assert_eq!(yt::kind_word(w), Some(k), "{w}");
+        }
+        assert_eq!(yt::kind_word("Ado"), None);
+        for y in ["2026", "2026年", "1999", "2024년"] {
+            assert!(yt::is_year(y), "{y}");
+        }
+        for n in ["1989s", "12", "3000", "Ado", "20260"] {
+            assert!(!yt::is_year(n), "{n}");
         }
     }
 }

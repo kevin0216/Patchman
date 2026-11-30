@@ -114,11 +114,11 @@ impl Library {
     /// "recent", "favorites" or "searches" as a page.
     pub fn page(&self, which: &str) -> Option<Page> {
         let d = self.d.lock().unwrap();
-        let one = |title: &str, items: Vec<Item>| Page { title: title.into(), subtitle: String::new(), th: String::new(), sections: vec![Section { title: String::new(), items }] };
+        let one = |title: &str, items: Vec<Item>| Page { title: title.into(), subtitle: String::new(), th: String::new(), sections: vec![Section { title: String::new(), items, ..Default::default() }], ..Default::default() };
         Some(match which {
             "recent" => one("Recently played", d.recent.clone()),
             "favorites" => {
-                let group = |title: &str, f: &dyn Fn(&Item) -> bool| Section { title: title.into(), items: d.favorites.iter().filter(|i| f(i)).cloned().collect() };
+                let group = |title: &str, f: &dyn Fn(&Item) -> bool| Section { title: title.into(), items: d.favorites.iter().filter(|i| f(i)).cloned().collect(), ..Default::default() };
                 let sections = vec![
                     group("Songs", &|i| !i.v.is_empty()),
                     group("Albums", &|i| i.v.is_empty() && matches!(i.k.as_str(), "album" | "single" | "ep")),
@@ -126,7 +126,7 @@ impl Library {
                     group("Artists", &|i| i.v.is_empty() && matches!(i.k.as_str(), "artist" | "profile")),
                     group("Other", &|i| i.v.is_empty() && !matches!(i.k.as_str(), "album" | "single" | "ep" | "playlist" | "artist" | "profile")),
                 ];
-                Page { title: "Favorites".into(), subtitle: String::new(), th: String::new(), sections: sections.into_iter().filter(|s| !s.items.is_empty()).collect() }
+                Page { title: "Favorites".into(), subtitle: String::new(), th: String::new(), sections: sections.into_iter().filter(|s| !s.items.is_empty()).collect(), ..Default::default() }
             }
             "searches" => one("Search", d.searches.iter().map(|q| Item { k: "search".into(), t: q.clone(), ..Default::default() }).collect()),
             _ => return None,

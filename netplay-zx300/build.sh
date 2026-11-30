@@ -44,9 +44,10 @@
 # API at compile time; nothing of that reaches the binary.
 #
 # Verify: the build is reproducible. With rustc 1.92.0 (ded5c06cf) $WORK/out/netplayd must be the
-# shipped source/targets/nw-zx300/bin/netplayd, 52336fe1722f7a5d10681bd97cd752c349bf39cb6ef34d0c457c004c5d2cc244
-# (A7 musl 1.2.3 libc.a 3612956e...), and A7_LIBC=0 must give 1cd8e3b5... (the r41 netplayd before
-# this change: the same program on rustup's generic C runtime). Behaviour, old vs new under
+# shipped source/targets/nw-zx300/bin/netplayd, 5eef391cae61c8c59500c3ac44a0ef93279875de596544bcb902159e1cc3d311
+# (A7 musl 1.2.3 libc.a 3612956e...; r41's network fixes and solver memory level). The relink itself
+# was checked on the program before those fixes: A7 build 52336fe1..., while A7_LIBC=0 gave 1cd8e3b5...
+# (the same program on rustup's generic C runtime). Behaviour, old vs new under
 # qemu-arm -cpu cortex-a7: usage, unknown command and url-decode of seven formats with HTTP seeks give
 # byte-identical stdout/stderr/WAV (Patchman's netplay smoke test), and `cargo test --offline --locked`
 # passes on the host.

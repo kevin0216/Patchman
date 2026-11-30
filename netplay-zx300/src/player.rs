@@ -25,6 +25,10 @@ pub struct QItem {
     /// remote artwork URL
     pub art: String,
     pub d: u32,
+    /// r41: YouTube Music's kind of track (yt::Item::vt: ATV, OMV, UGC or ""), for keeping each song
+    /// once when Autoplay and radios add to the queue (without_repeats); not in queue.json
+    #[serde(skip)]
+    pub vt: String,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -60,6 +64,33 @@ pub struct State {
     /// r39: bumped when Up next changes without its length or position changing (a song moved,
     /// a favourite), so the page reads the queue again
     pub qv: u64,
+    /// r41: the player that played last, "net" (this one: YouTube Music or DLNA) or "sony" (Sony's),
+    /// for the status bar, the mini player and the go-to-player button, which took a paused network
+    /// player for the current one while Sony's played. "net" when this player starts playing
+    /// (State::playing: a play, a resume, a queue or a radio); "sony" when Sony's player takes over
+    /// (serve.rs: the yield command, from Patchman's hook in Sony's app or from Home, and the sony
+    /// command). A pause or a stop of either leaves it. "sony" at start-up. A change bumps seq, so it
+    /// is published with the change that made it.
+    pub owner: String,
+}
+
+impl State {
+    /// At start-up: stopped, full volume; r41: Sony's player played last (State::owner)
+    pub fn initial() -> State {
+        State { st: "stopped".into(), vol: 100, owner: "sony".into(), ..Default::default() }
+    }
+    /// r41: the network player plays: it owns what plays (State::owner)
+    pub fn playing(&mut self) {
+        self.st = "playing".into();
+        self.own("net");
+    }
+    /// r41: the player that played last (State::owner), published at once (seq) when it changes
+    pub fn own(&mut self, owner: &str) {
+        if self.owner != owner {
+            self.owner = owner.into();
+            self.seq += 1;
+        }
+    }
 }
 
 pub enum Cmd {
@@ -239,7 +270,7 @@ enum Flow {
 }
 
 pub fn spawn(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>) -> Arc<Shared> {
-    let sh = Arc::new(Shared { state: Mutex::new(State { st: "stopped".into(), vol: 100, ..Default::default() }), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None) });
+    let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None) });
     let s2 = sh.clone();
     std::thread::Builder::new()
         .name("player".into())
@@ -288,6 +319,14 @@ impl Engine {
 
     fn qlen(&self) -> usize {
         self.sh.queue.lock().unwrap().len()
+    }
+
+    /// Rows added at the end: a radio's after its first song (start, restart), Autoplay's when the
+    /// queue runs out; r41: without the tracks and songs already queued
+    fn append(&self, items: Vec<QItem>) {
+        let mut q = self.sh.queue.lock().unwrap();
+        let fresh = without_repeats(&q, items);
+        q.extend(fresh);
     }
 
     /// Put tracks after the current one ("Play next") or at the end ("Add to queue").
@@ -341,7 +380,7 @@ impl Engine {
                 }
                 Ok(Cmd::Volume(v)) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); continue; }
                 Ok(Cmd::Mute(m)) => { self.mute = m; self.set(|s| s.mute = m); continue; }
-                Ok(Cmd::Append(v)) => { self.sh.queue.lock().unwrap().extend(v); let n = self.qlen(); self.set(|s| s.qlen = n); continue; }
+                Ok(Cmd::Append(v)) => { self.append(v); let n = self.qlen(); self.set(|s| s.qlen = n); continue; }
                 Ok(Cmd::Insert { items, next }) => {
                     // stopped: "Play next" plays them now; "Add to queue" too when nothing is queued
                     if next || self.qlen() == 0 { self.start(items, 0, false) } else { self.insert(items, false) }
@@ -523,7 +562,7 @@ impl Engine {
                     Ok(Cmd::Play { items, start, radio }) => Flow::Jump(self.restart(items, start, radio)),
                     Ok(Cmd::Volume(v)) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); Flow::Next }
                     Ok(Cmd::Mute(m)) => { self.mute = m; self.set(|s| s.mute = m); Flow::Next }
-                    Ok(Cmd::Append(v)) => { self.sh.queue.lock().unwrap().extend(v); Flow::Next }
+                    Ok(Cmd::Append(v)) => { self.append(v); Flow::Next }
                     Ok(Cmd::Insert { items, next }) => { self.insert(items, next); Flow::Next }
                     Ok(Cmd::Edit { from, key, remove, to }) => { self.edit(from, &key, remove, to); Flow::Next }
                     _ => Flow::Next,
@@ -556,7 +595,7 @@ impl Engine {
             }
         }
         drop(loading);
-        self.set(|s| s.st = "playing".into());
+        self.set(|s| s.playing());   // (r41: and the player that played last)
         let mut base = 0.0f64; // seconds at the last seek
         let mut frames = 0u64; // decoded since `base`
         let mut block = Vec::with_capacity(8192);
@@ -582,7 +621,7 @@ impl Engine {
                                             Err(e) => { self.set(|s| { s.st = "error".into(); s.msg = e; }); return Flow::Stop; }
                                         }
                                     }
-                                    self.set(|s| s.st = "playing".into());
+                                    self.set(|s| s.playing());   // (r41: and the player that played last)
                                 }
                             }
                         }
@@ -602,7 +641,7 @@ impl Engine {
                         Cmd::Stop | Cmd::Yield => return Flow::Stop,
                         Cmd::Volume(v) => { self.vol = v.min(100); conv.volume = if self.mute { 0 } else { self.vol }; self.set(|s| s.vol = v.min(100)); }
                         Cmd::Mute(m) => { self.mute = m; conv.volume = if m { 0 } else { self.vol }; self.set(|s| s.mute = m); }
-                        Cmd::Append(v) => { self.sh.queue.lock().unwrap().extend(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
+                        Cmd::Append(v) => { self.append(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
                         Cmd::Insert { items, next } => self.insert(items, next),
                         Cmd::Edit { from, key, remove, to } => self.edit(from, &key, remove, to),
                         Cmd::SetNext(it) => {
@@ -657,9 +696,8 @@ impl Engine {
                         // the queue ran out: YouTube Music's suggestions after the last track
                         if let Ok(more) = self.yt.up_next(&last) {
                             fill_lengths(&self.sh, &more);
-                            let have: std::collections::HashSet<String> = self.sh.queue.lock().unwrap().iter().map(|q| q.v.clone()).collect();
-                            let items: Vec<QItem> = more.into_iter().filter(|m| !have.contains(&m.v)).map(|m| yt_item(&m)).collect();
-                            self.sh.queue.lock().unwrap().extend(items);
+                            // (r41: not the songs already queued; up_next keeps YouTube Music's song over its video)
+                            self.append(more.iter().map(yt_item).collect());
                             let n = self.qlen();
                             self.set(|s| s.qlen = n);
                         }
@@ -718,7 +756,7 @@ impl Engine {
                 Ok(Cmd::Stop) | Ok(Cmd::Yield) => return Some(Flow::Stop),
                 Ok(Cmd::Volume(v)) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); }
                 Ok(Cmd::Mute(m)) => { self.mute = m; self.set(|s| s.mute = m); }
-                Ok(Cmd::Append(v)) => { self.sh.queue.lock().unwrap().extend(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
+                Ok(Cmd::Append(v)) => { self.append(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
                 Ok(Cmd::Insert { items, next }) => self.insert(items, next),
                 Ok(Cmd::Edit { from, key, remove, to }) => self.edit(from, &key, remove, to),
                 Ok(Cmd::SetNext(it)) => { let mut q = self.sh.queue.lock().unwrap(); q.truncate(self.idx + 1); q.push(it); }
@@ -770,36 +808,67 @@ fn fill_lengths(sh: &Shared, items: &[yt::Item]) {
 
 pub fn yt_item(i: &yt::Item) -> QItem {
     let (artist, album) = split_byline(&i.s);
-    QItem { src: "yt".into(), v: i.v.clone(), t: i.t.clone(), a: artist, al: album, art: yt::art_url(&i.th, 544), d: i.d, ..Default::default() }
+    QItem { src: "yt".into(), v: i.v.clone(), t: i.t.clone(), a: artist, al: album, art: yt::art_url(&i.th, 544), d: i.d, vt: i.vt.clone(), ..Default::default() }
+}
+
+/// r41: what Autoplay or a radio adds to the queue, without the tracks and songs already in it or
+/// earlier in `items` (yt::same_song: "Blinding Lights (Official Video)" after "Blinding Lights"):
+/// Up next showed a song twice, as YouTube's music video and as YouTube Music's song
+fn without_repeats(queue: &[QItem], items: Vec<QItem>) -> Vec<QItem> {
+    let song = |q: &QItem| yt::song_of(&q.t, &q.a, q.d, &q.vt);
+    let mut have: Vec<yt::Song> = queue.iter().filter(|q| q.src == "yt").map(song).collect();
+    let mut out = Vec::with_capacity(items.len());
+    for it in items {
+        if it.src != "yt" {
+            out.push(it);   // (a DLNA controller's queue is its own)
+            continue;
+        }
+        let s = song(&it);
+        if queue.iter().chain(out.iter()).any(|q: &QItem| q.src == "yt" && !it.v.is_empty() && q.v == it.v)
+            || have.iter().any(|h| yt::same_song(h, &s)) {
+            continue;
+        }
+        have.push(s);
+        out.push(it);
+    }
+    out
 }
 
 /// "Song • Artist • 1.2M plays" / "Artist • Album" → (artist, album). YouTube writes the byline in
 /// the language asked for (Sony's): the kind and the counts in Japanese, Chinese, Korean too
 /// (r39: "FLAVOR FOLEY • 525万回視聴" showed the views as the album on Now Playing).
-fn split_byline(s: &str) -> (String, String) {
-    let parts: Vec<&str> = s.split(" • ").map(str::trim).filter(|p| !p.is_empty()).collect();
+/// (r41: also yt::one_per_song's artist.) r41: the kind, written first, is any of yt::kind_word's
+/// (Single, EP, Album, 單曲, 迷你專輯, 專輯, シングル, アルバム, …, not only Song, Video, Episode),
+/// and a release year ("2026", "2026年") is never the artist: "單曲 • 2026年" names none; a bare year
+/// after the artist is still an album ("Taylor Swift • 1989"), one written as a year ("2026年") is not.
+pub(crate) fn split_byline(s: &str) -> (String, String) {
+    let mut parts: Vec<&str> = s.split(" • ").map(str::trim).filter(|p| !p.is_empty()).collect();
+    if parts.first().is_some_and(|p| yt::kind_word(p).is_some()) {
+        parts.remove(0);
+    }
     let skip = |p: &&str| {
         let l = p.to_lowercase();
-        KINDS.contains(&l.as_str()) || is_count(p)
+        is_count(p) || (yt::is_year(p) && !p.chars().all(|c| c.is_ascii_digit()))
             // a duration ("2:29", "1:02:05"), which search rows end with
             || (l.contains(':') && l.chars().all(|c| c.is_ascii_digit() || c == ':'))
     };
     let rest: Vec<&str> = parts.into_iter().filter(|p| !skip(p)).collect();
-    (rest.first().map(|s| s.to_string()).unwrap_or_default(), rest.get(1).map(|s| s.to_string()).unwrap_or_default())
+    let Some(at) = rest.iter().position(|p| !yt::is_year(p)) else { return (String::new(), String::new()) };
+    (rest[at].to_string(), rest.get(at + 1).map(|s| s.to_string()).unwrap_or_default())
 }
 
-/// the kind of a row, first in a byline ("Song", "Video", "Episode"), in YouTube's languages
-const KINDS: &[&str] = &["song", "video", "episode", "曲", "動画", "エピソード", "歌曲", "影片", "视频", "視頻", "單曲", "单曲",
-    "노래", "동영상", "에피소드"];
-
 /// a play, view or like count ("1.2M plays", "525万回視聴", "再生回数 55万 回", "52萬次觀看", "조회수 52만회")
+/// r41: and a music video's like count in Sony's languages ("11M likes", "1161萬 人表示喜歡", "高評価
+/// 1161万 件"): only the English one was known, so in Chinese and Japanese the likes were taken for
+/// the album, and Now Playing and Up next showed them under the artist
 pub fn is_count(p: &str) -> bool {
     let l = p.to_lowercase();
     if l.ends_with("plays") || l.ends_with("views") || l.ends_with("likes") {
         return true;
     }
     const WORDS: &[&str] = &[" play", " view", " like", "回", "次", "회", "視聴", "再生", "觀看", "观看", "播放", "조회", "재생",
-        "aufrufe", "vues", "visualizaciones", "reproducciones", "visualizações", "visualizzazioni", "weergaven", "просмотр", "lượt"];
+        "aufrufe", "vues", "visualizaciones", "reproducciones", "visualizações", "visualizzazioni", "weergaven", "просмотр", "lượt",
+        "喜歡", "喜欢", "高評価", "좋아요", "j’aime", "j'aime", "me gusta", "mi piace", "curtida"];
     l.chars().any(|c| c.is_ascii_digit()) && WORDS.iter().any(|w| l.contains(w))
 }
 
@@ -815,11 +884,121 @@ mod byline_tests {
         assert_eq!(split_byline("歌曲 • 周杰倫 • 52.5萬次觀看"), ("周杰倫".into(), String::new()));
         assert_eq!(split_byline("노래 • IU • 조회수 52만회"), ("IU".into(), String::new()));
         assert_eq!(split_byline("Song • Artist • 1.2M plays"), ("Artist".into(), String::new()));
-        assert_eq!(split_byline("Artist • Album"), ("Artist".into(), "Album".into()));
+        // (r41: "Artist" is the kind of an artist's row, written first; a real name here)
+        assert_eq!(split_byline("Ado • Zanmu"), ("Ado".into(), "Zanmu".into()));
+        // r41: a release's kind in Sony's languages and its year are not the artist
+        for b in ["Single • 2026", "單曲 • 2026年", "シングル • 2026年", "EP • 2023年", "迷你專輯 • 2023年", "Album • 2024",
+                  "專輯 • 2024年", "アルバム • 2024年", "2025年", "싱글 • 2026년"] {
+            assert_eq!(split_byline(b), (String::new(), String::new()), "{b}");
+        }
+        assert_eq!(split_byline("單曲 • Ado • 2026年"), ("Ado".into(), String::new()));
+        assert_eq!(split_byline("アルバム • Ado • 残夢 • 2024年"), ("Ado".into(), "残夢".into()));
+        assert_eq!(split_byline("Song • Ado • Album"), ("Ado".into(), "Album".into()), "a kind word later on is a name");
         // an album with a number in it stays
         assert_eq!(split_byline("Taylor Swift • 1989"), ("Taylor Swift".into(), "1989".into()));
         assert!(!is_count("Maroon 5"));
         assert!(is_count("525万回視聴"));
+    }
+}
+
+/// r41: the player that played last (State::owner), through the transitions the engine and serve.rs
+/// make: a start, a pause and a resume here, Sony's player taking over (yield) or playing while this
+/// one is paused (sony), a stop
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+
+    #[test]
+    fn the_player_that_played_last() {
+        let mut s = State::initial();
+        assert_eq!((s.st.as_str(), s.owner.as_str()), ("stopped", "sony"));
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["owner"], "sony", "published in state.json");
+        let seq = s.seq;
+        s.st = "loading".into();
+        assert_eq!(s.owner, "sony", "loading is not playing yet");
+        s.playing();
+        assert_eq!((s.owner.as_str(), s.seq), ("net", seq + 1), "a start: this player's, with the change");
+        s.st = "paused".into();
+        s.playing();
+        assert_eq!((s.owner.as_str(), s.seq), ("net", seq + 1), "a resume: no change");
+        s.st = "paused".into();
+        s.own("sony");                                  // Sony's player plays meanwhile (the sony command)
+        assert_eq!((s.st.as_str(), s.owner.as_str(), s.seq), ("paused", "sony", seq + 2), "the paused song stays paused");
+        s.own("sony");
+        assert_eq!(s.seq, seq + 2, "no change, no bump");
+        s.playing();
+        assert_eq!(s.owner, "net");
+        s.own("sony");                                  // yield: Sony's player takes over, then the stop
+        s.st = "stopped".into();
+        assert_eq!((s.owner.as_str(), s.seq), ("sony", seq + 4));
+        s.st = "error".into();
+        assert_eq!(s.owner, "sony", "an error here changes nothing");
+        assert_eq!(serde_json::to_value(&s).unwrap()["owner"], "sony");
+    }
+}
+
+/// r41: YouTube Music's radio after "Blinding Lights" (signed out, testdata/, see yt::fixture_tests)
+#[cfg(test)]
+mod radio_tests {
+    use super::*;
+
+    fn radio(name: &str) -> Vec<QItem> {
+        let path = format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        yt::queue_rows(&v).iter().map(yt_item).collect()
+    }
+
+    #[test]
+    fn like_counts_are_not_the_album() {
+        // a music video's byline: "The Weeknd • 觀看次數：10億次 • 1161萬 人表示喜歡" (r40 showed the
+        // likes as the album on Now Playing), "The Weeknd • 10億回視聴 • 高評価 1161万 件"
+        for name in ["next-blinding-lights-omv.json", "next-blinding-lights-omv-ja.json", "next-blinding-lights-omv-zh-TW.json"] {
+            let q = radio(name);
+            assert!(!q.is_empty(), "{name}");
+            for it in &q {
+                assert_eq!(it.al, "", "{name}: {} by {}", it.t, it.a);
+                assert!(!it.a.is_empty() && !is_count(&it.a), "{name}: {}", it.a);
+            }
+            assert_eq!(q[0].a, "The Weeknd", "{name}");
+        }
+        assert_eq!(split_byline("The Weeknd • 觀看次數：10億次 • 1161萬 人表示喜歡"), ("The Weeknd".into(), String::new()));
+        assert_eq!(split_byline("The Weeknd • 10億回視聴 • 高評価 1161万 件"), ("The Weeknd".into(), String::new()));
+        assert_eq!(split_byline("The Weeknd • 1B views • 11M likes"), ("The Weeknd".into(), String::new()));
+        assert_eq!(split_byline("아이유 • 조회수 1억회 • 좋아요 52만개"), ("아이유".into(), String::new()));
+        // a song's byline keeps its album
+        let songs = radio("next-blinding-lights-atv.json");
+        assert_eq!((songs[0].a.as_str(), songs[0].al.as_str()), ("The Weeknd", "Blinding Lights"));
+        assert_eq!(songs[0].vt, "ATV");
+    }
+
+    #[test]
+    fn autoplay_adds_each_song_once() {
+        // songs queued (the radio from the song), then the radio from the video added after them
+        let queue = radio("next-blinding-lights-atv.json");
+        let added = without_repeats(&queue, radio("next-blinding-lights-omv.json"));
+        let titles: Vec<&str> = added.iter().map(|q| q.t.as_str()).collect();
+        assert_eq!(titles, [
+            "Save Your Tears",                              // the queue has its remix only
+            "Sunflower",                                    // the queue's is titled "Sunflower (Spider-Man: Into the Spider-Verse)"
+            "Starboy ft. Daft Punk (Official Video)",       // not in the queue
+            "I Ain’t Worried (From “Top Gun: Maverick”)",   // the queue's is "I Ain't Worried"
+            "Bones",
+            "Can't Feel My Face (Official Video)",
+            "Lose My Mind [From F1® The Movie]",            // the queue's is "… (feat. Doja Cat)"
+            "Dracula",
+        ]);
+        // gone: Blinding Lights (Official Video), STAY (Official Video), Espresso, As It Was (Official Video)
+        // the same track is never added twice, nor a song twice within what is added
+        let again = without_repeats(&queue, queue.clone());
+        assert!(again.is_empty());
+        let twice: Vec<QItem> = radio("next-blinding-lights-omv.json").into_iter().chain(radio("next-blinding-lights-atv.json")).collect();
+        let once = without_repeats(&[], twice);
+        assert_eq!(once.len(), 12 + 12 - 4);
+        // DLNA items are left alone
+        let url = QItem { src: "url".into(), t: "Blinding Lights".into(), a: "The Weeknd".into(), ..Default::default() };
+        assert_eq!(without_repeats(&[url.clone()], vec![url.clone()]).len(), 1);
+        assert_eq!(without_repeats(&queue, vec![url]).len(), 1);
     }
 }
 
@@ -828,7 +1007,7 @@ mod shuffle_tests {
     use super::*;
 
     fn item(v: &str) -> QItem {
-        QItem { src: "yt".into(), v: v.into(), url: String::new(), mime: String::new(), t: v.into(), a: String::new(), al: String::new(), art: String::new(), d: 0 }
+        QItem { src: "yt".into(), v: v.into(), url: String::new(), mime: String::new(), t: v.into(), a: String::new(), al: String::new(), art: String::new(), d: 0, vt: String::new() }
     }
 
     #[test]
