@@ -1,0 +1,66 @@
+{
+  "description": "NW-ZX300 r41: Settings > Function Settings > USB DAC Settings has Direct Mode (ui/usbdac/UsbDacSettingRow.qml, the USB DAC screen's Direct switch as a checkbox row with a description) under Sony's charge row; the rows stack in a Column; comments removed.",
+  "before_sha256": "1851cf6b3d0f7243bc8260bae141e4ebfe4c552218cd03336c428d431d56b260",
+  "after_sha256": "5e949f8690802feba2aba0b45831c67cc0943edab77724df5767689d9d3861db",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 10,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 15,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 21,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 23,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 26,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 2,
+      "insert": [
+        "    Column {\n"
+      ]
+    },
+    {
+      "start": 36,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 42,
+      "delete": 0,
+      "insert": [
+        "        Loader{source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacSettingRow.qml\"}\n"
+      ]
+    },
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": []
+    }
+  ]
+}
