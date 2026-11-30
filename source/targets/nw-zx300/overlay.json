@@ -63,11 +63,24 @@
     "Bluetooth receiver (r41): no seeking; the bar and times show the phone's position only (most phone apps ignored the fast-forward and rewind steps it used).",
     "Device information (r41): Settings ▸ Device information opens with a drawing of the ZX300, the model, and \"Nextman by Kevinowo\" with the build's date and time, Sony's copyright under it; the System software row shows Walkman One's lines without empty lines, and credits for Patchman, Wampy, Cinder and Rockbox nwztools are at the end.",
     "Spectrum analyzer and digital level meter (r41, after the owner's test): the first play after a boot gets Sony's analyzer (pmlevel takes the session over from Sony's app, which had it in level mode), so HIGH lights when DSEE upsamples; both views are lowered by YouTube's own loudness normalisation for the track (what YouTube's players play; the sound is unchanged); the spectrum stays still while panels slide or the page moves; netplayd's own spectrum uses Sony's narrow bands, so it reads like Sony's analyzer; the Change Playback Screen menu's radio marks are round (Sony's menu stretches icons to 66×88). Logging: the helpers log to memory, netplayd without its per-command lines and under 256 KiB, nothing is exported, unless /contents/Nextman-debug (or Patchman-debug) exists.",
-    "Sony's player screen (r41): the title at Sony's own size (34 px, as on the digital level meter screen) and the cover giving way to the time bar, title and artist (372 px above the playback controls with the 72 px navigation bar), so the artist line no longer runs under the controls."
+    "Sony's player screen (r41): the title at Sony's own size (34 px, as on the digital level meter screen) and the cover giving way to the time bar, title and artist (372 px above the playback controls with the 72 px navigation bar), so the artist line no longer runs under the controls.",
+    "Keyboards (r42): Settings ▸ Device Settings ▸ Text Input lists Sony's keyboards and Zhuyin (注音) as checkboxes (any number, never none; the row names them); every text field that opens Sony's text popup opens with the keyboard used last, with a globe key to the next when two or more are checked (right of the popup's title on Sony's keyboards); the Zhuyin keyboard types into Sony's own field and has a 26-key English layout (英/中) and numbers and symbols (123); password and number fields open in English or numbers; the search's own 注音 key over Sony's candidate row is gone. Holding the globe lists the keyboards checked as Sony's option menu with radio dots: slide onto one and let go, or tap one.",
+    "Home tiles (r42): YouTube Music and DLNA move like Sony's own Home tiles (hold, drag, drop; a page's edge turns the page); Sony's tiles keep Sony's saved order, the network tiles' cells are kept in /data/sony-peq/runtime/home-tiles.json, and Sony's 'initialize icon display' puts them after Sony's again.",
+    "Battery (r42): the percentage calibrates itself with normal use: it learns how far each load (the screen, DSEE HX and Ultimate, the network player, the Bluetooth receiver, USB DAC) pulls the voltage-based reading down, how fast each combination drains and how long the charger takes to finish; it then falls smoothly, reaches 99 as the charger finishes and 100 at Full. Until a load is learned it behaves as before; at 10% or less it follows the battery and it never shows more than 8 above the reading. battery-learn.json keeps what it learned; battery-history-HH.csv and battery-diagnostic.json only with Nextman-debug.",
+    "Network player (r42): fewer 'short of memory' refusals (the solver starts from the low-memory killer's own line, 58 MB spare, and a song waits for memory instead of failing), and the player app no longer grows from failed file reads (Qt 5.3's XMLHttpRequest; every periodic reader reuses one request); songs start once their first part is in, with no break or repeating sound between or after songs; the queue's songs are kept on the internal storage (no setting: a song is kept only while 512 MB of the storage stay free; the remover deletes them) so going back, repeat and the next songs play without downloading; turning Autoplay on or off changes Up next at once.",
+    "YouTube Music page (r42): search results are titled 'Search Result' (搜尋結果, 検索結果) with the search pinned under the title as Sony's text field; the page is compiled in the background after Home loads and the sign-in view only when it opens; netplayd answers Home at once with the Home it last showed for the same language and account (net-home.json, forgotten on sign-out, deleted by the remover), then the fresh Home in place without moving the list.",
+    "Wi-Fi WPA3 (r42): the ZX300's Wi-Fi driver cannot do WPA3, so a WPA2/WPA3 mixed-mode network joins over WPA2 (saved without SAE; networks saved by earlier builds with SAE are cleaned up once), and WPA3-only, Enhanced Open, Enterprise and WEP networks are labelled '(not supported)' and refused at once with the reason, instead of failing after 25 s.",
+    "Device information (r42): the monoline 'nextman' wordmark (ui/info/images/nextman_wordmark.png) in place of the 'Nextman' text, with 'by Kevinowo' and the build's version beside it.",
+    "Boot splash (r42): installing makes a new boot splash on the Walkman from Walkman One's own (the W in white, without the WALKMAN text, and 'POWERED BY nextman' near the bottom) with pmsplash ($PM/pmsplash), so nothing of Sony's ships; Walkman One's LOGO partition (mmcblk0p12) is kept in $PM/backup/logo-p12 and only Walkman One's own partition is replaced, read back after writing; Remove writes Walkman One's back.",
+    "Power menu (r42): Sony's main window loads the power menu (Restart, Power off) over its dialog layer once at start, so holding the power button shows it on every screen and in every mode (USB DAC and the Bluetooth receiver included); it no longer depends on Home's network player.",
+    "Status bar activity mark (r42): Sony's processing animation (the library being updated) shows in the row of status icons, right after the Wi-Fi mark, instead of alone at the left; it also shows while the network player waits for the network or downloads songs (the one playing, and the next ones kept in its cache).",
+    "Level meter and spectrum (r42, owner): the network player's level meter and spectrum show the levels as they come again (r41's lowering by YouTube's loudness normalisation is reverted).",
+    "Keyboard switch crash (r42): switching keyboards in a text popup (globe or the hold list) could crash the player when one of Sony's keyboards was loaded again after 注音 (Sony's plugin kept the earlier popup's deleted field); every switch now leaves Sony's keyboard with the focus away from the field first.",
+    "CPU boost while touching (r42, owner's request): pmboost raises the CPU's lowest speed to its top (1.3 GHz) at the first touch report, keeps it while the finger moves and for 1 s after it lifts (the fling, the transition, a page opening), then puts it back; MediaTek's governor otherwise starts a swipe at 598 MHz until it samples the load. setuid root to read the touch panel, it leaves root at once; /data/sony-peq/runtime/boost-off turns it off."
   ],
   "player": {
     "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
-    "output_sha256": "136212367491e3216f95004e2ff6cc0d8334bad924c22e1391ca7489b325b122",
+    "output_sha256": "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac",
     "resources": [
       {
         "offset": 6287318,
@@ -278,6 +291,24 @@
         "slot": 1627,
         "compressed": true,
         "patch": "targets/nw-zx300/patches/5e632b-covers.json"
+      },
+      {
+        "offset": 6233524,
+        "slot": 1630,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/5f1db4-text-popup.json"
+      },
+      {
+        "offset": 6647928,
+        "slot": 1200,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/657078-text-input.json"
+      },
+      {
+        "offset": 6191926,
+        "slot": 2448,
+        "compressed": false,
+        "patch": "targets/nw-zx300/patches/5e7b36-status-row.json"
       }
     ]
   },
@@ -299,17 +330,17 @@
     },
     "topbar-batterystate": {
       "input_sha256": "35598ff81c59c565678e1ee09b8c55710e9283e2604a224694ec2bb9bee73cd1",
-      "output_sha256": "d26a307ef096be8110a22822450e4de2c9f5cd521254e34c52c6eace132ae658",
+      "output_sha256": "8559897f921df21b3452849c323f70d1926db86eadc6b939ba95b4d28715b04a",
       "source": "targets/nw-zx300/ui/topbar/BatteryState.qml"
     },
     "launcher": {
       "input_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-      "output_sha256": "ec966ab061a815c4d078a1c11015f1e3e49ecc695bceba251f903ef1084fc5df",
+      "output_sha256": "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac",
       "patch": "targets/nw-zx300/patches/launcher-helpers.json"
     },
     "topbar-rightcluster": {
       "input_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-      "output_sha256": "9230f71ed87c768659c18970021c88f64e557753d068f69938ea19155361e2ea",
+      "output_sha256": "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38",
       "patch": "targets/nw-zx300/patches/RightCluster.json"
     },
     "panel": {
@@ -383,15 +414,15 @@
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
     }
   },
-  "bundle_sha256": "e310bd6ea70a19e9f4a39ac3d12a257aa61cfacd7cc750144d059d0f6b4db08c",
-  "bundle_size": 15979401,
+  "bundle_sha256": "75907f6a001c51999762ecc414aa82b7476da65b04d03376c546e21a4d622384",
+  "bundle_size": 16076682,
   "new_members": [
     {
       "name": "list-search",
       "source": "targets/nw-zx300/ui/search/ListSearch.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ListSearch.qml",
-      "sha256": "158cda4a6982225f314baf6e2593bf8d4c481eb6aa176e460391f966546119ea"
+      "sha256": "a0c206dcf1d7d74e6ed2227462fa16b34b40d542405ecc5c2da572d713d2f553"
     },
     {
       "name": "all-tracks",
@@ -405,7 +436,7 @@
       "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
-      "sha256": "b368900c410849b1e362ef22a51b1d47fe9f4722dac3f15b5b2467f415eed72b"
+      "sha256": "00493fb0013357ce7960c62d34472f83888d9a19809e9319e166405767eb7725"
     },
     {
       "name": "bt-button",
@@ -433,21 +464,63 @@
       "source": "targets/nw-zx300/ui/search/Zhuyin.js",
       "mode": "644",
       "destination": "$ROOT/ui/search/Zhuyin.js",
-      "sha256": "4a0666b9077fe4c6c22d64e058aa110d3494a0fb82ce7261e1f07f9e8472f01c"
+      "sha256": "7c5e63fc6901dc8227ddf4c4b3cf443c4f122e1f156b677558740cda3803134a"
     },
     {
       "name": "zhuyin-keyboard",
       "source": "targets/nw-zx300/ui/search/ZhuyinKeyboard.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ZhuyinKeyboard.qml",
-      "sha256": "7e37efb1712c3368e6a7ab4114cf44d64cd71edb9b52b788cea677ff974b4fe1"
+      "sha256": "253313fd472ceb03276de2171129bd5b421fbf66f9c336966d1bb9ca76d7e830"
     },
     {
       "name": "zhuyin-key",
       "source": "targets/nw-zx300/ui/search/ZhuyinKey.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ZhuyinKey.qml",
-      "sha256": "843c0423d488ed895ddf7810c2b1d6c005217aa49e7920dc524de78a9fa2d9ad"
+      "sha256": "0eae93be556c5fe56b71d2f51715b18f99e38bfa8f922bb62526c88cfd1822bc"
+    },
+    {
+      "name": "keyboards-js",
+      "source": "targets/nw-zx300/ui/search/Keyboards.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/Keyboards.js",
+      "sha256": "03875be81a7fe06b2800d27664ca54438a4a44454decc7b7c3aa629aba225b82"
+    },
+    {
+      "name": "keyboards-popup",
+      "source": "targets/nw-zx300/ui/search/PopupKeyboards.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/PopupKeyboards.qml",
+      "sha256": "c7bfc4109575c6866736d779257fa96b460545e018d98af928a111339c9b0780"
+    },
+    {
+      "name": "keyboards-choices",
+      "source": "targets/nw-zx300/ui/search/KeyboardChoices.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/KeyboardChoices.qml",
+      "sha256": "9df1230f61b8ffc3dde716d675b077ad47f23b58a445a1eacb54fa594dd0fc2d"
+    },
+    {
+      "name": "keyboards-names",
+      "source": "targets/nw-zx300/ui/search/KeyboardNames.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/KeyboardNames.qml",
+      "sha256": "6c654764af346b16bc64315d65c013a4e4c2fb6d169a64d012dcadc2298c2b5b"
+    },
+    {
+      "name": "keyboards-globe",
+      "source": "targets/nw-zx300/ui/search/images/globe_normal.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/images/globe_normal.png",
+      "sha256": "c776017d119441cb2ec924a8c02929d7d4cb91d50ca226f3a90fb2b059b520e0"
+    },
+    {
+      "name": "keyboards-globe-pressed",
+      "source": "targets/nw-zx300/ui/search/images/globe_pressed.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/search/images/globe_pressed.png",
+      "sha256": "bee47de69ac64ff212fab0173d8933da7ceb4ca0b3d991651b1cd087743d062f"
     },
     {
       "name": "zhuyin-tones",
@@ -461,7 +534,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "5aeeb59b7cbed30e5c80b121e0b607311a03a4454678c5ec16ddb032f06baac1",
+      "sha256": "a2176e8d47bb137ca1ade387ee13d815c6d4168e8859e023c1e594aa3b5be0b8",
       "owner": "0:100"
     },
     {
@@ -525,7 +598,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiState.qml",
-      "sha256": "54a5ff58341ffbe134b7d82765a5f503e8eb85dbdd2a6aa4536f123c7359391b"
+      "sha256": "b960686810414f9749cf14c9eeed9eccbea5611cdac4c245d69f8302392108a9"
     },
     {
       "name": "wifi-rows",
@@ -539,7 +612,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiPanel.qml",
-      "sha256": "68a96f5fb6a365440b3ba4a1eace04dd4e7956f1e14425259bc8e3ff4168d517"
+      "sha256": "4404fdac3f9172e4ac1d733f2d8efc4fca30f05ae4f59e1b8138d86510f2c183"
     },
     {
       "name": "topbar-wifiglyph",
@@ -553,28 +626,28 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "6afd5f9cb448010a65925b0dc75a182368858920f90802edae07fa5498a276f0"
+      "sha256": "6ebb910c39190a524fa4d5cb2547670150990c8e01e8c11f7d25eae90883b92b"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "e7627c009852851ce3c0c5c36c14dd572b8d4ceb007cb263a962814c8e7271d1"
+      "sha256": "20fb0fe7dca60109598ffc2faa5c25f3dce1df4509896b3e443db7d1d23b9475"
     },
     {
       "name": "net-home",
       "source": "targets/nw-zx300/ui/net/NetHome.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetHome.qml",
-      "sha256": "3fbfd5eadaf721f09150d4e03087db4bd1f9553d5cc8959b0837f7a641dcbd38"
+      "sha256": "47e2fd16aa269012e086d5cb22292b8d3010153790734fe3b681cf7b6f3a2f70"
     },
     {
       "name": "net-tiles",
       "source": "targets/nw-zx300/ui/net/LibraryTiles.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LibraryTiles.qml",
-      "sha256": "0956d8587184a5405d0119ebb231457df7656ffd8a35c6b044bd0dbd2dc4399d"
+      "sha256": "d9350091db2869e967fc4611da6d369629c95892b07114a9fd03b77914b56b60"
     },
     {
       "name": "net-row",
@@ -595,14 +668,14 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "addc25a56989710ee87409220626f2f167fc951f462ecf40077c669c97c23cf6"
+      "sha256": "87c64a5b46b17d1e0678ee32ee8756374e53c2255860d56d45f70a5b4d747b78"
     },
     {
       "name": "net-music",
       "source": "targets/nw-zx300/ui/net/MusicPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/MusicPanel.qml",
-      "sha256": "26391e034d2740198ce2b2d687d5e8dea5b8b13478d40a55e6d2a9062f666dd2"
+      "sha256": "30bf013fb5b569f33ba5e3a8ca206cecf8a9f8e412927e624cba0555ee09d05f"
     },
     {
       "name": "net-receiver",
@@ -679,7 +752,7 @@
       "source": "targets/nw-zx300/ui/net/QueueView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/QueueView.qml",
-      "sha256": "3bae3856b415e89803497114bb9a6ac62d70cae8158011896b5171372e89e264"
+      "sha256": "6391c59dbeb32a4b9cda16daa9d4706ad24e0bb84451789f0e2cf6069cf7b480"
     },
     {
       "name": "sstrack",
@@ -721,7 +794,7 @@
       "source": "targets/nw-zx300/ui/dsee/DseeState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/dsee/DseeState.qml",
-      "sha256": "97e41b558503879ee13dba28a6da8b38fab69970cde251f6fdf37b718c0ae990"
+      "sha256": "5117ab747688dacc7f7a9dd16c162bddde5ebb747c022bdfe73c84ef66a6ff13"
     },
     {
       "name": "dsee-row",
@@ -763,14 +836,14 @@
       "source": "targets/nw-zx300/ui/wifi/WifiText.js",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiText.js",
-      "sha256": "1c27b8923899dcf86e8b8509e23ac5be460bee1adbd3881641418f0e70274d97"
+      "sha256": "4a05626f9b49ef34eef977ca0a53335650143bcfe11384b379d1e0a905bc7896"
     },
     {
       "name": "net-text",
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "d180ee545d7ff21003df5fe69e79de8b697ddab791922dc90208ee6a733937d3"
+      "sha256": "189cb232166ca3a563b517e22fcf04e06745a88dd1b929fa2e2873f877931b35"
     },
     {
       "name": "net-swipe",
@@ -798,14 +871,14 @@
       "source": "targets/nw-zx300/ui/net/DigitalMeter.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/DigitalMeter.qml",
-      "sha256": "8f71c8a4c1cb31ec28bbd5ca0e92af9af78680f337ce34688f735338746fc279"
+      "sha256": "59db3ed5300d43d9ee5d18a36ece9448471da8dc970d54dca43416e1a5c00789"
     },
     {
       "name": "net-loading",
       "source": "targets/nw-zx300/ui/net/NetLoadingMark.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetLoadingMark.qml",
-      "sha256": "b03497fd6415fb79db3341bd6e32aa6b80d94de13e1381d75601ee5a9e64bad1"
+      "sha256": "15374a5479b0c2d27a2ed5fb51b5ba2805b716e578a91c5341b2d721f9c25c73"
     },
     {
       "name": "net-minibar",
@@ -840,14 +913,14 @@
       "source": "targets/nw-zx300/ui/net/PowerMenu.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/PowerMenu.qml",
-      "sha256": "f0379c7a0000179a01f63d5fa1495c2037e0aa7fbb99db4ab9cc19056530383c"
+      "sha256": "f6bff3c48d16cf69306abe784bd4807b53b7cd913eb43a95590cc6d3f3eb2259"
     },
     {
       "name": "net-spectrum",
       "source": "targets/nw-zx300/ui/net/SpectrumView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/SpectrumView.qml",
-      "sha256": "2b9bed7cd95ab207a95f4f9dd048d81dbc21d47c2b40af45579b2bfdc989890f"
+      "sha256": "621c7687004fb760459b1c1a4c11e491e1e5af3b2f51ba95bed6b4d1c607745b"
     },
     {
       "name": "net-spectrum-js",
@@ -918,7 +991,7 @@
       "source": "targets/nw-zx300/ui/usbdac/UsbDacPage.qml",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacPage.qml",
-      "sha256": "4bf91279a550489ad998bee032312896e0b975df4633aebc5920244eb44dc207"
+      "sha256": "9b4b1210590e4ef5813684b6de3cab20736b2f55c3c1737507114368b46746ce"
     },
     {
       "name": "usbdac-text",
@@ -932,7 +1005,7 @@
       "source": "targets/nw-zx300/ui/usbdac/UsbDacDirect.qml",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacDirect.qml",
-      "sha256": "d47bd4d0e0dbcd936be0e9d9d4ba64f27db3193367d6f43941fe763dbf2cfef3"
+      "sha256": "d144c07013217ba9e3e0f2d598cced0a83dc712b6f666810ae7a3aaa672a8eb7"
     },
     {
       "name": "usbdac-shared",
@@ -946,7 +1019,7 @@
       "source": "targets/nw-zx300/ui/usbdac/UsbDacSettingRow.qml",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacSettingRow.qml",
-      "sha256": "0142343d925ade73b4a5236253da4423ced6ec7d5a52c54b699955aaa65547a5"
+      "sha256": "bc0b685207d1e56ebdfeca8f20bf6fb8b4df7eed84c0a97000b00ff97a0f22f0"
     },
     {
       "name": "screen-settings-sed",
@@ -981,7 +1054,7 @@
       "source": "targets/nw-zx300/ui/info/InfoHeader.qml",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoHeader.qml",
-      "sha256": "955c6e21b60e3f426af859779fb4b18bbb086627d2c007e4c6ed063383c7591a"
+      "sha256": "d4a0b391b4fb96f26a39a7eee360b3ef1a4a310e642835497ffbf8c0b17f523f"
     },
     {
       "name": "info-credits",
@@ -1002,21 +1075,28 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "26ddc30a4177b5c077170c927a2e9c1a90c9bf0897976f5dbbcfb7d291579a50"
+      "sha256": "b6ac85c1ec4e92d4226e3de47e4a7952ddf00dbfb7640ca5a34e45bb24789de7"
     },
     {
       "name": "info-art",
       "source": "targets/nw-zx300/ui/info/images/zx300_line.png",
       "mode": "644",
       "destination": "$ROOT/ui/info/images/zx300_line.png",
-      "sha256": "df6d0346dd9103d236e73a5ef60ef58a7e8f1c744e10a19302793429ed5131ac"
+      "sha256": "dfe950b8654f4f2ba66e85e364c2c41a7ce028a6689cc23a4922bc4a87cb8f7c"
+    },
+    {
+      "name": "info-wordmark",
+      "source": "targets/nw-zx300/ui/info/images/nextman_wordmark.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/info/images/nextman_wordmark.png",
+      "sha256": "5bf02a6654e65c595d109711b15fc8a317275f7af467d1933c8e888380292a03"
     },
     {
       "name": "topbar-dseebadge",
       "source": "targets/nw-zx300/ui/topbar/DseeBadge.qml",
       "mode": "644",
       "destination": "$ROOT/ui/topbar/DseeBadge.qml",
-      "sha256": "524b821082bf5bd7b6957a3365c7d1b388f22b2a81532cfd6e4086ccd0841558"
+      "sha256": "bd4b12ca28879398a3cbdd7a191c2b037b3c8c626d1f12fbe508df36cc3cf068"
     },
     {
       "name": "topbar-dsee-hx",
@@ -1038,6 +1118,35 @@
       "mode": "644",
       "destination": "$ROOT/ui/topbar/dsee-ultimate-wide.png",
       "sha256": "21bb577b1e1bc20f23a34ecb19f295046d5f026b96ae82f2fafb92a88cc54a2e"
+    },
+    {
+      "name": "topbar-batteryhistory",
+      "source": "targets/nw-zx300/ui/topbar/BatteryHistory.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/topbar/BatteryHistory.js",
+      "sha256": "f456749e77b8a4bf6b41b76c18dd091213562fa5ff6d5880c516f9a49ceed5bd"
+    },
+    {
+      "name": "pmsplash",
+      "source": "targets/nw-zx300/bin/pmsplash",
+      "mode": "755",
+      "destination": "$PM/pmsplash",
+      "sha256": "9749e92e8c37226b6c050b8aa1c1d325cf1fe2266e6d28eb7ec5b8cd1433a951"
+    },
+    {
+      "name": "topbar-activity",
+      "source": "targets/nw-zx300/ui/topbar/ActivityMark.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/topbar/ActivityMark.qml",
+      "sha256": "909166b97c16ac1aaec9a76f0b9123682004bec531cb20aaae3ca8fde5a4818b"
+    },
+    {
+      "name": "pmboost",
+      "source": "targets/nw-zx300/bin/pmboost",
+      "mode": "4750",
+      "destination": "$PM/pmboost",
+      "sha256": "4a72b1a9e7a06f460e0db8081e6ff602b95eed004f48fe2610dfd385f141fdc9",
+      "owner": "0:100"
     }
   ]
 }

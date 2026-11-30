@@ -150,6 +150,24 @@ python3 -I -B "$HERE/tools/check-zx300-members.py" ${ZX500_DSEE:+--zx500-dsee "$
     { cat "$WORK/members.log"; die "check-zx300-members"; }
 ok "$(tail -1 "$WORK/members.log")"
 
+# r42: wifid's text work (wifi_conf.h): scan-flag security, WPA3 refusals, saved networks without SAE,
+# the debug log's event filter.
+sh "$HERE/tests/zx300-wifid/run-tests.sh" > "$WORK/wifid-conf.log" 2>&1 || { cat "$WORK/wifid-conf.log"; die "zx300-wifid"; }
+ok "$(tail -1 "$WORK/wifid-conf.log" | sed 's/^ok - //')"
+
+# r42: pmboost, the CPU's floor at the top while the screen is touched (touches into a FIFO).
+sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
+ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, other floors, stop)"
+
+# r42: pmsplash, the boot splash made on the player from Walkman One's own LOGO partition (skipped
+# without the owner's Walkman One partition, which never enters the repository).
+sh "$HERE/tests/zx300-splash/run-tests.sh" > "$WORK/splash.log" 2>&1 || { cat "$WORK/splash.log"; die "zx300-splash"; }
+if grep -q '^SKIP' "$WORK/splash.log"; then
+    ok "pmsplash: $(cat "$WORK/splash.log")"
+else
+    ok "pmsplash: $(grep -c '^ok ' "$WORK/splash.log") checks on Walkman One's LOGO partition"
+fi
+
 # The ZX300 QML (search, battery filter, patched list screens) in Qt 5, when
 # qmltestrunner is available. Screen tests need the Walkman One player ($1).
 QMLTEST=""
@@ -189,8 +207,15 @@ if [ -n "$QMLTEST" ]; then
     ok "tst_net: $(grep '^Totals' "$WORK/net.log" | cut -d, -f1-2)"
     if [ $# -ge 1 ]; then
         python3 -I -B "$HERE/tests/zx300-qml/prepare-screens.py" "$1" "$WORK/screens" >/dev/null
-        QT_QPA_PLATFORM=offscreen "$QMLTEST" -input "$WORK/screens/tst_screens.qml" > "$WORK/screens.log" 2>&1 || { cat "$WORK/screens.log"; die "tst_screens"; }
+        # (r42: Home's tiles save their slots in the fixture's state/)
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$WORK/screens/tst_screens.qml" > "$WORK/screens.log" 2>&1 || { cat "$WORK/screens.log"; die "tst_screens"; }
         ok "tst_screens: $(grep '^Totals' "$WORK/screens.log" | cut -d, -f1-2)"
+        # r42: Sony's text popup and Text Input screen: the keyboards checked, the globe, Zhuyin in Sony's field.
+        python3 -I -B "$HERE/tests/zx300-qml/prepare-keyboards.py" "$1" "$WORK/keyboards" >/dev/null
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$WORK/keyboards/tst_keyboards.qml" > "$WORK/keyboards.log" 2>&1 || { cat "$WORK/keyboards.log"; die "tst_keyboards"; }
+        ok "tst_keyboards: $(grep '^Totals' "$WORK/keyboards.log" | cut -d, -f1-2)"
         # r41: the cover cache (ui/covers): a second visit to a list loads none of its covers.
         python3 -I -B "$HERE/tests/zx300-qml/prepare-covers.py" "$1" "$WORK/covers" >/dev/null
         QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \

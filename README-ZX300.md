@@ -294,8 +294,12 @@ the **Search networks** button with Sony's searching animation, and the list of
 networks with Sony's list rows and Sony's Wi-Fi signal icon.
 
 - **Join a network:** tap it. A secured network asks for its password on Sony's
-  keyboard (English layout); an open one joins at once. WPA2 personal networks
-  work (WPA3 is set up the same way but not yet tested); WEP is not supported.
+  keyboard (English layout); an open one joins at once. Each network shows its
+  security: Open, WPA2, or WPA2/WPA3. WPA2 personal networks work, and a WPA2/WPA3
+  mixed-mode network joins over WPA2. The ZX300's Wi-Fi cannot do WPA3, so WPA3-only
+  networks, Enhanced Open (OWE) and WEP show "(not supported)", and tapping one says
+  why: set the router to WPA2/WPA3 mixed mode. Enterprise networks (user name and
+  password) cannot be joined from this page. (r42)
 - **Saved networks** say *Saved*; tap one to connect to it. The player also
   joins a saved network by itself when it is in range.
 - **Forget a network:** tap the one you are on, or hold any saved one, then **Forget**.
@@ -495,7 +499,8 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   USB DAC screen's hidden AVLS row takes no room.
 - **Power menu.** Holding the power button shows **Restart** and **Power off** (in place of Sony's
   "Power off? OK / Cancel"); each does it at once. Power off is Sony's own; Restart is Sony's power
-  manager's restart. Back closes the menu.
+  manager's restart. Back closes the menu. (r42: on every screen and in every mode, USB DAC and the
+  Bluetooth receiver included.)
 - While the network player has the output, Sony's own meter screens (the digital and analog level
   meters, the spectrum) do not start Sony's analyzer: they cannot be seen then, and they cost the
   sound service and the app (Patchman's hook in Sony's app holds their calls back).
@@ -796,8 +801,8 @@ meter screen; Patchman v1.5.1 had made it smaller).
 
 ## Device information (r41)
 
-Settings ▸ Device information opens with a drawing of the ZX300, the model, and "Nextman by
-Kevinowo" with the build's date and time; Sony's copyright is under it, and the System software row
+Settings ▸ Device information opens with a drawing of the ZX300, the model, and the "nextman"
+wordmark with "by Kevinowo" and the build's date and time beside it; Sony's copyright is under it, and the System software row
 shows Walkman One's lines without empty lines. Credits for Patchman, Wampy, Cinder and Rockbox
 nwztools are at the end.
 
@@ -825,6 +830,74 @@ nwztools are at the end.
 - **"The Walkman is short of memory"** no longer stops songs with plenty of memory spare: the
   per-song YouTube solver now runs at the low-memory killer's level for under 32 MB cached memory
   (it was taken under 48 MB, which is the Walkman's normal state with Sony's player running).
+
+## New in r42
+
+- **Keyboards.** Settings ▸ Device Settings ▸ Text Input (文字輸入) lists Sony's keyboards and
+  Patchman's 注音 (Zhuyin) as checkboxes. Check the ones you use; the last one checked can't be
+  unchecked, and the Text Input row names them. Every text field that opens Sony's text popup
+  (library and YouTube Music search, playlist and bookmark names, the Wi-Fi password) opens with the
+  keyboard you used last; with two or more checked, a globe key goes to the next one, keeping what
+  you typed. The globe is drawn like Sony's navigation icons and always sits where Sony's Option
+  (toolbox) icon would be, at the bottom right under the keys; in a Sony text popup that shows its
+  Option icon, the globe takes its place while two or more keyboards are checked. Hold the globe
+  for half a second to list the keyboards checked, drawn as Sony's option menu with radio dots (the
+  one in use filled): slide onto one and let go, or tap one; a touch elsewhere closes the list. The
+  Zhuyin keyboard uses Taiwan's standard layout; its wide key is space, then 一聲 (first tone) while
+  a syllable is typed, then 選字 (its first character); 英 switches to a 26-key English keyboard
+  (⇧ once for one capital, twice for caps lock) and 中 back; 123 has numbers and symbols; OK takes
+  the syllable being typed. Password and number fields open in English or numbers, without the
+  globe. For Japanese, check 日文 and reach it with the globe. Text Input and the keyboards you
+  check work in every UI language (outside Chinese the row opens Nextman's own page with Sony's
+  keyboard names). The search's old 注音 key over Sony's
+  candidate row is gone.
+- **Home tiles move.** YouTube Music and DLNA move like Sony's own Home tiles: hold a tile until it
+  lifts, drag it to another cell (to a page's edge for the other page) and let go. Sony's tiles keep
+  Sony's own order around them; Sony's "initialize icon display" puts YouTube Music and DLNA after
+  Sony's tiles again.
+- **Battery percentage calibrates itself.** It learns, from normal use, how far each load pulls the
+  voltage-based reading down (the screen, DSEE HX and Ultimate, the network player, the Bluetooth
+  receiver and USB DAC), from the jump when that load starts or stops; how fast each combination
+  drains; and how long the charger takes to finish. Once learned, turning the screen on or starting
+  DSEE or the network player no longer lowers the number; it falls smoothly, reaches 99 as the
+  charger finishes and 100 at Full. Until a load is learned it behaves as before; at 10% or less it
+  follows the battery, and it never shows more than 8 above the battery's reading. Learning needs no
+  setup (the screen in an hour or two, a load after it has started and stopped three times, a drain
+  rate after about an hour in one activity). With `Nextman-debug` on the internal storage a line a
+  minute goes to `battery-history-HH.csv` on the data partition.
+- **WPA3.** The ZX300's Wi-Fi driver cannot do WPA3: a WPA2/WPA3 mixed-mode network joins over
+  WPA2, and WPA3-only, Enhanced Open, Enterprise and WEP networks are labelled "(not supported)";
+  tapping one explains why. A network saved with WPA3 listed is cleaned up once at start.
+- **Network player.**
+  - Songs start once their first part is in (about 2 s instead of the whole file's scan), and a
+    weak connection pauses in silence and carries on, with no repeating sound between or after songs.
+  - The queue's songs are kept on the internal storage (`/contents/.nextman-cache`, up to 512 MB) and
+    the next two are fetched ahead while one plays, so going back, repeat and Next play without
+    downloading. It needs no setting: a song is kept only while the storage keeps 512 MB free
+    (otherwise it just plays from the network). A new queue clears the old songs.
+  - Turning Autoplay off removes its suggested songs at once; turning it on adds suggestions at once.
+  - Fewer "short of memory" refusals: a song waits for memory instead of failing, and the player no
+    longer grows over a long session (Qt 5.3 kept every failed file read; the readers now reuse one
+    request each).
+  - The level meter and the spectrum show the levels as they come again (r41 lowered them by
+    YouTube's loudness normalisation).
+  - The status bar's processing mark (Sony's, shown while the library updates) now sits in the
+    row of icons right after the Wi-Fi mark, and also turns while the network player waits for
+    the network or downloads songs.
+  - Switching keyboards with the globe no longer restarts the player (it could after 注音 and
+    Japanese or English had been used in earlier popups).
+  - The DSEE logo in the status bar no longer stays after DSEE stops (for example when DSEE
+    Ultimate is switched off while a song plays).
+  - YouTube Music opens at once: Home appears immediately from the last visit and refreshes itself
+    in place. Search results are titled "Search Result" with the search pinned under the title; tap
+    it to change the search.
+- **Quicker to respond.** Touching the screen raises the processor to its top speed at once, while
+  the finger moves and for a second after it lifts (swipes, scrolling, screen changes, pages
+  opening); otherwise it was still at its lowest speed when a swipe began. To turn it off, create
+  `/data/sony-peq/runtime/boost-off` (through adb) and restart.
+- **Boot splash.** Installing makes a new boot splash on the Walkman from its own: the Walkman's W in
+  white, without the WALKMAN text, and "POWERED BY nextman" near the bottom. The installer keeps
+  Walkman One's splash and only replaces Walkman One's own; Remove puts it back.
 
 ## Cortex-A7 builds (r41)
 

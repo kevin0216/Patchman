@@ -25,7 +25,9 @@ HOOK = 'Loader{anchors.fill:parent;source:"%s";onLoaded:item.attach(screen,listV
 BTRX_HOOK = 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml";onLoaded:item.attach(parent)}\n'
 WIFI_ROWS_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml";onLoaded:item.attach(rootSetting)}\n'
 WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
-NET_TILES_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'
+NET_TILES_HOOK = 'Loader{id:pmTiles;z:-1;source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'   # r42: id, under the lifted tile
+POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
+                   'onLoaded:item.dialog=Qt.binding(function(){return loader.item})\n}\n')
 NET_HOME_HOOK = ('Loader{id:netLoader;anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/net/NetHome.qml";onLoaded:item.attach(root)}\n'
                  'function closePeqPanel(){return !!(netLoader.item&&netLoader.item.back())}\n'
                  'function openNetPanel(k){if(netLoader.item)netLoader.item.openPanel(k)}\n')
@@ -212,6 +214,60 @@ def info_hooks(t):
     return t
 
 
+# r42 (owner's requests): Zhuyin is one of the keyboards of every text field, and several keyboards
+# can be checked, with a globe key to go through them (ui/search: Keyboards.js, PopupKeyboards.qml,
+# KeyboardChoices.qml, KeyboardNames.qml, ZhuyinKeyboard.qml).
+KEYBOARDS_UI = 'file:///system/vendor/sony-peq/ui/search/'
+KEYBOARDS_ROW_DESC = (' r42: the Text Input row\'s description names the keyboards checked in Text Input '
+                      '(ui/search/KeyboardNames.qml), Sony\'s own without Patchman\'s list; the row shows in every language '
+                      '(Sony: only its Chinese ones), and where Sony has no Text Input screen it opens Patchman\'s page with the '
+                      'same list, which Back closes; comments removed to fit the slot.')
+
+
+def text_input_row(t):
+    """Device Settings (0x65ad72): Sony's Text Input row describes the keyboards checked (KeyboardNames.qml).
+    Owner's report: it shows in every language (Sony shows it only where isAvailableIME, its Chinese
+    languages); without isAvailableIME it opens Patchman's page (KeyboardNames.open()), which Sony's
+    Back closes through closePeqPanel, as Patchman's pages in Settings."""
+    t = drop_comment_lines(t)
+    t = once(t, 'visible: isAvailableIME && isNotSettingForDac && is_not_setting_for_bt_receiver\n',
+             'visible: isNotSettingForDac && is_not_setting_for_bt_receiver\n')
+    t = once(t, 'description: selectedIMEName\n',
+             'description: pmKbNames.item&&pmKbNames.item.names?pmKbNames.item.names:selectedIMEName\n')
+    t = once(t, 'onClicked: imeSettingClicked()\n',
+             'onClicked: if(isAvailableIME||!pmKbNames.item)imeSettingClicked();else pmKbNames.item.open()\n')
+    return with_line(t, 'Loader{id:pmKbNames;source:"%sKeyboardNames.qml"}\n'
+                        'function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())}\n' % KEYBOARDS_UI)
+
+
+def keyboards(sony):
+    # Sony's text popup (qrc:/components/ImePanelPopup.qml, 0x5f1db4, compressed, slot 1630) loads
+    # PopupKeyboards.qml as its last child, which then makes the popup's keyboard (Sony's, through
+    # Sony's own onImeTypeChanged(), or Zhuyin) and draws the globe. Nothing else of Sony's changes;
+    # whole-line comments are removed to make room.
+    before = sony(0x5f1db4)
+    t = with_line(drop_comment_lines(before), 'Loader{source:"%sPopupKeyboards.qml"}\n' % KEYBOARDS_UI)
+    write('5f1db4-text-popup.json', before, t,
+          'NW-ZX300 r42: Sony\'s text popup loads ui/search/PopupKeyboards.qml: every text field opens with the keyboard '
+          'used last among those checked in Text Input (Sony\'s, or Patchman\'s Zhuyin keyboard), with a globe key to the '
+          'next one when two or more are checked; comments removed to fit the slot.')
+    # Settings > Device Settings > Text Input (qrc:/sid_7202_ime_setting/IMESetting.qml, 0x657078,
+    # uncompressed, 1196 bytes in a 1200-byte slot): KeyboardChoices.qml hides Sony's radio list and
+    # shows its keyboards and Zhuyin as checkboxes in its place. To make room, comments go and two
+    # lines that change nothing: the title's music library icon is hidden by default, and the list
+    # does not move (interactive: false) whatever its bounds behaviour.
+    before = sony(0x657078, False)
+    t = drop_comment_lines(before)
+    t = once(t, '        visibleMusicLibraryTopicon: false\n', '')
+    t = once(t, '        boundsBehavior: Flickable.StopAtBounds\n', '')
+    t = with_line(t, 'Loader{source:"%sKeyboardChoices.qml";onLoaded:item.attach(base,keyboardSettingList)}\n' % KEYBOARDS_UI)
+    assert len(t.encode()) <= 1196, len(t.encode())
+    write('657078-text-input.json', before, t,
+          'NW-ZX300 r42: Settings > Device Settings > Text Input lists Sony\'s keyboards and Zhuyin as checkboxes '
+          '(ui/search/KeyboardChoices.qml): any number checked, never none; Sony\'s own choice stays one of Sony\'s '
+          'keyboards checked; comments and two lines that change nothing removed to fit the slot.')
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -357,8 +413,11 @@ def main():
                       (0x66db67, 'settings-list'), (0x66f4ba, 'settings-list'), (0x690cf7, 'settings-list')]:
         before = v151(off) if off in res else sony(off)
         t = fit_settings_list(before)
-        write('%x-%s.json' % (off, name), before, t,
-              'NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).')
+        desc = 'NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).'
+        if off == 0x65ad72:          # r42: and the Text Input row names the keyboards checked
+            t, desc = text_input_row(t), desc + KEYBOARDS_ROW_DESC
+        write('%x-%s.json' % (off, name), before, t, desc)
+    keyboards(sony)                  # r42: the keyboards of Sony's text popup, and their Settings screen
     # r40: Language Settings (0x658e32): a fixed 501 px list from y 88 of the screen, then the
     # Cancel / OK row (2 px down, the buttons 14 px into it, 62 px tall) ended at 667, past the
     # screen's 662 (y 66 to the 72 px bar's 728); a 489 px list leaves Sony's 7 px under the buttons.
@@ -561,7 +620,17 @@ def main():
         new_mode = '>>' if exe in ('wifid', 'netplayd') else '>'
         t = once(t, f'/system/vendor/patchman/{name} </dev/null {mode}/data/sony-peq/runtime/{log} 2>&1 &\n',
                  f'/system/vendor/patchman/{name} </dev/null {new_mode}"$PM_LOG/{log}" 2>&1 &\n')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player).")
+    # r42 (owner): pmboost (native/pmboost.cpp), setuid root and run by the player's group only (it leaves
+    # root at once): the CPU's floor at the top while the screen is touched; one per boot; its log with
+    # the others (exported only when debugging)
+    t = once(t, '    /system/vendor/patchman/llusbdac </dev/null >"$PM_LOG/llusbdac.log" 2>&1 &\nfi\n',
+             '    /system/vendor/patchman/llusbdac </dev/null >"$PM_LOG/llusbdac.log" 2>&1 &\nfi\n'
+             '# NW-ZX300 port r42: pmboost, the CPU at its top speed while the screen is touched (setuid root,\n'
+             '# leaves root at once; one per boot). /data/sony-peq/runtime/boost-off turns it off.\n'
+             'if [ -x /system/vendor/patchman/pmboost ]; then\n    /system/vendor/patchman/pmboost </dev/null >"$PM_LOG/pmboost.log" 2>&1 &\nfi\n')
+    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log ')
+    t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log) 2>/dev/null')
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).")
 
     # r41: release builds log nothing by default (src/runtime/log-policy.sh, upstream's text, forces
     # the capped stderr capture on for a HeaderProbe test). /contents/Patchman-debug still turns it
@@ -726,7 +795,19 @@ def main():
              '            pollActive: cluster.visible\n'
              '            onEnabledIconChanged: wirelessRefresh.restart()\n'
              '        }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not.')
+    # r42 (owner): Sony's processing mark right after the Wi-Fi mark (ui/topbar/ActivityMark.qml): the
+    # library being updated, the network player waiting for the network or downloading songs
+    t = once(t, '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n',
+             '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n'
+             '    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.')
+    # r42 (owner): Sony's processing mark (stat_sys_processing_anim1-8.png, the library being updated)
+    # moves from the left of Sony's own status row (0x5e7b36, on top of v1.5.1's edit) to Patchman's
+    # cluster, right after the Wi-Fi mark (ActivityMark.qml), as its Bluetooth, NFC and battery icons did
+    before = v151(6191926)
+    t = once(before, '/^stat_sys_battery_[a-z0-9_]+\\.png$/.test(movedName))', '/^stat_sys_(battery_[a-z0-9_]+|processing_anim[0-9])\\.png$/.test(movedName))')
+    write('5e7b36-status-row.json', before, t,
+          'NW-ZX300 r42: Sony\'s processing mark (stat_sys_processing_anim1-8.png, the library being updated) is not drawn at the left of Sony\'s status row while the compact cluster is active: the cluster draws it right after the Wi-Fi mark (ui/topbar/ActivityMark.qml).')
 
     # r16: the network player on Home. The library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91,
     # on top of the v1.5.1 edit) counts two more tiles in its pages and loads ui/net/LibraryTiles.qml,
@@ -762,8 +843,8 @@ def main():
     # where the content stands; stopped any later, the first drag step jumps back to that origin.
     # The press then ends with a snap, unless Flickable takes the drag (moving: onMovementEnded
     # snaps). A press during a snap no longer switches back to the page under the finger
-    # (checkIndex). Presses on the network tiles (LibraryTiles' MouseArea) do not reach loc:
-    # onMovementStarted stops the snap for them.
+    # (checkIndex). (r41: presses on the network tiles, then LibraryTiles' own MouseArea, did not
+    # reach loc: onMovementStarted stops the snap for them. Since r42 loc takes those presses too.)
     t = once(t, 'onMovementStarted: {\n', 'onMovementStarted: {\nstopSnap()\n')
     t = once(t, 'property real pressedXPos: 0.0\n', 'property real pressedXPos: 0.0\nproperty bool resnap: false\n')
     t = once(t, 'index = checkIndex(mouseX, mouseY, 0)\n',
@@ -772,10 +853,32 @@ def main():
     t = once(t, 'onReleased: {\n', 'onReleased: {\nif (resnap) { resnap = false; base.snapTo(pageIndex) }\n')
     t = once(t, 'onCanceled: {\npressedId = -1\n}\n',
              'onCanceled: {\npressedId = -1\nif (resnap) { resnap = false; if (!base.moving) base.snapTo(pageIndex) }\n}\n')
+    # r42: the network tiles move like Sony's (Sony's long press, drag and drop; LibraryTiles.qml,
+    # `pmTiles`, has the slots). Sony's touch handling (loc) works in display slots, the cells on
+    # screen: its hit test asks pmTiles.at(); loc's own `list` (Sony's code in loc reads every tile
+    # through list.get(i)) gives the tile in slot i, Sony's row or a network tile; a step of the
+    # drag, the drop and a tap go through pmTiles.move(), moveEnd() and touch(), which send Sony's
+    # iconMove / iconMoveEnd / touchAt with Sony's row numbers. Sony's delegates stay at their rows
+    # in each page's GridView and are shifted (a Translate, sliding with Sony's 300 ms while a tile is
+    # moved) to the slot of their row (pmTiles.slotOf), their margin following the slot's column.
+    # Without LibraryTiles (pmTiles.item null) every one of these is Sony's own code.
+    pm = 'pmTiles.item ? pmTiles.item.'
+    slide = 'Behavior on %s { enabled: base.iconAnimation; NumberAnimation { duration: base.icon_move_duration } }\n'
+    t = once(t, 'delegate: Item {\nid: main\n',
+             'delegate: Item {\nid: main\nproperty int pmS: ' + pm + 'slotOf(index) : index\n'
+             'transform: Translate {\nx: (main.pmS % 2 - index % 2) * base.cellWidth\n'
+             'y: (Math.floor(main.pmS / 2) - Math.floor(index / 2)) * base.cellHeight\n' + slide % 'x' + slide % 'y' + '}\n')
+    t = once(t, 'leftMargin: ((index % 2) == 0)', 'leftMargin: ((main.pmS % 2) == 0)')
+    t = once(t, 'property bool resnap: false\n',
+             'property bool resnap: false\nproperty QtObject list: QtObject { function get(i) { return ' + pm + 'get(i) : base.list.get(i) } }\n')
+    t = once(t, 'touchAt(index)\n', pm + 'touch(index) : touchAt(index)\n')
+    t = once(t, 'if (iconMoved) {\niconMoveEnd()\n', 'if (iconMoved) {\n' + pm + 'moveEnd() : iconMoveEnd()\n')
+    t = once(t, 'iconMove(newIndex, newIndex = index)\n', pm + 'move(newIndex, newIndex = index) : iconMove(newIndex, newIndex = index)\n')
+    t = once(t, 'return items.children[pageIndex].indexAt(', 'return ' + pm + 'at(x - base.width * pageIndex, y) : items.children[pageIndex].indexAt(')
     lines = t.splitlines(keepends=True)
     assert lines[-1].strip() == '}', lines[-1]
     write('5f7d91-net-tiles.json', before, ''.join(lines[:-1]) + NET_TILES_HOOK + lines[-1],
-          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag.')
+          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag. r42: the network tiles move like Sony\'s (long press, drag, drop): Sony\'s touch handling works in the cells on screen and asks LibraryTiles.qml what is in each; Sony\'s tiles are shifted to the cells the network tiles leave them, and Sony\'s own move, save and tap signals carry Sony\'s row numbers.')
 
     # r41: Sony's screen swipe (FrameWork, 0x611889, on top of the v1.5.1 edit) finished with OutCirc
     # over |dx|/3.1 ms (|dy|/3.9): about half the way in the first frame. OutCubic, over a time scaled
@@ -788,8 +891,13 @@ def main():
              'var d = Math.abs(gridArea.x - targetX); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.0))\n')
     t = once(t, 'var dur = Math.abs(gridArea.y - targetY)/ 3.9\n',
              'var d = Math.abs(gridArea.y - targetY); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.5))\n')
+    # r42 (owner: "Power Menu should be system wide"): the power menu (ui/net/PowerMenu.qml) is loaded
+    # by Sony's main window itself, over its dialog layer, once at start, so it stands in Sony's "Power
+    # off?" dialog on every screen and in every mode (it was made by Home's NetHome before).
+    t = once(t, 'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n',
+             'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n' + POWER_MENU_HOOK)
     write('611889-swipe.json', before, t,
-          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once.')
+          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony\'s main window loads the power menu (ui/net/PowerMenu.qml) over its dialog layer, so it works on every screen.')
     before = sony(6501657, False)
     lines = drop_comment_lines(before).splitlines(keepends=True)
     assert lines[-1].strip() == '}', lines[-1]
