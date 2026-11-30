@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not.",
+  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.",
   "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-  "after_sha256": "9230f71ed87c768659c18970021c88f64e557753d068f69938ea19155361e2ea",
+  "after_sha256": "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38",
   "edits": [
     {
       "start": 2,
@@ -71,6 +71,13 @@
         "            pollActive: cluster.visible\n",
         "            onEnabledIconChanged: wirelessRefresh.restart()\n",
         "        }\n"
+      ]
+    },
+    {
+      "start": 82,
+      "delete": 0,
+      "insert": [
+        "    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n"
       ]
     },
     {

@@ -68,7 +68,12 @@ Item {
             glyph = findChild(c, "compactPlaybackGlyph")
             tryVerify(function () { return findChild(c, "compactNetState").installed }, 3000, "netplayd read")
         }
-        function cleanup() { if (c) c.destroy(); c = null; sonyStatus.setProperty(0, "ParamAnimationImageRole", root.pause) }
+        function cleanup() {
+            if (c) c.destroy()
+            c = null
+            while (sonyStatus.count > 1) sonyStatus.remove(1)
+            sonyStatus.setProperty(0, "ParamAnimationImageRole", root.pause)
+        }
         function sony(icon) { sonyStatus.setProperty(0, "ParamAnimationImageRole", icon) }
         function net(extra) { put("state.json", stateJson(extra)) }
         // the bar shows Sony's player: Sony's own glyph, no network format (the status bar's own text)
@@ -82,6 +87,44 @@ Item {
             tryCompare(c, "owner", "net", 3000, what)
             tryCompare(c, "netFormat", fmt, 3000, what + ": the network player's format")
             tryCompare(glyph, "nativeName", icon, 3000, what + ": the network player's glyph")
+        }
+
+        // r42 (owner): Sony's processing mark right after the Wi-Fi mark (ActivityMark.qml): Sony's own
+        // frame while Sony shows it (the library being updated), and its eight frames while the network
+        // player waits for the network or downloads a song to keep; no room taken otherwise
+        function test_6_activity_mark() {
+            make(stateJson({ st: "playing" }), root.play)
+            var m = findChild(c, "compactActivity")
+            verify(m !== null)
+            verify(!m.active)
+            compare(m.width, 0)
+            var w = findChild(c, "compactWireless"), v = findChild(c, "compactVolume")
+            var kids = c.children, iw = -1, im = -1, iv = -1
+            for (var i = 0; i < kids.length; i++) {
+                if (kids[i] === w) iw = i
+                if (kids[i] === m) im = i
+                if (kids[i] === v) iv = i
+            }
+            verify(iw >= 0 && iw < im && im < iv, "after the Wi-Fi row, before the volume")
+            net({ st: "playing", caching: true })
+            tryVerify(function () { return m.active }, 3000, "a song being kept")
+            verify(/stat_sys_processing_anim[1-8]\.png$/.test(String(m.source)), String(m.source))
+            var f0 = m.frame
+            tryVerify(function () { return m.frame !== f0 }, 1000, "it moves")
+            net({ st: "playing", caching: false, buffering: true })
+            wait(1500)
+            verify(m.active, "waiting for the network")
+            net({ st: "playing" })
+            tryVerify(function () { return !m.active }, 3000, "nothing: gone")
+            // Sony's library update: Sony's own frames, as Sony moves them
+            sonyStatus.append({ QmlIntRole: 1, ParamAnimationImageRole: "stat_sys_processing_anim3.png", ParamIntFrameSize: 24, ParamQvariantRole: 0 })
+            tryCompare(m, "sonyFrame", "stat_sys_processing_anim3.png", 1000)
+            verify(String(m.source).indexOf("stat_sys_processing_anim3.png") >= 0)
+            sonyStatus.setProperty(1, "ParamAnimationImageRole", "stat_sys_processing_anim4.png")
+            tryCompare(m, "sonyFrame", "stat_sys_processing_anim4.png", 1000)
+            sonyStatus.remove(1)
+            tryCompare(m, "sonyFrame", "", 1000)
+            verify(!m.active)
         }
 
         function test_1_start_up() {

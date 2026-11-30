@@ -75,7 +75,7 @@ def main():
         if (patches / (f.stem + '.json')).exists() and f.suffix == '.qml':
             text = ap.edited(text, json.loads((patches / (f.stem + '.json')).read_text()))
         (out / 'topbar' / f.name).write_text(fixture(text) if f.suffix == '.qml' else text)
-    for name in ('WifiGlyph.qml', 'BatteryIndicator.qml'):
+    for name in ('WifiGlyph.qml', 'BatteryIndicator.qml', 'ActivityMark.qml'):
         (out / 'topbar' / name).write_text(fixture((UI / 'topbar' / name).read_text()))
     (out / 'wifi').mkdir()
     shutil.copy(UI / 'wifi' / 'WifiState.qml', out / 'wifi' / 'WifiState.qml')
