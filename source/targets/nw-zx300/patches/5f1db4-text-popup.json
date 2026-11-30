@@ -1,0 +1,124 @@
+{
+  "description": "NW-ZX300 r42: Sony's text popup loads ui/search/PopupKeyboards.qml: every text field opens with the keyboard used last among those checked in Text Input (Sony's, or Patchman's Zhuyin keyboard), with a globe key to the next one when two or more are checked; comments removed to fit the slot.",
+  "before_sha256": "cb9891d05a9c742685005fd917678c6cdac4600f6ddf390f1a19ee80bc43e12c",
+  "after_sha256": "f200d510533850195668ffa81b2681f9abe1f9812156488d5ce9fe0387e8d688",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 8,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 11,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 34,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 41,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 47,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 53,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 65,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 78,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 91,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 110,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 116,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 120,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 154,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 179,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 209,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 215,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 219,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 224,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/search/PopupKeyboards.qml\"}\n"
+      ]
+    }
+  ]
+}

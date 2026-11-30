@@ -1,0 +1,64 @@
+{
+  "description": "NW-ZX300 r42: Settings > Device Settings > Text Input lists Sony's keyboards and Zhuyin as checkboxes (ui/search/KeyboardChoices.qml): any number checked, never none; Sony's own choice stays one of Sony's keyboards checked; comments and two lines that change nothing removed to fit the slot.",
+  "before_sha256": "c8866e9c8fbeb08e49b9a99dc50138255ae2b2fc8074a1c66aad7fe76886ab61",
+  "after_sha256": "95c4ec6847468608bc0842a22a40a1f73b82cbb2df083ebad5d337747609aee7",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 8,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 16,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 25,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 31,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 40,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 51,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/search/KeyboardChoices.qml\";onLoaded:item.attach(base,keyboardSettingList)}\n"
+      ]
+    }
+  ]
+}
