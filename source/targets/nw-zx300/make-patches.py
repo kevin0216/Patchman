@@ -190,6 +190,27 @@ def with_covers(text):
     made (FrameWork never unloads a screen's Loader), so the cache lives as long as the player."""
     return with_line(text, COVERS_HOOK)
 
+# r41: Settings > Device information (Unit Information, 0x65ba26): a header (ui/info/InfoHeader.qml:
+# the ZX300's drawing, the model, the build's version, Sony's copyright) in place of the Model row,
+# which stays for a player without the file; the System software row without Sony's version and
+# copyright; the credits (ui/info/InfoCredits.qml) after the last row.
+INFO_UI = 'file:///system/vendor/sony-peq/ui/info/'
+INFO_HEADER_HOOK = 'Loader{id:pmInfo;source:"%sInfoHeader.qml";onLoaded:item.attach(infoMain)}\n' % INFO_UI
+INFO_CREDITS_HOOK = 'Loader{source:"%sInfoCredits.qml";onLoaded:item.attach(infoMain)}\n' % INFO_UI
+
+
+def info_hooks(t):
+    t = once(t, 'SettingItemInfo {\ntitle: qsTr("010009") + viewstyle.empty_string\ninfo: modelName\n',
+             INFO_HEADER_HOOK + 'SettingItemInfo {\nvisible: !pmInfo.item\ntitle: qsTr("010009") + viewstyle.empty_string\ninfo: modelName\n')
+    t = once(t, 'info: softwareVersion\ninfoLineTwo: copyright\n',
+             'info: pmInfo.item ? pmInfo.item.firmware : softwareVersion\ninfoLineTwo: pmInfo.item ? "" : copyright\n')
+    t = once(t, 'info: btAddress\nonEdgeReleased: infoMain.onReleased()\nonEdgeCanceled: infoMain.onReleased()\n'
+                'onPressedYPosition: infoMain.pressedYPosition(posY)\nonMovedYPosition: infoMain.movingYPosition(posY)\n}\n}\n',
+             'info: btAddress\nonEdgeReleased: infoMain.onReleased()\nonEdgeCanceled: infoMain.onReleased()\n'
+             'onPressedYPosition: infoMain.pressedYPosition(posY)\nonMovedYPosition: infoMain.movingYPosition(posY)\n}\n'
+             + INFO_CREDITS_HOOK + '}\n')
+    return t
+
 
 def main():
     if len(sys.argv) != 2:
@@ -790,10 +811,12 @@ def main():
         t = translated(drop_inline_comments(before) if tight else before, PM_TEXT, pairs)
         fit = off == 0x65ba26       # r40: its list fits above the 72 px navigation bar
         if fit: t = fit_settings_list(t)
+        if off == 0x65ba26: t = info_hooks(t)     # r41: Device information
         write(name, before, t,
               f'NW-ZX300: v1.5.1\'s {what} in Sony\'s language (ui/i18n/PatchmanText.js, r36)'
               + ('; comments removed to fit the slot.' if tight else '.')
-              + (' r40: the list fits above the 72 px navigation bar (at most 574 px, was 612).' if fit else ''))
+              + (' r40: the list fits above the 72 px navigation bar (at most 574 px, was 612).' if fit else '')
+              + (' r41: the header (ui/info/InfoHeader.qml) in place of the Model row, the System software row without Sony\'s version and copyright, and the credits (ui/info/InfoCredits.qml) at the end.' if off == 0x65ba26 else ''))
     # Its own screens (payload files in sony-peq/ui, next to ui/i18n):
     local = 'i18n/PatchmanText.js'
     before = (SRC / 'src/ui/AudioPathLabels.js').read_text(encoding='utf-8')

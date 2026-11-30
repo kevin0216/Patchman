@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: v1.5.1's Unit Information row Installed patch in Sony's language (ui/i18n/PatchmanText.js, r36). r40: the list fits above the 72 px navigation bar (at most 574 px, was 612).",
+  "description": "NW-ZX300: v1.5.1's Unit Information row Installed patch in Sony's language (ui/i18n/PatchmanText.js, r36). r40: the list fits above the 72 px navigation bar (at most 574 px, was 612). r41: the header (ui/info/InfoHeader.qml) in place of the Model row, the System software row without Sony's version and copyright, and the credits (ui/info/InfoCredits.qml) at the end.",
   "before_sha256": "97405e4f098633a52907fe2c915a412ea6654c754992b35d33d5002ecb46bd48",
-  "after_sha256": "ff74aa87255cc3f7cfff8bd2bf3f13bc5beafb622d71307441cca4ec4e4fc533",
+  "after_sha256": "32f28a2c0464f75a7d529243f3aec2f5a7e1f5374fcf8750e8f053f44b1e55d2",
   "edits": [
     {
       "start": 3,
@@ -18,10 +18,39 @@
       ]
     },
     {
+      "start": 150,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmInfo;source:\"file:///system/vendor/sony-peq/ui/info/InfoHeader.qml\";onLoaded:item.attach(infoMain)}\n"
+      ]
+    },
+    {
+      "start": 151,
+      "delete": 0,
+      "insert": [
+        "visible: !pmInfo.item\n"
+      ]
+    },
+    {
+      "start": 160,
+      "delete": 2,
+      "insert": [
+        "info: pmInfo.item ? pmInfo.item.firmware : softwareVersion\n",
+        "infoLineTwo: pmInfo.item ? \"\" : copyright\n"
+      ]
+    },
+    {
       "start": 168,
       "delete": 1,
       "insert": [
         "title: PmText.t(\"Installed patch\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 219,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/info/InfoCredits.qml\";onLoaded:item.attach(infoMain)}\n"
       ]
     }
   ]
