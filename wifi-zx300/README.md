@@ -54,6 +54,12 @@ container). The first run downloads about 530 MB, every file pinned by SHA-256, 
 | OpenSSL, wpa_supplicant, libnl, libnl-tiny, iw sources | 60 MB | their own sites (the versions and hashes Cinder uses) |
 | Ubuntu 22.04 base image (pinned by digest) and apt build tools | ~230 MB | Docker Hub, archive.ubuntu.com |
 
+The programs are compiled for the ZX300's Cortex-A7 (`-O2 -mcpu=cortex-a7 -mfpu=neon-vfpv4
+-mfloat-abi=hard -mthumb`) and linked against musl rebuilt with the same flags by
+[build-musl-a7.sh](build-musl-a7.sh) (r41; `build.sh userland` runs it first; it also needs the musl
+snapshot it pins, from git.musl-libc.org). [tests/musl-a7/test-musl-a7.sh](tests/musl-a7/test-musl-a7.sh)
+compares a libc test linked old and new under qemu.
+
 Outputs go to `$ZX300_WIFI_WORK/out`, with `SHA256SUMS-modules.txt` and `SHA256SUMS-userland.txt`.
 The kernel tree is unpacked in the Docker volume `patchman-zx300-wifi-work`, not on the Mac's disk,
 because it has file names that differ only in case.

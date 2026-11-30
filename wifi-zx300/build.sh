@@ -3,7 +3,8 @@
 #
 #   ./build.sh            modules and userland
 #   ./build.sh modules    out/{compat,cfg80211,mtk_wmt_wifi_soc,wlan_mt}.ko
-#   ./build.sh userland   out/{wpa_supplicant,wpa_cli,iw,wifiscan}, static (musl)
+#   ./build.sh userland   out/{wpa_supplicant,wpa_cli,iw,wifiscan}, static (musl), built for the
+#                         ZX300's Cortex-A7 against the musl that build-musl-a7.sh rebuilds for it
 #
 # Runs on macOS or Linux with Docker. Every download is pinned by SHA-256 and kept in $DL; the
 # build itself runs in a local image made from Ubuntu 22.04 (amd64, pinned by digest) plus the
@@ -12,6 +13,8 @@
 # disk: the tree has file names that differ only in case, which APFS would merge.
 #
 #   ZX300_WIFI_WORK  where dl/ and out/ live   (default /Volumes/Data/patchman-zx300-work/wifi)
+#   MUSL_A7_SYSROOT  optional: a case-sensitive host directory for the Cortex-A7 musl sysroot
+#                    (see build-musl-a7.sh); by default it lives in the Docker volume
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${ZX300_WIFI_WORK:-/Volumes/Data/patchman-zx300-work/wifi}"
@@ -68,13 +71,19 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     pkg-config patch ca-certificates python3 && rm -rf /var/lib/apt/lists/*
 EOF
 
-run() {  # run SCRIPT: the folder read-only at /src, downloads read-only at /dl
+run() {  # run SCRIPT [DOCKER-ARGS...]: the folder read-only at /src, downloads read-only at /dl
+    local s="$1"; shift
     docker run --rm --platform linux/amd64 -v "$HERE:/src:ro" -v "$DL:/dl:ro" -v "$OUT:/out" \
-        -v "$VOLUME:/work" "$IMAGE" bash "/src/container/$1"
+        -v "$VOLUME:/work" "$@" "$IMAGE" bash "/src/container/$s"
+}
+userland() {  # the Cortex-A7 musl sysroot first (build-musl-a7.sh keeps it when current), then the programs
+    local a7=()   # a host sysroot (MUSL_A7_SYSROOT) instead of the one in the volume
+    [ -z "${MUSL_A7_SYSROOT:-}" ] || a7=(-v "$MUSL_A7_SYSROOT:/musl-a7:ro" -e A7_SYSROOT=/musl-a7)
+    ZX300_WIFI_WORK="$WORK" "$HERE/build-musl-a7.sh" && run userland.sh ${a7[@]+"${a7[@]}"}
 }
 case "$WHAT" in
     modules) run modules.sh ;;
-    userland) run userland.sh ;;
-    all) run modules.sh; run userland.sh ;;
+    userland) userland ;;
+    all) run modules.sh; userland ;;
     *) echo "usage: $0 [modules|userland|all]" >&2; exit 2 ;;
 esac

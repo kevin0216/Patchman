@@ -173,15 +173,27 @@ cookie and SHA-1 tests.
 ./build-qjs.sh
 ```
 
-`build-qjs.sh` builds QuickJS-ng 0.18.0 (tarball hash-checked) static for ARMv7 musl in the
-`wifi-zx300` Docker image (`qjs`, 1.1 MB). The solver scripts are yt-dlp/ejs 0.8.0's
+`build-qjs.sh` builds QuickJS-ng 0.18.0 (tarball hash-checked) static against musl in the
+`wifi-zx300` Docker image, for the ZX300's Cortex-A7 (r41: through
+`source/targets/nw-zx300/native/build-musl-tools.sh qjs`, which links the Cortex-A7 musl of
+`wifi-zx300/build-musl-a7.sh`; `qjs`, 0.8 MB; `./build-qjs.sh verify` first reproduces the earlier
+ARMv5TE build). The solver scripts are yt-dlp/ejs 0.8.0's
 `yt.solver.lib.min.js` and `yt.solver.core.min.js`, checked against the SHA3-512 hashes yt-dlp
 pins for them.
 
 macOS (Apple silicon), rustup's `armv7-unknown-linux-musleabihf`, Homebrew LLVM, and the musl
-sysroot tarball of `wifi-zx300/build.sh` (hash-checked). Output and cargo cache in
-`/Volumes/Data/patchman-zx300-work/ytmusic/` (`ZX300_NETPLAY_WORK`). Reproducible: two builds of
-the same source give the same binary (`SOURCE_DATE_EPOCH`, path remapping, `--locked`).
+sysroot tarball of `wifi-zx300/build.sh` (hash-checked). By default (`A7_LIBC=1`) `build.sh` also
+links netplayd against a Cortex-A7 build of the musl that its rustc ships, made by
+`source/targets/nw-zx300/native/build-musl-a7-rust.sh`. That step also needs Docker with the image
+`patchman-zx300-wifi-build:1` (made by `wifi-zx300/build.sh`), `gpg` and `gpgv`, and musl's signed
+release tarball, downloaded once from musl.libc.org into
+`/Volumes/Data/patchman-zx300-work/dl/musl-releases/` (`MUSL_RELEASES_DL`); the result is cached in
+`/Volumes/Data/patchman-zx300-work/musl-a7-rust/`. The script has recipes only for rustc 1.92.0
+(the compiler of the shipped netplayd) and 1.95.0, and `build.sh` uses the default (stable) rustc,
+so with any other stable release the build stops with "no recipe for Rust X" until one is added
+there. `A7_LIBC=0` links rustup's own generic C runtime instead and needs none of this. Output and
+cargo cache in `/Volumes/Data/patchman-zx300-work/ytmusic/` (`ZX300_NETPLAY_WORK`). Reproducible:
+two builds of the same source give the same binary (`SOURCE_DATE_EPOCH`, path remapping, `--locked`).
 
 `netplayd yt-home`, `yt-search Q`, `yt-browse ID`, `yt-next VIDEO`, `yt-decode VIDEO OUT.wav
 [SECONDS]` and `url-decode URL OUT.wav [SECONDS]` are test commands that run on a computer too.

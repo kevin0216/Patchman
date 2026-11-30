@@ -15,7 +15,7 @@ socket2 = "0.5"
 libc = "0.2"
 
 [profile.release]
-opt-level = "s"
+opt-level = 3   # speed on the Cortex-A7 (decode, resample, TLS); "s" gave 3.3 MB, /system has ~148 MB free
 lto = true
 codegen-units = 1
 panic = "abort"
