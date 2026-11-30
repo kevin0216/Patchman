@@ -1,0 +1,74 @@
+{
+  "description": "NW-ZX300 Lite: Home's function icons never show the Bluetooth Receiver icon (Lite has no Bluetooth).",
+  "before_sha256": "55cb07aa9b0ea48bba808ea6dff068d47cb4ae635157679c2200caf901298de6",
+  "after_sha256": "a47f91497664aa5f6032db6db9287b8e839d6d312d1f8e987e8509a2e9033d57",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 5,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 8,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 13,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 15,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 17,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 23,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 29,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 41,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 50,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 59,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 69,
+      "delete": 1,
+      "insert": [
+        "            visible: false\n"
+      ]
+    }
+  ]
+}

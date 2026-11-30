@@ -1,0 +1,121 @@
+{
+  "description": "NW-ZX300 Lite: Sony's Bluetooth category (Bluetooth and NFC) and quick Bluetooth button are hidden (Bluetooth and NFC are switched off by native/apphook.cpp); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Sorting Options and Parametric EQ pages open and close with Sony's transition between its Settings screens (ui/settings/PanelFade.qml drives Sony's TransitFaderAnimation; Settings' blind on Back).",
+  "before_sha256": "2559baa02eb6beb852ba5c1be7bf326436c183e7e58e989c84a131036d000181",
+  "after_sha256": "962b722ef93a3398a3af8712e0cc87bdc51875370e19ac06d7c969b511d02cc3",
+  "edits": [
+    {
+      "start": 7,
+      "delete": 0,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 13,
+      "delete": 0,
+      "insert": [
+        "function pmOpen(l){if(pmFade.item)pmFade.item.open(l);else l.active=true}\n",
+        "function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n"
+      ]
+    },
+    {
+      "start": 15,
+      "delete": 1,
+      "insert": [
+        "if(!sortPanelLoader.item || !sortPanelLoader.item.saving)pmClose(sortPanelLoader)\n"
+      ]
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": [
+        "pmClose(peqPanelLoader)\n"
+      ]
+    },
+    {
+      "start": 102,
+      "delete": 1,
+      "insert": [
+        "readonly property int flickableAreaMaxHeight:574\n"
+      ]
+    },
+    {
+      "start": 277,
+      "delete": 1,
+      "insert": [
+        "blueToothIconVisible:false\n"
+      ]
+    },
+    {
+      "start": 315,
+      "delete": 3,
+      "insert": [
+        "title:PmText.t(\"Sorting Options\")+viewstyle.empty_string\n",
+        "description:PmText.t(\"Album order inside an artist\")+viewstyle.empty_string\n",
+        "onClicked:pmOpen(sortPanelLoader)\n"
+      ]
+    },
+    {
+      "start": 324,
+      "delete": 2,
+      "insert": [
+        "title:PmText.t(\"Cassette Screen\")+viewstyle.empty_string\n",
+        "description:PmText.t(rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:\"Show cassette while HOLD is on\"):\"Loading...\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 342,
+      "delete": 2,
+      "insert": [
+        "title:PmText.t(\"Parametric EQ\")+viewstyle.empty_string\n",
+        "description:PmText.t(\"On / Off and .txt profiles\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 345,
+      "delete": 1,
+      "insert": [
+        "onClicked:pmOpen(peqPanelLoader)\n"
+      ]
+    },
+    {
+      "start": 368,
+      "delete": 3,
+      "insert": [
+        "checked:isSourceDirectOn||pmLlOn\n",
+        "enabled:!is_usb_audio_connect&&!pmLlOn\n",
+        "checkboxHideWhenDisabled:!pmLlOn\n"
+      ]
+    },
+    {
+      "start": 481,
+      "delete": 1,
+      "insert": [
+        "visible:false\n"
+      ]
+    },
+    {
+      "start": 678,
+      "delete": 1,
+      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(peqPanelLoader)})\n"
+      ]
+    },
+    {
+      "start": 686,
+      "delete": 1,
+      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(sortPanelLoader)})\n"
+      ]
+    },
+    {
+      "start": 688,
+      "delete": 0,
+      "insert": [
+        "property bool pmLlOn:pmLl.item?pmLl.item.on:false\n",
+        "Loader{id:pmLl;source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml\"}\n",
+        "Loader{id:pmFade;source:\"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml\";onLoaded:item.attach(rootSetting,blindState,controller)}\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300 r39: Sony's navigation bar at Sony's own 72 px (v1.5.1 made it 40 px); Sony's screens size themselves to the space above it.",
+  "before_sha256": "0843995813be11e938ea4dd28950073a2cdc237184fbe151d6e5696158c8f21f",
+  "after_sha256": "88a529281c96037b6c5f87434ab79cd1be47d1b4da871a2919f10b753da53963",
+  "edits": [
+    {
+      "start": 10,
+      "delete": 1,
+      "insert": [
+        "height: 72\n"
+      ]
+    }
+  ]
+}

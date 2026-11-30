@@ -1,0 +1,21 @@
+{
+  "description": "NW-ZX300 r41: the player's stderr capture is off by default (PATCHMAN_DEBUG=0); /contents/Patchman-debug or /contents/Nextman-debug turns it on at the next boot (and, through the launcher, the helpers' logs on the data partition and their export).",
+  "before_sha256": "ed5454ff1302dd0b61f03cb566006ec4d861e61d8e842b918b907e57c64d5d79",
+  "after_sha256": "da3b09419a6acce3e513ffa6e3591f7f9aff92adf7b285f1ad1e54e8a56649d7",
+  "edits": [
+    {
+      "start": 5,
+      "delete": 2,
+      "insert": [
+        "PATCHMAN_DEBUG=0\n"
+      ]
+    },
+    {
+      "start": 8,
+      "delete": 0,
+      "insert": [
+        "[ ! -f /contents/Nextman-debug ] || PATCHMAN_DEBUG=1\n"
+      ]
+    }
+  ]
+}
