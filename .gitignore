@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Build output
+dist/
+/netplay-zx300/target/
+
+# Firmware images and keys: never commit these
+*.UPG
+*.upg
+NW-ZX500*
+secrets_kas
+
+# Sony's own Qt plugins (not redistributable); a copy once sat here
+/source/targets/nw-zx300/ui/net/plugins/
+
+# Third-party Windows update packages (MrWalkman's stock icons; they carry
+# Sony firmware). Never commit; see README-ZX300.md before using them.
+/Walkman_stock_icons/
