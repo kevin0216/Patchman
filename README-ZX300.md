@@ -787,6 +787,12 @@ state; Sony's player starting tells it at once.
   player's Now Playing while Sony's player (or USB DAC) has the turn, Now Playing fades out to
   Sony's player screen with Sony's own fade. On the player whose turn it is, the button is greyed.
 
+## Sony's player screen fits (r41)
+
+With Sony's 72 px navigation bar, the player screen's artist line ran under the playback buttons.
+The album picture now gives way to the time bar, title and artist: 376 px instead of 400 on the
+ZX300, ending just above the buttons.
+
 ## Device information (r41)
 
 Settings ▸ Device information opens with a drawing of the ZX300, the model, and "Nextman by

@@ -167,6 +167,33 @@ Item {
             compare(row.checked, false)
             screenLoader.source = ""
         }
+        // r41: Sony's standard player screen (0x634b92, v1.5.1's edit and the ZX300's): on the ZX300 it
+        // is 552 px tall above the playback controls (measured on the player: y 66 to 618); the cover
+        // gives way so the time bar, title and artist end 6 px above them, and stays 400 where it fits.
+        function test_player_screen_cover_gives_way() {
+            root.controller = settingsController       // (Sony's controller: available, unavailable)
+            screenLoader.source = ""
+            screenLoader.source = "framework/MusicPlayerDefault.qml"
+            compare(screenLoader.status, Loader.Ready, "MusicPlayerDefault.qml loads")
+            var s = screenLoader.item
+            var meta = walk(s, function (c) { return c.compactMetadata !== undefined })
+            var cover = walk(s, function (c) { return c.contents_id !== undefined })
+            verify(meta && cover)
+            verify(meta.compactMetadata, "v1.5.1's compact metadata")
+            s.height = 552
+            compare(cover.width, 376)
+            compare(cover.height, 376)
+            var top = cover.mapToItem(s, 0, 0).y
+            compare(top, 8)
+            compare(meta.mapToItem(s, 0, 0).y, top + 376, "the metadata under the cover")
+            compare(meta.mapToItem(s, 0, 0).y + meta.height - 17, 552 - 6, "the artist line ends 6 px above the controls")
+            s.height = 800
+            compare(cover.width, 400, "room enough: 400")
+            s.height = 300
+            compare(cover.width, 300, "never under 300")
+            screenLoader.source = ""
+            root.controller = {screenID: ""}
+        }
         function loadSettings() {
             root.controller = settingsController
             screenLoader.source = ""

@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300 r41: Sony's standard player screen: the cover gives way to the time bar, title and artist (at most 400 px, 376 above the ZX300's playback controls and 72 px navigation bar), so the artist line no longer runs under the controls.",
+  "before_sha256": "100edabc2bc920aac0e904d3b4999b14aa93cb3df1bc51b7b50dc6006b1ce662",
+  "after_sha256": "f7769ad03eb986187d808a74f3b0fec585a3bcd56d8c03fbb64dda3433f10f72",
+  "edits": [
+    {
+      "start": 24,
+      "delete": 1,
+      "insert": [
+        "property int coverArtDimension: Math.max(300, Math.min(400, musicPlayerDefault.height - coverArtTop - meta.height + 11))\n"
+      ]
+    }
+  ]
+}

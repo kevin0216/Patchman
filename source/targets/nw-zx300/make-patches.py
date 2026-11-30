@@ -282,6 +282,18 @@ def main():
     write('5ec469-mini-player.json', before, t,
           'NW-ZX300 r39: on Sony\'s sound effect screens the mini player shows only its buttons (Sony\'s dispMode 1), so their content fits above it with the 72 px navigation bar.')
 
+    # r41: Sony's standard player screen (0x634b92, on top of v1.5.1's compact metadata): with Sony's
+    # 72 px navigation bar the screen is 552 px tall above the playback controls, and the 400 px cover
+    # plus the time bar, title and artist (v1.5.1 sized them for the NW-A55's 40 px bars) ran the
+    # artist line 18 px under the controls. The cover gives way to the metadata: it shrinks just enough
+    # to leave 6 px above the controls (376 px here; v1.5.1's 17 px inset under the artist counts as
+    # 11 of them), and stays 400 where that fits.
+    before = v151(6507410)
+    t = once(before, 'property int coverArtDimension: 400\n',
+             'property int coverArtDimension: Math.max(300, Math.min(400, musicPlayerDefault.height - coverArtTop - meta.height + 11))\n')
+    write('634b92-player.json', before, t,
+          'NW-ZX300 r41: Sony\'s standard player screen: the cover gives way to the time bar, title and artist (at most 400 px, 376 above the ZX300\'s playback controls and 72 px navigation bar), so the artist line no longer runs under the controls.')
+
     # r39: USB DAC (0x679458): with the 72 px bar its volume buttons ran under the bar (its parts are
     # stacked from the top). The AVLS mark's row takes no room while the mark is hidden, and the
     # level meter sits 4 px under the title, not 12.

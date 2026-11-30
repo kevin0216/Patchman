@@ -169,6 +169,7 @@ known_ui_helper() {
 }
 
 known_player() {
+  hash_is "$1" "c48752fae11ba167eb7e5b151a9ba90353c0414da03af63e065493cae8513775" && return 0
   hash_is "$1" "c43baacc01fb454545bc6d424fa633f90e9872fe135e2df401a3b660a5292403" && return 0
   hash_is "$1" "12a808f0dc7a81327bf6ee466651b31fc237c69849836130414776ee8a7282b7" && return 0
   hash_is "$1" "ee090075258dd9b2fef84a2d43e8e15f58f55345f3fe73484ddd816438e774a3" && return 0
@@ -377,7 +378,7 @@ ARCHIVE_READY=1
 UPG="/contents/$(nvpstr ufn).UPG"
 fwpchk -f "$UPG" -c -2 "$ARCHIVE_STAGE/bundle.raw" || fail "Extract bundle"
 BUNDLE_HASH="$("$BB" head -c 15979427 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
-[ "$BUNDLE_HASH" = '60f45e50c4f46719368fda31d9662933a561fac42f822914da90ad03456f4642' ] || fail "Bundle checksum"
+[ "$BUNDLE_HASH" = 'f502c02df4971f7ee71ba658f6c9afd5381b8a975dfbc7cada1f7f6581a3fb7a' ] || fail "Bundle checksum"
 STREAM_OK=0
 if "$BB" head -c 15979427 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
     hash_is "$ARCHIVE_STAGE/probe" '651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3' && STREAM_OK=1
@@ -504,7 +505,7 @@ hash_is "$TMP/files/settings-fade" "54e857bebc649cac2e30d5b0a102aa664d0b535d5296
 hash_is "$TMP/files/info-header" "955c6e21b60e3f426af859779fb4b18bbb086627d2c007e4c6ed063383c7591a" || fail "Payload checksum: info-header"
 hash_is "$TMP/files/info-credits" "b1ca47a4d84feafbb38f71ae289a0266b8f07cc865c7255e82bccc3ee09becfe" || fail "Payload checksum: info-credits"
 hash_is "$TMP/files/info-text" "1e94d9dd3997f7e074c4985fe6798dc331b0e5691152acd4d6e6a8806cda9e6b" || fail "Payload checksum: info-text"
-hash_is "$TMP/files/info-version" "86fe10f21346ac7169f2a8800d1f6f0f09c17f54bf5cfb9b76d788173484019b" || fail "Payload checksum: info-version"
+hash_is "$TMP/files/info-version" "47cbee8894807ea48bcfd9e309073f5ffdbcd4b20d8b93d2fc0a8c72bebf1408" || fail "Payload checksum: info-version"
 hash_is "$TMP/files/info-art" "df6d0346dd9103d236e73a5ef60ef58a7e8f1c744e10a19302793429ed5131ac" || fail "Payload checksum: info-art"
 hash_is "$TMP/files/topbar-dseebadge" "524b821082bf5bd7b6957a3365c7d1b388f22b2a81532cfd6e4086ccd0841558" || fail "Payload checksum: topbar-dseebadge"
 hash_is "$TMP/files/topbar-dsee-hx" "ef5960827e938f499678f334556b8f0a20212a435932fb70524f2d8a054e1a4c" || fail "Payload checksum: topbar-dsee-hx"
@@ -534,7 +535,7 @@ hash_is "$TMP/files/original-daemon" "fe4adf07775dc447c18a22a63fb0b59168cce9159b
 hash_is "$TMP/files/original-boot" "7675f7d234b0abadf2909f2e9a274d51fe1d02620d776c4ac6d2ce865ecac358" || fail "Payload checksum: original-boot"
 hash_is "$TMP/files/gate" "376310df505b7c2089d915607da45fabd871dea10972915bbc9d3d50846a40cd" || fail "Payload checksum: gate"
 hash_is "$TMP/files/continuous-title" "f9fa5582fbdc7ca0a0069f356b714a68b667571e861f6496f5ba15898e1de64f" || fail "Payload checksum: continuous-title"
-hash_is "$TMP/files/player" "c43baacc01fb454545bc6d424fa633f90e9872fe135e2df401a3b660a5292403" || fail "Payload checksum: player"
+hash_is "$TMP/files/player" "c48752fae11ba167eb7e5b151a9ba90353c0414da03af63e065493cae8513775" || fail "Payload checksum: player"
 hash_is "$TMP/files/launcher" "ec966ab061a815c4d078a1c11015f1e3e49ecc695bceba251f903ef1084fc5df" || fail "Payload checksum: launcher"
 
 hash_is "$TMP/files/year-shim" "040959258496cc36aece0473561a6d1533a9666de9d142aed0f6c2a5e7b25ed6" || fail "Payload checksum: year-shim"
