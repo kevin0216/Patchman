@@ -1,0 +1,43 @@
+{
+  "description": "NW-ZX300 r41: the player screen's title at Sony's own size (34 px on a 47 px row, as on the digital level meter screen), also in v1.5.1's compact metadata. r50: Sony's lyrics mark also for a song with timed lyrics beside its file (ui/lyrics/LyricsMark.qml), left of the artist on every player screen; a tap on it opens Display Lyrics.",
+  "before_sha256": "c25cbd9f22e3ea1af0643577c8910bc9b24efee37d06ce6bf3dfca096ab6ca6b",
+  "after_sha256": "5822842822a4cb1d04f1e1fae3a23bc97263a3c9509cd76e41cf11bc0368ac71",
+  "edits": [
+    {
+      "start": 30,
+      "delete": 1,
+      "insert": [
+        "property int labelTitleHeight: 47\n"
+      ]
+    },
+    {
+      "start": 32,
+      "delete": 1,
+      "insert": [
+        "property int labelArtistWidth: (base.compactMetadata && base.modeHiRes) || lyricsImage.visible ? 372 : 464\n"
+      ]
+    },
+    {
+      "start": 38,
+      "delete": 1,
+      "insert": [
+        "property int pixelSizeTitle: 34\n"
+      ]
+    },
+    {
+      "start": 136,
+      "delete": 2,
+      "insert": [
+        "visible: base.lyrics_status === 2 || pmMark.timed\n",
+        "anchors {right: labelArtist.left; top: labelArtist.top}\n"
+      ]
+    },
+    {
+      "start": 146,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmMark;readonly property bool timed:!!item&&item.timed;source:\"file:///system/vendor/sony-peq/ui/lyrics/LyricsMark.qml\";onLoaded:{item.screen=Qt.binding(function(){return base.parent});item.icon=lyricsImage}}\n"
+      ]
+    }
+  ]
+}
