@@ -1,0 +1,49 @@
+{
+  "description": "NW-ZX300 r40: Sony's Direct switch on the sound settings pages shows on and cannot be changed while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml); Sony's setting is untouched and shows again afterwards; comments removed to fit the slot.",
+  "before_sha256": "b805f3949fb6ec733c45f67751f2b02251e287f15c5fdbf6753f59a2a96d497d",
+  "after_sha256": "bd097c572cae2bf02d63a20baa3a2672f210dbe24344791558c079cf3ba9fc16",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 7,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 25,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 37,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 51,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 71,
+      "delete": 0,
+      "insert": [
+        "Loader{source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml\";onLoaded:item.attach(base,directSound)}\n"
+      ]
+    }
+  ]
+}
