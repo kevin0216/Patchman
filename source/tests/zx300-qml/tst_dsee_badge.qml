@@ -306,6 +306,24 @@ Item {
             verify(!b.visible)
         }
 
+        // r42 (owner: the logo stayed after DSEE Ultimate was turned off, the file empty): a read asked
+        // for while one runs follows it. Qt's XMLHttpRequest clears a request's QML context after its last
+        // callback, so a request sent again from inside that callback never calls back: the reader stayed
+        // busy and the logo froze. The follow-up starts from the event loop instead.
+        function test_06b_follow_up_read_is_not_lost() {
+            var b = make("HeadPhone", false, "AAC 256kbps", "ultimate\n")
+            tryCompare(b, "engine", "ultimate", 1500)
+            for (var i = 0; i < 5; i++) {
+                b.read()
+                b.read()                                // (asked for while the first runs: follows it)
+                tryCompare(b, "readerBusy", false, 1000, "the follow-up read finished")
+            }
+            put("pm-dsee-active", "")
+            tryCompare(b, "visible", false, 1500, "DSEE off, the file empty: hidden at the next read")
+            put("pm-dsee-active", "hx\n")
+            tryCompare(b, "engine", "hx", 1500, "and it follows the file again")
+        }
+
         // Paused, the shim's file empties; the logo stays for the same track, so the format text keeps
         // its row. Resumed, the empty file left from the pause does not hide it (the shim names the
         // engine within 0.1 s of the next frame).

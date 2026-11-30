@@ -62,7 +62,8 @@ Image {
     readonly property bool funcPlays: funcMode === 1 || funcMode === 7
     property var funcReader: null
     function readFunc() {
-        var xhr = new XMLHttpRequest()
+        if (funcReader && funcReader.readyState !== XMLHttpRequest.DONE && funcReader.readyState !== XMLHttpRequest.UNSENT) return
+        var xhr = funcReader || new XMLHttpRequest()      // r42: one object, reopened (see read())
         funcReader = xhr
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
@@ -143,23 +144,41 @@ Image {
 
     // The request is kept until it finishes (a request only a local variable refers to can be
     // collected, and so cancelled, before it is done); an answer to an older read is dropped.
+    // r42: one request object, reopened for each read (Qt 5.3 keeps every request whose file:// read
+    // fails, so a new one each time grew the player); a read asked for while one runs follows it, from
+    // the event loop (followUp): Qt clears a request's QML context after its last callback, so a
+    // request sent again from inside that callback never calls back, and the logo froze (owner's
+    // report: DSEE Ultimate still shown with DSEE turned off). A request that has not answered in 3 s
+    // is left for a new one.
     property var reader: null
+    property bool readerBusy: false
+    property bool readAgain: false
+    property double busySince: 0
     property int serial: 0
     function read() {
-        var xhr = new XMLHttpRequest()
-        var mine = ++serial
+        if (readerBusy) {
+            if (Date.now() - busySince < 3000) { readAgain = true; return }
+            reader = null
+        }
+        var xhr = reader || new XMLHttpRequest()
         reader = xhr
+        var mine = ++serial
+        readerBusy = true
+        busySince = Date.now()
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
-            if (badge.reader === xhr) badge.reader = null
-            if (mine !== badge.serial || !badge.polling) return
-            var c = xhr.responseText.charAt(0)
-            badge.take(c === "u" ? "ultimate" : c === "h" ? "hx" : "")
+            badge.readerBusy = false
+            if (mine === badge.serial && badge.polling) {
+                var c = xhr.responseText.charAt(0)
+                badge.take(c === "u" ? "ultimate" : c === "h" ? "hx" : "")
+            }
+            if (badge.readAgain) { badge.readAgain = false; followUp.restart() }
         }
         xhr.open("GET", url + "?r=" + Date.now())
         xhr.send()
     }
     onPollingChanged: if (!polling) serial++
+    Timer { id: followUp; interval: 0; onTriggered: if (badge.polling) badge.read() }
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: badge.polling; onTriggered: badge.read() }
     // just resumed: four reads a second until the file names the engine again or the 2 s are over
     Timer { interval: 250; repeat: true; running: badge.polling && badge.bridge; onTriggered: badge.read() }

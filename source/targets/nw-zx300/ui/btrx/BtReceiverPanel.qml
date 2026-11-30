@@ -179,10 +179,13 @@ Item {
         readAt = Date.now()
         now = readAt
     }
+    property var stateReader: null
     function readState() {
         if (reading) return
         reading = true
-        var xhr = new XMLHttpRequest()
+        // r42: one request object, reopened for each read (Qt 5.3 keeps every request whose file:// read fails)
+        var xhr = stateReader || new XMLHttpRequest()
+        stateReader = xhr
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             panel.reading = false

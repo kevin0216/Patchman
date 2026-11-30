@@ -22,7 +22,9 @@ Item {
     property int serial: 0
     function read() {
         if (writer && writer.readyState !== XMLHttpRequest.DONE) return
-        var xhr = new XMLHttpRequest()
+        // r42: one request object, reopened for each read (Qt 5.3 keeps every request whose file:// read fails)
+        if (reader && reader.readyState !== XMLHttpRequest.DONE && reader.readyState !== XMLHttpRequest.UNSENT) return
+        var xhr = reader || new XMLHttpRequest()
         var mine = ++serial
         reader = xhr
         xhr.onreadystatechange = function() {

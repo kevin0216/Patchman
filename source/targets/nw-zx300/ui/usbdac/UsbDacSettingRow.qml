@@ -33,7 +33,9 @@ SettingItemCheckbox {
 
     function read() {
         if (reader && reader.readyState !== XMLHttpRequest.DONE) return
-        var xhr = new XMLHttpRequest()
+        // r42: one request object per reader, reopened for each read: Qt 5.3 keeps every request whose
+        // file:// read fails (the module not loaded), so a new one each time grew the player
+        var xhr = reader || new XMLHttpRequest()
         reader = xhr
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
