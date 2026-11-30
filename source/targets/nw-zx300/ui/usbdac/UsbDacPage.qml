@@ -19,6 +19,10 @@ import "UsbDacText.js" as T
 //   page's own frameUpdate(), from llusbdac's meter line (route, state, rate, bits, peaks; reading
 //   it takes the peaks), read 25 times a second while the page is visible. On Sony's route it
 //   touches neither: Sony's service drives them.
+// - r41: while llusbdac is the route the meter is Patchman's alone: the page (0x679458) skips Sony's
+//   own updates while pmMeter is set (Sony's idle service blanked the meter between this item's
+//   frames: it flickered), and this item draws through pmFrameUpdate. A read that fails or comes
+//   back short counts as a miss; the meter is left to Sony only after three in a row (about 0.1 s).
 Item {
     id: pm
     objectName: "patchmanUsbDac"
@@ -47,15 +51,34 @@ Item {
     property var reader: null
     property var writer: null
     property var saver: null
+    property int misses: 0           // r41: failed or short reads in a row
 
     anchors.fill: parent
+
+    // r41: the meter is Patchman's while llusbdac plays; Sony's updates are drawn again otherwise
+    function owns(on) { if (page && page.pmMeter !== undefined) page.pmMeter = on }
+    function draw(level, hold) {
+        if (!page) return
+        if (page.pmFrameUpdate !== undefined) page.pmFrameUpdate(level, hold)
+        else page.frameUpdate(level, hold)
+    }
+    onOursChanged: if (ours) owns(true)
+    onPageChanged: owns(ours)
+
+    // a failed or short read: only the third in a row counts as llusbdac gone
+    function missed() {
+        if (++misses < 3) return
+        available = false
+        release()
+    }
 
     function apply(text) {
         var f = String(text).replace(/\s+$/, "").split(" ")
         if (f.length < 7) {
-            available = false
+            missed()
             return
         }
+        misses = 0
         available = true
         bound = parseInt(f[0])
         llState = parseInt(f[1])
@@ -71,14 +94,15 @@ Item {
 
     // Leaves Sony's line and meter as Sony's service sets them (Sony's route, or llusbdac gone).
     function release() {
-        if (blank) return
+        if (blank) { owns(false); return }
         blank = true
         shownL = shownR = -100
         holdL = holdR = 0
         if (page) {
             if (note === "") page.streamingInfo = ""
-            page.frameUpdate([32, 32], [32, 32])
+            draw([32, 32], [32, 32])
         }
+        owns(false)
     }
 
     function meter(dbL, dbR) {
@@ -95,7 +119,7 @@ Item {
         if (nR >= holdR || now - holdAtR > 1500) { holdR = nR; holdAtR = now }
         // Sony's PeakMeter: index 0 lights all 31 segments, 31 or more none; the hold mark of
         // segment n (from the left) is index 31 - n.
-        if (page) page.frameUpdate([31 - nL, 31 - nR], [holdL > 0 ? 31 - holdL : 32, holdR > 0 ? 31 - holdR : 32])
+        draw([31 - nL, 31 - nR], [holdL > 0 ? 31 - holdL : 32, holdR > 0 ? 31 - holdR : 32])
         blank = nL === 0 && nR === 0 && holdL === 0 && holdR === 0
     }
 
@@ -105,12 +129,8 @@ Item {
         reader = xhr
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
-            if (xhr.responseText) {
-                pm.apply(xhr.responseText)
-            } else {
-                pm.available = false
-                pm.release()
-            }
+            if (xhr.responseText) pm.apply(xhr.responseText)
+            else pm.missed()
         }
         xhr.open("GET", meterUrl)
         xhr.send()

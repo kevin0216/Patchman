@@ -28,6 +28,8 @@ def main():
     for d in ('stubs', 'usbdac-stubs'):
         for f in (HERE / d).iterdir():
             shutil.copy(f, fw / f.name)
+    # r41: Settings' checkbox row (UsbDacSettingRow.qml)
+    shutil.copy(HERE / 'wifi-stubs/SettingItemCheckbox.qml', fw / 'SettingItemCheckbox.qml')
     for sub in ('usbdac', 'i18n'):
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():

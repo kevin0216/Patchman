@@ -145,6 +145,28 @@ Item {
         function loaderOf(s, file) {
             return walk(s, function (c) { return c.sourceComponent !== undefined && String(c.source).indexOf(file) >= 0 })
         }
+        // r41: Settings > Function Settings > USB DAC Settings (0x67aa94, patched from the player):
+        // Patchman's Direct Mode row (ui/usbdac/UsbDacSettingRow.qml) under Sony's charge row; greyed
+        // here, where there is no llusbdac.
+        function test_usb_dac_settings_direct_mode() {
+            screenLoader.source = ""
+            screenLoader.source = "framework/UsbDacSetting.qml"
+            compare(screenLoader.status, Loader.Ready, "UsbDacSetting.qml loads")
+            var s = screenLoader.item
+            var row = null
+            tryVerify(function () { row = findChild(s, "patchmanUsbDacDirectMode"); return row !== null }, 3000, "Direct Mode row loads")
+            var charge = walk(s, function (c) { return c.title === "200044" })
+            verify(charge !== null, "Sony's charge row")
+            var p = row.mapToItem(s, 0, 0), q = charge.mapToItem(s, 0, 0)
+            compare(q.y, 88, "Sony's row under the title")
+            compare(p.y, q.y + charge.height, "Direct Mode under Sony's row")
+            compare(row.title, "Direct Mode")
+            wait(300)
+            compare(row.available, false)
+            compare(row.enabled, false)
+            compare(row.checked, false)
+            screenLoader.source = ""
+        }
         function loadSettings() {
             root.controller = settingsController
             screenLoader.source = ""

@@ -39,7 +39,10 @@ Item {
         property var lastLevel: null
         property var lastHold: null
         property int updates: 0
-        function frameUpdate(level, hold) { lastLevel = level; lastHold = hold; updates++ }
+        // r41: as patched (make-patches.py 0x679458): Sony's own updates are skipped while pmMeter
+        property bool pmMeter: false
+        function pmFrameUpdate(level, hold) { lastLevel = level; lastHold = hold; updates++ }
+        function frameUpdate(level, hold) { if (!pmMeter) { lastLevel = level; lastHold = hold; updates++ } }
         Item { id: title; y: 0; width: 480; height: 90 }
     }
 
@@ -90,6 +93,14 @@ Item {
             id: pmLl
             sourceComponent: Component { UsbDacDirect { url: root.dir + "state" } }
         }
+    }
+
+    // r41: Settings > Function Settings > USB DAC Settings > Direct Mode; llusbdac's route parameter
+    // is state/mode-route ("0" Direct, "1" Sony's), the saved choice state/mode-save.txt.
+    UsbDacSettingRow {
+        id: modeRow
+        routeUrl: root.dir + "mode-route"
+        saveUrl: root.dir + "mode-save.txt"
     }
 
     UsbDacPage {
@@ -276,13 +287,99 @@ Item {
             compare(directRow.checked, true)
         }
 
+        // r41: while llusbdac plays the meter is ours alone (Sony's idle service is not drawn), and a
+        // read or two that fail do not blank it; Sony's route gets Sony's updates again.
+        function test_11_meter_is_ours() {
+            put("meter", "0 3 48000 24 " + peak(-6) + " " + peak(-6) + " 0\n")
+            tryCompare(page, "pmMeter", true, 2000)
+            tryVerify(function() { return page.lastLevel !== null && page.lastLevel[0] === 31 - T.segments(-6) }, 2000)
+            page.frameUpdate([32, 32], [32, 32])            // Sony's idle service: not drawn
+            compare(page.lastLevel[0], 31 - T.segments(-6))
+            // two short reads: still ours; the third: llusbdac gone, Sony's again
+            pm.misses = 0
+            pm.apply("x")
+            pm.apply("")
+            verify(pm.available)
+            compare(page.pmMeter, true)
+            pm.apply("x")
+            verify(!pm.available)
+            compare(page.pmMeter, false)
+            compare(page.lastLevel[0], 32, "left blank for Sony")
+            // Sony's route: Sony's updates are drawn
+            put("meter", "1 0 0 0 0 0 1\n")
+            tryVerify(function() { return pm.available && !pm.ours }, 2000)
+            compare(page.pmMeter, false)
+            page.frameUpdate([5, 5], [32, 32])
+            compare(page.lastLevel[0], 5)
+        }
+
         function test_7_languages() {
             Tr.force("ja")
             verify(T.sony() !== T.SONY)
+            verify(T.mode() !== T.MODE)
+            verify(T.modeRow(true) !== T.MODE_ROW)
+            verify(T.modeRow(false) !== T.MODE_OFF)
             Tr.force("zh_TW")
             verify(T.direct() !== T.DIRECT)
+            verify(T.mode() !== T.MODE)
+            verify(T.modeRow(true) !== T.MODE_ROW)
+            verify(T.modeRow(false) !== T.MODE_OFF)
             Tr.force("")
             compare(T.sony(), T.SONY)
+            compare(T.mode(), T.MODE)
+        }
+
+        // r41: Settings' Direct Mode row follows llusbdac's route and writes it as the switch does.
+        function test_10_settings_direct_mode() {
+            // llusbdac not loaded: greyed, says Sony's own USB DAC is in use, a tap changes nothing
+            put("mode-route", "")
+            put("mode-save.txt", "")
+            tryCompare(modeRow, "available", false, 3000)
+            compare(modeRow.enabled, false)
+            compare(modeRow.checked, false)
+            compare(modeRow.title, T.MODE)
+            compare(modeRow.description, T.MODE_OFF)
+            modeRow.clicked()
+            wait(300)
+            fetch("mode-save.txt")
+            tryVerify(function() { return files["mode-save.txt"] === "" }, 2000)
+            // Direct: on, with the description
+            put("mode-route", "0\n")
+            tryCompare(modeRow, "available", true, 3000)
+            compare(modeRow.enabled, true)
+            compare(modeRow.checked, true)
+            compare(modeRow.description, T.MODE_ROW)
+            // a tap: Sony's route, written to the parameter and saved for the next start (the
+            // reads are held while the test plays the parameter's part)
+            modeRow.visible = false
+            modeRow.clicked()
+            compare(modeRow.checked, false)
+            wait(300)
+            fetch("mode-route"); fetch("mode-save.txt")
+            tryVerify(function() { return files["mode-route"] === "sony\n" && files["mode-save.txt"] === "sony\n" }, 2000)
+            put("mode-route", "1\n")
+            modeRow.visible = true
+            wait(1500)
+            compare(modeRow.checked, false)
+            compare(modeRow.available, true)
+            // the USB DAC screen's switch changes it meanwhile: the row follows
+            put("mode-route", "0\n")
+            tryCompare(modeRow, "checked", true, 3000)
+            // a tap back to Direct
+            modeRow.visible = false
+            modeRow.clicked()
+            compare(modeRow.checked, false)
+            modeRow.clicked()
+            compare(modeRow.checked, true)
+            wait(300)
+            fetch("mode-route"); fetch("mode-save.txt")
+            tryVerify(function() { return files["mode-route"] === "direct\n" && files["mode-save.txt"] === "direct\n" }, 2000)
+            put("mode-route", "0\n")
+            modeRow.visible = true
+            wait(1500)
+            compare(modeRow.checked, true)
+            // the text lines fit Sony's row (no wrap; at most 4 description lines with the title)
+            compare(T.MODE_ROW.split("\n").length, 4)
         }
     }
 }

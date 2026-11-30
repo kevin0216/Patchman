@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300 r39: USB DAC screen fits above the 72 px navigation bar: the hidden AVLS mark takes no room and the level meter is 8 px higher; whole-line comments removed to fit the slot. r40: loads ui/usbdac/UsbDacPage.qml (llusbdac's Direct switch; Sony's format line and level meter while llusbdac plays).",
+  "description": "NW-ZX300 r39: USB DAC screen fits above the 72 px navigation bar: the hidden AVLS mark takes no room and the level meter is 8 px higher; whole-line comments removed to fit the slot. r40: loads ui/usbdac/UsbDacPage.qml (llusbdac's Direct switch; Sony's format line and level meter while llusbdac plays). r41: while llusbdac plays, Sony's own meter updates are not drawn (pmMeter, pmFrameUpdate), so the meter does not flicker.",
   "before_sha256": "1c482d62544799139b2b1ae48abe1df980b2f2dc7d2cf8ac83ded5b49dd6ed0a",
-  "after_sha256": "f4cd76785e72f5768df95002b5314ce2c9ac5cd8437b286a3bcd94143c8ce50f",
+  "after_sha256": "2fa3bfa5318f558560234f387fa0454c2ad1862eedf080ba1211e024e46d3e34",
   "edits": [
     {
       "start": 0,
@@ -101,7 +101,17 @@
     {
       "start": 68,
       "delete": 6,
-      "insert": []
+      "insert": [
+        "  property bool pmMeter: false\n",
+        "  function pmFrameUpdate(l,h){peakMeter.frameUpdate(l,h)}\n"
+      ]
+    },
+    {
+      "start": 76,
+      "delete": 1,
+      "insert": [
+        "    if(!pmMeter)peakMeter.frameUpdate(arg_level_value, arg_peakhold)\n"
+      ]
     },
     {
       "start": 78,

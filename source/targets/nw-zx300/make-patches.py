@@ -273,8 +273,15 @@ def main():
     # from the module (ui/usbdac/UsbDacPage.qml sets streamingInfo and calls frameUpdate).
     t = with_line(t, 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacPage.qml";'
                      'onLoaded:{item.page=dacScreenBase;item.titleItem=titleArea}}\n')
+    # r41: while llusbdac plays, the level meter is Patchman's alone: Sony's own updates (its USB DAC
+    # service, idle on that route) are not drawn (pmMeter), so the meter no longer flickers between
+    # the two; UsbDacPage draws through pmFrameUpdate.
+    t = once(t, '  function frameUpdate(arg_level_value, arg_peakhold)\n  {\n    peakMeter.frameUpdate(arg_level_value, arg_peakhold)\n  }\n',
+             '  property bool pmMeter: false\n'
+             '  function pmFrameUpdate(l,h){peakMeter.frameUpdate(l,h)}\n'
+             '  function frameUpdate(arg_level_value, arg_peakhold)\n  {\n    if(!pmMeter)peakMeter.frameUpdate(arg_level_value, arg_peakhold)\n  }\n')
     write('679458-usb-dac.json', before, t,
-          'NW-ZX300 r39: USB DAC screen fits above the 72 px navigation bar: the hidden AVLS mark takes no room and the level meter is 8 px higher; whole-line comments removed to fit the slot. r40: loads ui/usbdac/UsbDacPage.qml (llusbdac\'s Direct switch; Sony\'s format line and level meter while llusbdac plays).')
+          'NW-ZX300 r39: USB DAC screen fits above the 72 px navigation bar: the hidden AVLS mark takes no room and the level meter is 8 px higher; whole-line comments removed to fit the slot. r40: loads ui/usbdac/UsbDacPage.qml (llusbdac\'s Direct switch; Sony\'s format line and level meter while llusbdac plays). r41: while llusbdac plays, Sony\'s own meter updates are not drawn (pmMeter, pmFrameUpdate), so the meter does not flicker.')
 
     # r40: Sony's Direct switch on the sound settings pages (the shared switch panel, 0x5fc962)
     # shows on and is disabled while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml);
@@ -284,6 +291,21 @@ def main():
     t = with_line(t, 'Loader{source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml";onLoaded:item.attach(base,directSound)}\n')
     write('5fc962-direct-switch.json', before, t,
           'NW-ZX300 r40: Sony\'s Direct switch on the sound settings pages shows on and cannot be changed while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml); Sony\'s setting is untouched and shows again afterwards; comments removed to fit the slot.')
+
+    # r41: Settings > Function Settings > USB DAC Settings (0x67aa94, uncompressed, 1110 bytes):
+    # Direct Mode, the USB DAC screen's Direct switch as one of Sony's checkbox rows with a
+    # description (ui/usbdac/UsbDacSettingRow.qml), under Sony's "Charge from connected device".
+    # The page's rows Item becomes a Column so the loaded row stacks under Sony's. Comments removed
+    # to make room.
+    before = sony(0x67aa94, False)
+    t = drop_comment_lines(before)
+    t = once(t, '    Item {\n        id: dacConnectSettingItem\n', '    Column {\n        id: dacConnectSettingItem\n')
+    t = once(t, '            onClicked: changeChargeMode()\n        }\n',
+             '            onClicked: changeChargeMode()\n        }\n'
+             '        Loader{source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacSettingRow.qml"}\n')
+    assert len(t.encode()) <= 1110, len(t.encode())
+    write('67aa94-usb-dac-settings.json', before, t,
+          'NW-ZX300 r41: Settings > Function Settings > USB DAC Settings has Direct Mode (ui/usbdac/UsbDacSettingRow.qml, the USB DAC screen\'s Direct switch as a checkbox row with a description) under Sony\'s charge row; the rows stack in a Column; comments removed.')
 
     # r40: Sony's settings lists are at most 612 px tall, under Patchman's 100 px screen title from
     # y 54: they reach y 766, past the top of the 72 px navigation bar (728), and Sony's screen clips

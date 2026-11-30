@@ -56,7 +56,7 @@ def main():
         for f in (HERE / d).iterdir():
             shutil.copy(f, fw / f.name)
     names = {6539201: 'AlbumList.qml', 6561520: 'FolderListView.qml', 6571755: 'AllTrackView.qml', 6899457: 'BtReceiver.qml',
-             6593556: 'SettingTop.qml'}
+             6593556: 'SettingTop.qml', 6793876: 'UsbDacSetting.qml'}   # r41: USB DAC Settings (Direct Mode)
     for r in overlay['player']['resources']:
         if r['offset'] not in names:
             continue
