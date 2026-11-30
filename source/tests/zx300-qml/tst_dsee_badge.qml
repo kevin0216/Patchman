@@ -47,10 +47,11 @@ Item {
             tryVerify(function () { b = findChild(bar.item, "patchmanDseeBadge"); return b !== null }, 2000, "the logo loads")
             tryVerify(function () { return b.cluster !== null }, 2000, "the logo has the cluster")
             b.url = dir + "pm-dsee-active"
+            b.funcUrl = dir + "func-state"
             bar.soundQualityText = format
             return b
         }
-        function cleanup() { if (bar) bar.destroy(); bar = null; put("pm-dsee-active", "") }
+        function cleanup() { if (bar) bar.destroy(); bar = null; put("pm-dsee-active", ""); put("func-state", "") }
         function cluster() { return findChild(bar.item, "compactStatusCluster") }
         function glyph() { return findChild(cluster(), "compactPlaybackGlyph") }
         // Sony's format text (an SCmnLabel showing qualityText)
@@ -418,6 +419,30 @@ Item {
             bar.visibleVolumeArea = true
             verify(b.visible, "the logo kept")
             tryCompare(b, "serial", reads + 1, 300, "a read at once")
+        }
+
+        // r41: USB DAC and the Bluetooth receiver show no format text; the hook's function mode lets
+        // the logo follow the file there, in the badge's place.
+        function test_12_usb_dac_and_bluetooth_receiver() {
+            put("func-state", "keys sony suspended 0 sony 0 sleep sony func 1\n")
+            var b = make("HeadPhone", false, "", "hx\n")
+            tryCompare(b, "funcMode", 1, 3000)
+            tryCompare(b, "visible", true, 2500)
+            compare(b.engine, "hx")
+            compare(b.x, 12)
+            put("pm-dsee-active", "ultimate\n")
+            tryCompare(b, "engine", "ultimate", 1500)
+            verify(String(b.source).match(/dsee-ultimate-wide\.png$/), "one line in the badge's place")
+            put("func-state", "keys sony suspended 0 sony 0 sleep sony func 7\n")
+            tryCompare(b, "funcMode", 7, 3000)
+            verify(b.visible)
+            sourceDirect(true)
+            tryCompare(b, "visible", false, 1500)
+            sourceDirect(false)
+            tryCompare(b, "visible", true, 1500)
+            put("func-state", "keys sony suspended 0 sony 0 sleep sony func 0\n")
+            tryCompare(b, "funcMode", 0, 3000)
+            verify(!b.visible, "music playback with no format text: nothing playing")
         }
     }
 }

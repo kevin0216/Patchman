@@ -20,6 +20,10 @@ import QtQuick 2.3
 //   format text and Sony's BLUETOOTH / USB AUDIO label: nothing the status bar reaches names it.
 // - Direct Source on (Sony's own status icon, stat_sys_source_direct_on.png, in the cluster's icon
 //   model): no logo, at once, also while paused.
+// - r41: Sony's USB DAC and Bluetooth receiver put no format text in the status bar. The hook's state
+//   (/tmp/patchman-app/state, its `func N`: 1 USB DAC, 7 the Bluetooth receiver) is read every 2 s
+//   while there is none, and in those two the logo follows the file as for a track (DSEE processes
+//   the computer's or the phone's sound on Sony's route; Direct Source, llusbdac's Direct, shows none).
 // - Drawn unscaled on whole pixels: the PNGs (ui/topbar/dsee-*.png, made by native/gen-dsee-logos.py)
 //   are their on-screen size, DSEE's capitals 10 px high as the badge's lettering at 75%. On row 1
 //   right after the badge or the label, or in the badge's own place with neither (the status bar then
@@ -50,7 +54,25 @@ Image {
     readonly property Item glyph: findGlyph(cluster)
     readonly property bool paused: !!glyph && glyph.nativeName !== "" && glyph.nativeName !== "stat_notify_audio_track_play.png"
     readonly property string track: bar && bar.qualityText.length
-        ? bar.qualityText + "|" + (bar.qualityHiRes ? "hi" : "") + "|" + (label && label.visible ? String(label.source) : "") : ""
+        ? bar.qualityText + "|" + (bar.qualityHiRes ? "hi" : "") + "|" + (label && label.visible ? String(label.source) : "")
+        : bar && funcPlays ? "func" + funcMode : ""
+    // r41: Sony's function mode, from the hook (-1 unknown)
+    property string funcUrl: "file:///tmp/patchman-app/state"
+    property int funcMode: -1
+    readonly property bool funcPlays: funcMode === 1 || funcMode === 7
+    property var funcReader: null
+    function readFunc() {
+        var xhr = new XMLHttpRequest()
+        funcReader = xhr
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return
+            var m = /\bfunc (-?\d+)/.exec(xhr.responseText)
+            badge.funcMode = m ? parseInt(m[1]) : -1
+        }
+        xhr.open("GET", funcUrl + "?r=" + Date.now())
+        xhr.send()
+    }
+    Timer { interval: 2000; repeat: true; running: !!badge.bar && badge.bar.visible && !badge.bar.qualityText.length; onTriggered: badge.readFunc() }
     readonly property bool polling: track !== "" && bar.visible
 
     // Sony's Source Direct status icon, in the icon model the cluster shows (RightCluster.statusModel)
