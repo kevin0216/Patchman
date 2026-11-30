@@ -518,7 +518,30 @@ def main():
              '# so Sony\'s USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony\'s own.\n'
              'if [ -x /system/vendor/patchman/llusbdac ]; then\n    /system/vendor/patchman/llusbdac </dev/null >/data/sony-peq/runtime/llusbdac.log 2>&1 &\nfi\n')
     t = once(t, 'for file in btrx.log listsearch.log wifid.log netplayd.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log ')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player).")
+    # r41 (final build): little logging unless asked for. The helpers' logs are in RAM
+    # (/tmp/patchman-log, gone at a restart) and nothing is copied to the internal storage; with
+    # /contents/Patchman-debug or /contents/Nextman-debug (log-policy.sh's PATCHMAN_DEBUG) they are
+    # on the data partition as before, wifid's appended log capped at 256 KiB, and exported at the
+    # next start. netplayd's log is opened for appending, so netplayd can keep it under its own cap.
+    t = once(t, '    if [ -r "/data/sony-peq/runtime/$file" ]; then\n',
+             '    if [ "${PATCHMAN_DEBUG:-0}" = 1 ] && [ -r "/data/sony-peq/runtime/$file" ]; then\n')
+    t = once(t, '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n',
+             '# NW-ZX300 port r41: the helpers\' logs, in RAM unless debugging (log-policy.sh).\n'
+             'PM_LOG=/tmp/patchman-log\n'
+             'if [ "${PATCHMAN_DEBUG:-0}" = 1 ]; then\n'
+             '    PM_LOG=/data/sony-peq/runtime\n'
+             '    if command -v pm_cap_log >/dev/null 2>&1; then pm_cap_log "$PM_LOG/wifid.log" 262144; fi\n'
+             'else\n'
+             '    (rm -f /data/sony-peq/runtime/btrx.log /data/sony-peq/runtime/listsearch.log /data/sony-peq/runtime/wifid.log /data/sony-peq/runtime/netplayd.log /data/sony-peq/runtime/llusbdac.log) 2>/dev/null\n'
+             'fi\n'
+             '(mkdir -p "$PM_LOG") 2>/dev/null\n'
+             '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n')
+    for name, mode in (('btrx', '>'), ('listsearch', '>'), ('wifid', '>>'), ('netplayd serve', '>'), ('llusbdac', '>')):
+        exe, log = name.split()[0], name.split()[0] + '.log'
+        new_mode = '>>' if exe in ('wifid', 'netplayd') else '>'
+        t = once(t, f'/system/vendor/patchman/{name} </dev/null {mode}/data/sony-peq/runtime/{log} 2>&1 &\n',
+                 f'/system/vendor/patchman/{name} </dev/null {new_mode}"$PM_LOG/{log}" 2>&1 &\n')
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player).")
 
     # r41: release builds log nothing by default (src/runtime/log-policy.sh, upstream's text, forces
     # the capped stderr capture on for a HeaderProbe test). /contents/Patchman-debug still turns it
@@ -526,8 +549,8 @@ def main():
     before = (SRC / 'src/runtime/log-policy.sh').read_text()
     t = once(before, 'PATCHMAN_DEBUG=1\n# HeaderProbe1: use the existing capped stderr logger for this temporary test.\n'
                      '[ ! -f /contents/Patchman-debug ] || PATCHMAN_DEBUG=1\n',
-             'PATCHMAN_DEBUG=0\n[ ! -f /contents/Patchman-debug ] || PATCHMAN_DEBUG=1\n')
-    write('log-policy.json', before, t, 'NW-ZX300 r41: the player\'s stderr capture is off by default (PATCHMAN_DEBUG=0); /contents/Patchman-debug turns it on at the next boot, as before.')
+             'PATCHMAN_DEBUG=0\n[ ! -f /contents/Patchman-debug ] || PATCHMAN_DEBUG=1\n[ ! -f /contents/Nextman-debug ] || PATCHMAN_DEBUG=1\n')
+    write('log-policy.json', before, t, 'NW-ZX300 r41: the player\'s stderr capture is off by default (PATCHMAN_DEBUG=0); /contents/Patchman-debug or /contents/Nextman-debug turns it on at the next boot (and, through the launcher, the helpers\' logs on the data partition and their export).')
 
     # r41: the boot guard (payload 'guard', src/runtime/boot-guard.sh = $ROOT/boot.sh, run by
     # bootswitcher at every boot) pins the PEQ backend it was released with: the hagodaemon wrapper
