@@ -166,36 +166,15 @@ Item {
 
     // ---- bridge I/O ----------------------------------------------------------
 
-    // ---- seeking (drag on the seek bar) -----------------------------------------
+    // ---- the play position -------------------------------------------------------
     //
-    // While dragging, the bar and time follow the finger. On release the bridge
-    // is asked to "seek MS" (it steps the phone with fast-forward or rewind,
-    // see btrx.cpp); the bar shows the chosen position until the bridge has
-    // finished, the track changes, or 20 s pass.
-    property bool dragging: false
-    property real dragPosition: 0
-    property int seekTarget: -1
-    property double seekUntil: 0
-    property bool seekSeen: false
-    readonly property int shownPosition: dragging ? Math.round(dragPosition) : seekTarget >= 0 ? seekTarget : position
-    function seekTo(ms) {
-        if (!length || !bridgeAlive) return
-        seekTarget = Math.max(0, Math.min(length, Math.round(ms)))
-        seekUntil = Date.now() + 20000
-        seekSeen = false
-        send("seek " + seekTarget)
-    }
+    // r41: shown only; the Bluetooth receiver does not seek (most phone apps ignored
+    // the fast-forward and rewind steps btrx used for it).
+    readonly property int shownPosition: position
 
     function applyState(obj) {
         if (!obj || obj.version !== 1) return
         if (info.track !== obj.track || info.play !== obj.play) pendingPlay = -1
-        if (seekTarget >= 0) {
-            if (obj.seeking) seekSeen = true
-            if ((seekSeen && !obj.seeking) || info.track !== obj.track || Date.now() > seekUntil) {
-                seekTarget = -1
-                seekSeen = false
-            }
-        }
         info = obj
         readAt = Date.now()
         now = readAt
@@ -381,19 +360,6 @@ Item {
                 font.pixelSize: panel.sizeM
                 font.weight: Font.Light
             }
-            // The phone's app ignored a seek (btrx tried presses and a hold).
-            Text {
-                objectName: "patchmanBtReceiverSeekRefused"
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: 24
-                verticalAlignment: Text.AlignVCenter
-                visible: panel.info.seekRefused === true && !panel.dragging
-                text: PmText.t("This app can't seek") + pmLang
-                color: panel.colorL2
-                font.family: panel.fontFamily
-                font.pixelSize: panel.sizeSS
-                font.weight: Font.Light
-            }
             Item {
                 id: groove
                 x: 40
@@ -401,13 +367,11 @@ Item {
                 width: parent.width - 80
                 height: 10
                 readonly property real done: panel.length ? width * Math.max(0, Math.min(panel.length, panel.shownPosition)) / panel.length : 0
-                // Sony's images, the pressed set while dragging (as Now Playing).
-                readonly property string state_: panel.dragging ? "_pressed" : ""
                 Image {
                     id: grooveBack
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
-                    source: panel.sonyImages + "audio_play_track_seek_first" + groove.state_ + ".png"
+                    source: panel.sonyImages + "audio_play_track_seek_first" + ".png"
                     fillMode: Image.Stretch
                 }
                 Image {
@@ -415,14 +379,8 @@ Item {
                     width: groove.done
                     height: grooveBack.height
                     visible: grooveBack.status === Image.Ready
-                    source: panel.sonyImages + "audio_play_track_seek_complete" + groove.state_ + ".png"
+                    source: panel.sonyImages + "audio_play_track_seek_complete" + ".png"
                     fillMode: Image.Stretch
-                }
-                Image {
-                    x: groove.done - Math.round(width / 2)
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: grooveBack.status === Image.Ready
-                    source: panel.sonyImages + "btn_audio_play_seekbar_current_point" + (panel.dragging ? "_pressed" : "_normal") + ".png"
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -432,33 +390,6 @@ Item {
                     visible: grooveBack.status !== Image.Ready
                     color: "#4d4d4d"
                     Rectangle { width: groove.done; height: parent.height; radius: 2; color: "white" }
-                    Rectangle {
-                        x: groove.done - width / 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: panel.dragging ? 18 : 12
-                        height: width
-                        radius: width / 2
-                        color: "white"
-                    }
-                }
-                // Touch area: the bar plus 20 px above and below, 20 px past its ends.
-                MouseArea {
-                    objectName: "patchmanBtReceiverSeek"
-                    x: -20
-                    y: -20
-                    width: parent.width + 40
-                    height: parent.height + 40
-                    enabled: panel.length > 0 && panel.bridgeAlive
-                    preventStealing: true
-                    function at(mx) { return Math.max(0, Math.min(1, (mx - 20) / groove.width)) * panel.length }
-                    onPressed: { panel.dragging = true; panel.dragPosition = at(mouse.x) }
-                    onPositionChanged: if (pressed) panel.dragPosition = at(mouse.x)
-                    onReleased: {
-                        panel.dragPosition = at(mouse.x)
-                        panel.dragging = false
-                        panel.seekTo(panel.dragPosition)
-                    }
-                    onCanceled: panel.dragging = false
                 }
             }
         }

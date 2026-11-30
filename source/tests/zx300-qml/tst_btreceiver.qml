@@ -195,30 +195,21 @@ Rectangle {
             mouseClick(child("patchmanBtReceiverPlay"))
             command("play")
         }
-        function test_drag_to_seek() {
-            p.applyState(state({length: 200000, position: 50000, play: 2}))   // paused: the position stays put
-            var area = findChild(p, "patchmanBtReceiverSeek")
-            verify(area.enabled)
-            var w = area.width - 40
-            mousePress(area, 20 + w * 0.25, 25)
-            verify(p.dragging)
-            compare(p.shownPosition, 50000)
-            mouseMove(area, 20 + w * 0.75, 25)
-            compare(p.shownPosition, 150000)
-            compare(findChild(p, "patchmanBtReceiverProgress").children[0].text, "2:30")
-            mouseRelease(area, 20 + w * 0.75, 25)
-            verify(!p.dragging)
-            command("seek 150000")
-            compare(p.shownPosition, 150000)                 // held while the bridge seeks
-            p.applyState(state({length: 200000, position: 90000, play: 2, seeking: true}))
-            compare(p.shownPosition, 150000)
-            p.applyState(state({length: 200000, position: 148000, play: 2, seeking: false}))
-            compare(p.seekTarget, -1)
-            compare(p.shownPosition, 148000)
-            var refused = findChild(p, "patchmanBtReceiverSeekRefused")
-            verify(!refused.visible)
-            p.applyState(state({length: 200000, position: 148000, play: 2, seekRefused: true}))
-            verify(refused.visible)                          // the app ignored the presses
+        // r41: the position is shown only; the bar takes no touches and sends no seek
+        function test_position_without_seek() {
+            p.applyState(state({length: 200000, position: 50000, play: 2}))
+            var bar = findChild(p, "patchmanBtReceiverProgress")
+            verify(bar.visible)
+            compare(bar.children[0].text, "0:50")
+            compare(bar.children[1].text, "3:20")
+            compare(findChild(p, "patchmanBtReceiverSeek"), null)
+            compare(findChild(p, "patchmanBtReceiverSeekRefused"), null)
+            var before = p.seq
+            mouseClick(bar, bar.width * 0.75, 33)
+            compare(p.seq, before, "no command")
+            p.applyState(state({length: 200000, position: 90000, play: 2, seeking: true, seekRefused: true}))
+            compare(p.shownPosition, 90000)
+            compare(bar.children[0].text, "1:30")
         }
         function test_no_commands_without_bridge() {
             var before = p.seq
