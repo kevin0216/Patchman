@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).",
+  "before_sha256": "839a43c6a97901ca2a3443bdb14fe9eb859cda92e9c76821a7b1b79bbdae5aaa",
+  "after_sha256": "4ede3ff41d9e47ee67c64ac155a45403d55ddb88584419b966455792e8904495",
+  "edits": [
+    {
+      "start": 15,
+      "delete": 1,
+      "insert": [
+        "    readonly property int flickableAreaMaxHeight: 574\n"
+      ]
+    }
+  ]
+}
