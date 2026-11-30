@@ -74,7 +74,9 @@ Item {
         if (vText !== savedText) { savedText = vText; saved = v }
     }
     function refresh() {
-        var xhr = new XMLHttpRequest()
+        // r42: one request object, reopened for each read (Qt 5.3 keeps every request whose file:// read fails)
+        if (request && request.readyState !== XMLHttpRequest.DONE && request.readyState !== XMLHttpRequest.UNSENT) return
+        var xhr = request || new XMLHttpRequest()
         request = xhr
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return

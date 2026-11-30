@@ -19,8 +19,25 @@ var T = {
     "Saved": ["已儲存", "保存済み"],
     "Open": ["開放", "オープン"],
     "Secured": ["已加密", "セキュリティ保護あり"],
-    "Secured (WPA3)": ["已加密 (WPA3)", "セキュリティ保護あり (WPA3)"],
+    // r42: a network's security (WPA, WPA2, WPA2/WPA3, WPA3, WEP and Enhanced Open stay as they are),
+    // and why one cannot be joined: the Wi-Fi page's popup, and wifid's refusal (the same text)
+    "Enterprise": ["企業級", "エンタープライズ"],
+    "%1 (not supported)": ["%1（不支援）", "%1（非対応）"],
+    "Not supported": ["不支援", "非対応"],
+    "OK": ["確定", "OK"],
     "WEP networks are not supported.": ["不支援 WEP 網路。", "WEP のネットワークには対応していません。"],
+    "WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode.":
+        ["這台 Walkman 的 Wi-Fi 不支援僅限 WPA3 的網路；請將路由器設為 WPA2/WPA3 混合模式。",
+         "この Walkman の Wi-Fi は WPA3 のみのネットワークに対応していません。ルーターを WPA2/WPA3 混在モードに設定してください。"],
+    "Enhanced Open (OWE) networks are not supported by this Walkman's Wi-Fi.":
+        ["這台 Walkman 的 Wi-Fi 不支援 Enhanced Open（OWE）網路。",
+         "この Walkman の Wi-Fi は Enhanced Open（OWE）のネットワークに対応していません。"],
+    "Enterprise (802.1X) networks, which need a user name, are not supported.":
+        ["不支援需要使用者名稱的企業級（802.1X）網路。",
+         "ユーザー名が必要なエンタープライズ（802.1X）ネットワークには対応していません。"],
+    "This network's security is not supported by this Walkman's Wi-Fi.":
+        ["這台 Walkman 的 Wi-Fi 不支援此網路的安全性類型。",
+         "この Walkman の Wi-Fi は、このネットワークのセキュリティ方式に対応していません。"],
     "A Wi-Fi password is 8 to 63 characters.": ["Wi-Fi 密碼為 8 到 63 個字元。", "Wi-Fi のパスワードは 8～63 文字です。"],
     "Search networks": ["搜尋網路", "ネットワークを検索"],
     "Searching…": ["正在搜尋…", "検索中…"],
@@ -49,6 +66,31 @@ var T = {
 
 // t("English", args...): this page's own text
 function t(s) { return Tr.pick.apply(null, [T].concat(Array.prototype.slice.call(arguments))) }
+
+// r42: wifid's "security" of a network (native/wifi_conf.h, wifi_sec_class). The ZX300's driver
+// joins open, WPA and WPA2 personal networks, and a WPA2/WPA3 mixed-mode one over WPA2; not WPA3
+// only, Enhanced Open, WEP, nor (from this page, which asks for no user name) enterprise.
+var NAMES = { open: "Open", wpa: "WPA", wpa2: "WPA2", wpa2wpa3: "WPA2/WPA3", wpa3: "WPA3",
+              owe: "Enhanced Open", eap: "Enterprise", wep: "WEP" }
+var REFUSALS = {
+    wpa3: "WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode.",
+    owe: "Enhanced Open (OWE) networks are not supported by this Walkman's Wi-Fi.",
+    eap: "Enterprise (802.1X) networks, which need a user name, are not supported.",
+    wep: "WEP networks are not supported.",
+    other: "This network's security is not supported by this Walkman's Wi-Fi."
+}
+// refusal(security, saved): why such a network cannot be joined (English, the table's key; wifid
+// refuses with the same text), or "". An enterprise network saved by hand may be connected to.
+function refusal(security, saved) {
+    if (saved && security === "eap") return ""
+    return REFUSALS[security] || ""
+}
+// securityLabel(security): the row's second line, "WPA2/WPA3", "WPA3 (not supported)"...
+function securityLabel(security) {
+    var name = NAMES[security]
+    if (!name) return t(security === "other" ? "Not supported" : "Secured")
+    return refusal(security, false) ? t("%1 (not supported)", t(name)) : t(name)
+}
 
 // tm(message): a message wifid sent, translated when the table has it (as is, or as a key whose
 // %1, %2 stand for the parts that change); anything else stays as sent

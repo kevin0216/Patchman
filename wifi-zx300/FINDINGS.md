@@ -75,7 +75,28 @@ off WIFI OK!"). The player did not restart at any point.
 - **`wpa_cli SIGNAL_POLL` reports RSSI −9999.** The driver does not fill it in; `iw dev wlan0 link`
   gives the real signal, so `wifid` uses that.
 
-**Not yet checked:** WPA3/SAE; the battery cost; suspend and resume with Wi-Fi on;
+**WPA3 (2026-12-01): not possible with this driver.** wpa_supplicant is built with `CONFIG_SAE` and
+`CONFIG_OWE`, but on the player `wpa_cli get_capability key_mgmt` lists `NONE IEEE8021X WPA-EAP WPA-PSK
+OWE WPA-PSK-SHA256`, no SAE. wpa_supplicant runs SAE itself only on a driver that takes
+NL80211_CMD_AUTHENTICATE and sets NL80211_FEATURE_SAE (or offloads SAE, which backports 3.17's
+cfg80211 has no interface for). MediaTek's `wlan_mt` has neither: its cfg80211 ops have `connect` (and an
+`assoc` that only sets a BSSID) but no `auth`; `mtk_cfg80211_connect` takes the 802.1X and PSK AKMs only
+and returns -EINVAL for any other (SAE, OWE, PSK-SHA256); its own join state machine
+(`mgmt/saa_fsm.c`, `auth.c`) sends Open System and Shared Key authentication only; its supported-AKM
+table (`privacy.c`) is NONE, 802.1X and PSK. It is also built without 802.11w (`CFG_SUPPORT_802_11W 0`)
+and writes its own RSN element (`rsnGenerateRSNIE`) with capabilities 0, so management frame protection,
+which SAE requires, is never negotiated: the `pmf=1` that `wpa_cli status` showed came from
+wpa_supplicant's own `ieee80211w=1` and the access point's MFPC, not from the link. (The OWE it lists is
+wpa_supplicant's default for nl80211 drivers that do not list their AKMs; the driver refuses it.) Adding
+SAE would mean writing an SME path into the driver (auth frames with SAE bodies, association after
+them, PMF with BIP) on firmware nobody has tried that with, and moving every join to it. So WPA3-only
+networks stay unsupported; a WPA2/WPA3 mixed-mode network joins over WPA2-PSK, as it already did.
+r42's wifid saves personal networks as `key_mgmt=WPA-PSK` without `ieee80211w`, removes the SAE from
+networks saved before (with SAE listed, wpa_supplicant picks a WPA3-only access point of that name and
+stops at "Failed to select authenticated key management type"), and refuses WPA3-only and Enhanced
+Open networks at once with the reason.
+
+**Not yet checked:** the battery cost; suspend and resume with Wi-Fi on;
 Wi-Fi beside Bluetooth playback (the radio is shared through WMT).
 
 ## 2. Spotify lossless: not possible with any open client

@@ -25,6 +25,17 @@
  *   forget\n<hex>               delete a saved network
  *   bluetooth\n1|0              (r40, from NetHome, file cmd.9) Bluetooth is / is no longer Sony's
  *                               audio output: see "5 GHz while Bluetooth plays" below
+ *
+ * r42, WPA3: the driver cannot do SAE or management frame protection (wifi_conf.h, "Security"). A
+ * personal network is saved as WPA-PSK only, so a WPA2/WPA3 mixed-mode network is joined over WPA2;
+ * networks saved by r14 to r41 ("WPA-PSK SAE", ieee80211w=1) lose the SAE at start; each network's
+ * security ("wpa2", "wpa2wpa3", "wpa3"...) is read from the scan flags of all its access points; and
+ * join or connect for one the driver cannot join (WPA3 only, Enhanced Open...) fails at once with
+ * the reason, instead of saving it and waiting 25 s. With /contents/Nextman-debug or Patchman-debug
+ * at start (debug mode, as netplayd), wifid.log also gets what the security work needs: the
+ * driver's key management, the flags of the network joined, the key management and ciphers in use,
+ * and wpa_supplicant's association failures with their status and reason codes (a second,
+ * attached control socket). Never a network name, an access point address or a key.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -71,10 +82,21 @@ static int (*const unused_import_)(char*, char**, char**, char**, char**) __attr
 #define ENABLED DATA "/enabled"
 #define STATE UI "/wifi.json"
 #define BB "/xbin/busybox"
+/* r42: the programs and files the argv lists below name, each one string (a path macro joined to a
+ * literal inside an argv list looked like a missing comma) */
+#define IW DIR_ "/iw"
+#define WPA_SUPPLICANT DIR_ "/wpa_supplicant"
+#define DHCP_SH DIR_ "/dhcp.sh"
+#define UDHCPC_PID RUN "/udhcpc.pid"
+#define WPA_PID RUN "/wpa_supplicant.pid"
+#define ENV_RUN "WIFI_RUN=" RUN
 #define PLAYER_UID 100   /* "system", the user the player runs as */
 #define PLAYER_GID 100
+#ifndef CONTENTS
+#define CONTENTS "/contents"   /* the music partition, where the debug switch files live */
+#endif
 
-static char* const ENV[] = { "PATH=/sbin:/bin:/xbin:/system/bin:/system/xbin", "HOME=/", "WIFI_RUN=" RUN, NULL };
+static char* const ENV[] = { "PATH=/sbin:/bin:/xbin:/system/bin:/system/xbin", "HOME=/", ENV_RUN, NULL };
 
 static void logf_(const char* fmt, ...)
 {
@@ -86,6 +108,10 @@ static void logf_(const char* fmt, ...)
     fputc('\n', stderr);
     va_end(ap);
 }
+
+/* r42: debug mode, decided at start: /contents/Patchman-debug or /contents/Nextman-debug exists. */
+static int g_debug;
+#define dlogf_(...) do { if (g_debug) logf_(__VA_ARGS__); } while (0)
 
 static double now(void)
 {
@@ -278,6 +304,75 @@ static int supplicant_running(void)
     return ctrl("PING", r, sizeof r) == 0 && strncmp(r, "PONG", 4) == 0;
 }
 
+/* ---- r42, debug mode: wpa_supplicant's events -------------------------------------------------
+ * A second control socket, ATTACHed while wpa_supplicant runs and read while the main loop waits
+ * (its ticks keep their pace). Only events that tell how an association went are logged, as
+ * wifi_event_line (wifi_conf.h) rewrites them: never an SSID or a BSSID. */
+#define MON RUN "/wifid-mon"
+static int g_mon = -1;
+static double g_mon_tried;
+
+static void mon_close(void)
+{
+    if (g_mon < 0) return;
+    (void)!send(g_mon, "DETACH", 6, MSG_DONTWAIT);
+    close(g_mon);
+    g_mon = -1;
+    unlink(MON);
+}
+
+static void mon_open(void)
+{
+    if (!g_debug || g_mon >= 0 || now() - g_mon_tried < 10) return;
+    g_mon_tried = now();
+    int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (s < 0) return;
+    struct sockaddr_un me = { .sun_family = AF_UNIX }, to = { .sun_family = AF_UNIX };
+    snprintf(me.sun_path, sizeof me.sun_path, MON);
+    snprintf(to.sun_path, sizeof to.sun_path, CTRL "/wlan0");
+    unlink(me.sun_path);
+    int ok = 0;
+    if (bind(s, (struct sockaddr*)&me, sizeof me) == 0 && connect(s, (struct sockaddr*)&to, sizeof to) == 0
+        && send(s, "ATTACH", 6, 0) == 6) {
+        struct pollfd p = { s, POLLIN, 0 };
+        char r[64];
+        for (int tries = 0; tries < 4 && !ok && poll(&p, 1, 1000) > 0; tries++) {
+            ssize_t n = recv(s, r, sizeof r - 1, 0);
+            if (n < 0) break;
+            r[n] = 0;
+            ok = strncmp(r, "OK", 2) == 0;
+        }
+    }
+    static int said;
+    if (!ok) {
+        close(s);
+        unlink(MON);
+        if (!said) logf_("debug: wpa_supplicant's events are not available");
+        said = 1;
+        return;
+    }
+    said = 0;
+    g_mon = s;
+}
+
+/* One event from wpa_supplicant: logged if wifi_event_line (wifi_conf.h) keeps it. */
+static void mon_event(const char* m)
+{
+    char line[256];
+    if (wifi_event_line(m, line, sizeof line)) logf_("%s", line);
+}
+
+static void mon_read(void)
+{
+    static char m[2048];
+    ssize_t n = 0;
+    while (g_mon >= 0 && (n = recv(g_mon, m, sizeof m - 1, 0)) > 0) {
+        m[n] = 0;
+        mon_event(m);
+    }
+    if (g_mon >= 0 && n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) mon_close();
+}
+
 /* ---- the radio -------------------------------------------------------------------------------- */
 
 static int module_loaded(const char* name)
@@ -451,7 +546,7 @@ static void udhcpc_start(void)
 {
     pid_t p[8];
     if (now() - g_dhcp_at < 3 || dhcp_pids(p, 8) > 0) return;   /* one starting, or one running */
-    char* const a[] = { BB, "udhcpc", "-i", "wlan0", "-b", "-p", RUN "/udhcpc.pid", "-t", "8", "-s", DIR_ "/dhcp.sh", NULL };
+    char* const a[] = { BB, "udhcpc", "-i", "wlan0", "-b", "-p", UDHCPC_PID, "-t", "8", "-s", DHCP_SH, NULL };  /* NOLINT(bugprone-suspicious-missing-comma): path macros */
     spawn(a);
     g_dhcp_at = now();
     g_dhcp_ifindex = wlan0_ifindex();
@@ -471,7 +566,7 @@ static void udhcpc_stop(void)
     }
     for (int i = 0; i < n; i++) kill(p[i], SIGKILL);
     if (n) logf_("dhcp: %d client(s) needed SIGKILL", n);
-    unlink(RUN "/udhcpc.pid");
+    unlink(UDHCPC_PID);
     g_dhcp_at = 0;
     g_dhcp_ifindex = 0;
 }
@@ -490,7 +585,7 @@ static const char* radio_on(void)
     if (ensure_conf()) return "Wi-Fi could not start (saved networks).";
     if (!supplicant_running()) {
         unlink(CTRL "/wlan0");
-        char* const a[] = { DIR_ "/wpa_supplicant", "-B", "-D", "nl80211", "-i", "wlan0", "-c", CONF, "-P", RUN "/wpa_supplicant.pid", NULL };
+        char* const a[] = { WPA_SUPPLICANT, "-B", "-D", "nl80211", "-i", "wlan0", "-c", CONF, "-P", WPA_PID, NULL };
         if (run(a) != 0) return "Wi-Fi could not start (wpa_supplicant).";
         for (int i = 0; i < 30 && !supplicant_running(); i++) usleep(100000);
     }
@@ -500,6 +595,7 @@ static const char* radio_on(void)
 static void radio_off(void)
 {
     char r[64];
+    mon_close();
     ctrl("TERMINATE", r, sizeof r);
     udhcpc_stop();
     if (wlan0_exists()) iface_set(0);
@@ -593,7 +689,9 @@ static int network_id(const unsigned char* ssid, size_t sn)
 /* ---- state ---------------------------------------------------------------------------------- */
 
 #define MAXNET 30
-struct net { char hex[65]; unsigned char ssid[32]; size_t sn; int signal; char sec[8]; };
+/* r42: sec is wifi_sec_class() of mask, the scan flags of all the network's access points or'ed;
+ * flags are the strongest one's, for the debug log (they never hold a name) */
+struct net { char hex[65]; unsigned char ssid[32]; size_t sn; int signal; char sec[12]; unsigned mask; char flags[96]; };
 
 static struct {
     int enabled;
@@ -701,17 +799,41 @@ static void read_scan(void)
         if (n.sn >= 13 && memcmp(n.ssid, "NVRAM WARNING", 13) == 0) continue;
         hex(n.ssid, n.sn, n.hex);
         n.signal = atoi(f[2]);
-        snprintf(n.sec, sizeof n.sec, "%s", strstr(f[3], "SAE") && !strstr(f[3], "PSK") ? "wpa3"
-                 : strstr(f[3], "WPA") ? "wpa2" : strstr(f[3], "WEP") ? "wep" : "open");
+        n.mask = wifi_flags_mask(f[3]);
+        snprintf(n.flags, sizeof n.flags, "%s", f[3]);
         int dup = -1;
         for (int i = 0; i < S.nnet; i++) if (strcmp(S.nets[i].hex, n.hex) == 0) dup = i;
-        if (dup >= 0) { if (n.signal > S.nets[dup].signal) S.nets[dup].signal = n.signal; continue; }
+        if (dup >= 0) {
+            struct net* d = &S.nets[dup];
+            d->mask |= n.mask;                /* (joinable if any of its access points is) */
+            if (n.signal > d->signal) { d->signal = n.signal; memcpy(d->flags, n.flags, sizeof d->flags); }
+            continue;
+        }
         if (S.nnet < MAXNET) S.nets[S.nnet++] = n;
     }
+    for (int i = 0; i < S.nnet; i++) snprintf(S.nets[i].sec, sizeof S.nets[i].sec, "%s", wifi_sec_class(S.nets[i].mask));
     for (int i = 1; i < S.nnet; i++)          /* strongest first */
         for (int k = i; k > 0 && S.nets[k].signal > S.nets[k - 1].signal; k--) {
             struct net t = S.nets[k]; S.nets[k] = S.nets[k - 1]; S.nets[k - 1] = t;
         }
+}
+
+/* r42: the network named h (lower-case hex) in the last scan, or NULL. */
+static const struct net* scanned(const char* h)
+{
+    for (int i = 0; i < S.nnet; i++) if (strcmp(S.nets[i].hex, h) == 0) return &S.nets[i];
+    return NULL;
+}
+
+/* r42: why the network named h cannot be joined (from the last scan), or NULL; logged in debug mode.
+ * Not in the scan: NULL, wpa_supplicant will look for it as before. */
+static const char* refusal(const char* h, int saved, const char* what)
+{
+    const struct net* n = scanned(h);
+    const char* why = n ? wifi_sec_refusal(n->sec, saved) : NULL;
+    if (n) dlogf_("%s: the network offers %s (%s)%s", what, n->flags, n->sec, why ? ": refused, the driver cannot join it" : "");
+    else dlogf_("%s: the network is not in the last scan", what);
+    return why;
 }
 
 /* ---- r40: 5 GHz while Bluetooth plays ---------------------------------------------------------
@@ -880,6 +1002,8 @@ static void bt_tick(const char* st, int completed, int signal, int has_ip)
     logf_("bluetooth: to 5 GHz (%d MHz, %d dBm)", best_freq, best_sig);
 }
 
+static int g_on;                       /* r42: wpa_supplicant ran at the last tick (debug mode's events) */
+
 /* Look at the radio, act on what changed (DHCP, roaming, a join that succeeded or failed), and
  * write the state. Returns the poll interval to use next, in ms. */
 static int tick(void)
@@ -892,6 +1016,7 @@ static int tick(void)
     double began = now();              /* (a band change started in this tick: its STATUS is older) */
     while (waitpid(-1, NULL, WNOHANG) > 0) { }
     int on = wlan0_exists() && supplicant_running();
+    g_on = on;
     const char* state = "off";
     if (on) {
         ctrl("STATUS", st, sizeof st);
@@ -906,7 +1031,7 @@ static int tick(void)
             if (ctrl("SIGNAL_POLL", sp, sizeof sp) == 0 && field(sp, "RSSI", v, sizeof v)) signal = atoi(v);
             if (signal <= -1000 || signal >= 0) {
                 /* MediaTek's driver answers SIGNAL_POLL with -9999; iw's station query has it */
-                char* const a[] = { DIR_ "/iw", "dev", "wlan0", "link", NULL };
+                char* const a[] = { IW, "dev", "wlan0", "link", NULL };  /* NOLINT(bugprone-suspicious-missing-comma): IW is one path */
                 const char* sg;
                 signal = 0;
                 if (capture(a, sp, sizeof sp) == 0 && (sg = strstr(sp, "signal: ")) != NULL) signal = atoi(sg + 8);
@@ -921,12 +1046,23 @@ static int tick(void)
                 /* a new access point (another network, roaming, or a band change): ask for the
                  * address again (a renewal: the address stays meanwhile) */
                 if (S.last_bssid[0] || S.sw_until > 0) udhcpc_signal(SIGUSR1);
+                if (g_debug) {    /* r42: what the link uses (wpa_supplicant's words; no names) */
+                    char km[40], pc[24], gc[24], pmf[8], cur[65];
+                    field(st, "key_mgmt", km, sizeof km);
+                    field(st, "pairwise_cipher", pc, sizeof pc);
+                    field(st, "group_cipher", gc, sizeof gc);
+                    field(st, "pmf", pmf, sizeof pmf);
+                    hex(ssid, sn, cur);
+                    const struct net* n = scanned(cur);
+                    logf_("connected: key_mgmt=%s pairwise=%s group=%s pmf=%s freq=%d; the network offers %s (%s)",
+                          km, pc, gc, pmf[0] ? pmf : "0", freq, n ? n->flags : "(not in the last scan)", n ? n->sec : "-");
+                }
                 snprintf(S.last_bssid, sizeof S.last_bssid, "%s", bssid);
                 S.power_saved = 0;
             }
             if (!S.power_saved) {
                 /* 802.11 power save, as phones do; the driver starts with it off */
-                char* const a[] = { DIR_ "/iw", "dev", "wlan0", "set", "power_save", "on", NULL };
+                char* const a[] = { IW, "dev", "wlan0", "set", "power_save", "on", NULL };  /* NOLINT(bugprone-suspicious-missing-comma): IW is one path */
                 run(a);
                 S.power_saved = 1;
             }
@@ -966,6 +1102,7 @@ static int tick(void)
             state = (S.join_hex[0] || (strcmp(wpa, "INACTIVE") && strcmp(wpa, "DISCONNECTED") && wpa[0])) && is_saved_any() ? "connecting" : "on";
         }
         if (S.join_hex[0] && now() - S.join_at > 25) {
+            dlogf_("join: not connected after 25 s (wpa_state %s, handshake %s)", wpa, S.join_handshake ? "began" : "never began");
             set_message(S.join_handshake ? "Could not connect. Check the password." : "Could not connect to the network.");
             S.join_hex[0] = 0;
             if (S.enable_all) { char r[32]; ctrl("ENABLE_NETWORK all", r, sizeof r); S.enable_all = 0; }
@@ -998,6 +1135,39 @@ static int tick(void)
     return !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
 }
 
+/* ---- r42: saved networks without SAE; what the driver offers -------------------------------- */
+
+/* Networks saved by r14 to r41 say "key_mgmt=WPA-PSK SAE" and "ieee80211w=1": SAE goes, and the
+ * ieee80211w line with it (wifi_conf.h, wifi_conf_nosae). Once, at start; wpa_supplicant, if it is
+ * already running, reads the file again. */
+static void conf_nosae(void)
+{
+    size_t len = read_conf();
+    if (len == 0 || len >= sizeof g_conf - 1) return;     /* (none, or maybe not read whole: left alone) */
+    int n = wifi_conf_nosae(g_conf, g_kept, sizeof g_kept);
+    if (n > 0) {
+        char r[32];
+        if (write_conf(g_kept, strlen(g_kept)) == 0) {
+            logf_("saved networks: SAE taken out of %d network(s) (the driver cannot do SAE; joined over WPA2-PSK)", n);
+            if (supplicant_running()) ctrl("RECONFIGURE", r, sizeof r);
+        } else {
+            logf_("saved networks: could not rewrite them without SAE");
+        }
+    }
+    memset(g_conf, 0, sizeof g_conf);
+    memset(g_kept, 0, sizeof g_kept);
+}
+
+/* Debug mode: the key management wpa_supplicant can use with this driver (no SAE: it has no auth op
+ * and no NL80211_FEATURE_SAE), each time wpa_supplicant starts. */
+static void debug_capability(void)
+{
+    char r[256];
+    if (!g_debug || ctrl("GET_CAPABILITY key_mgmt", r, sizeof r)) return;
+    r[strcspn(r, "\n")] = 0;
+    logf_("wpa_supplicant key management with this driver: %s", r);
+}
+
 /* ---- commands ------------------------------------------------------------------------------- */
 
 static void cmd_on(void)
@@ -1010,6 +1180,7 @@ static void cmd_on(void)
     if (why) { logf_("on: %s", why); set_message(why); radio_off(); save_enabled(0); return; }
     save_enabled(1);
     set_message("");
+    debug_capability();
     char r[32];
     if (ctrl("SCAN", r, sizeof r) == 0) S.scan_at = now();
 }
@@ -1024,11 +1195,16 @@ static void cmd_off(void)
     set_message("");
 }
 
-static void select_network(const char* h)
+static void select_network(const char* h, int from_join)
 {
     unsigned char raw[32];
     int n = unhex(h, raw);
-    char cmd[48], r[64];
+    char cmd[48], r[64], lh[65];
+    snprintf(lh, sizeof lh, "%s", h);
+    lower(lh);
+    /* r42: a saved network that is now WPA3-only (the router changed): say so at once */
+    const char* why = from_join ? NULL : refusal(lh, 1, "connect");
+    if (why) { set_message(why); return; }
     ctrl("RECONFIGURE", r, sizeof r);
     int id = n > 0 ? network_id(raw, (size_t)n) : -1;
     if (id < 0) { set_message("That network is not saved."); return; }
@@ -1061,9 +1237,12 @@ static void cmd_join(const char* h, const char* pass)
     if (unhex(h, raw) < 0) { set_message("That network name cannot be used."); return; }
     snprintf(lh, sizeof lh, "%s", h);
     lower(lh);
-    const char* why = "";
+    /* r42: one the driver cannot join (WPA3 only, Enhanced Open...) is not saved: the reason at once */
+    const char* why = refusal(lh, 0, "join");
+    if (why) { set_message(why); return; }
     int bn = wifi_block(block, sizeof block, lh, "", pass, "", &why);
     if (bn < 0) { set_message(why); return; }
+    dlogf_("join: saved with key_mgmt=%s", pass[0] ? "WPA-PSK" : "NONE");
     size_t cn = read_conf();
     if (!strstr(g_conf, "ctrl_interface=")) cn = (size_t)snprintf(g_conf, sizeof g_conf, "ctrl_interface=" CTRL "\nupdate_config=0\n");
     (void)cn;
@@ -1076,7 +1255,7 @@ static void cmd_join(const char* h, const char* pass)
     memset(g_kept, 0, sizeof g_kept);
     if (rc) { set_message("Could not save the network."); return; }
     if (!wlan0_exists() || !supplicant_running()) cmd_on();
-    if (supplicant_running()) select_network(lh);
+    if (supplicant_running()) select_network(lh, 1);
 }
 
 static void cmd_forget(const char* h)
@@ -1131,7 +1310,7 @@ static void handle(const char* name)
         if (supplicant_running() && ctrl("SCAN", r, sizeof r) == 0) { S.scan_at = now(); snprintf(S.busy, sizeof S.busy, "scan"); }
     }
     else if (!strcmp(v, "join")) cmd_join(line[1], line[2]);
-    else if (!strcmp(v, "connect")) { if (supplicant_running()) select_network(line[1]); }
+    else if (!strcmp(v, "connect")) { if (supplicant_running()) select_network(line[1], 0); }
     else if (!strcmp(v, "forget")) cmd_forget(line[1]);
     else if (!strcmp(v, "bluetooth")) {
         int was = B.on;
@@ -1182,19 +1361,35 @@ int main(int argc, char** argv)
     if (argc == 2 && !strcmp(argv[1], "--once")) { tick(); return 0; }
 
     S.enabled = access(ENABLED, F_OK) == 0;
-    logf_("start, enabled=%d", S.enabled);
+    g_debug = access(CONTENTS "/Patchman-debug", F_OK) == 0 || access(CONTENTS "/Nextman-debug", F_OK) == 0;
+    logf_("start, enabled=%d%s", S.enabled, g_debug ? ", debug mode" : "");
     if (!wlan0_exists()) udhcpc_stop();        /* clients left by an earlier wifid have no interface */
+    conf_nosae();                              /* r42, before wpa_supplicant reads the networks */
     if (S.enabled && !(wlan0_exists() && supplicant_running())) cmd_on();
-    else if (wlan0_exists() && supplicant_running()) { char r[32]; if (ctrl("SCAN", r, sizeof r) == 0) S.scan_at = now(); }
+    else if (wlan0_exists() && supplicant_running()) {
+        char r[32];
+        debug_capability();
+        if (ctrl("SCAN", r, sizeof r) == 0) S.scan_at = now();
+    }
 
     int in = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     if (in < 0 || inotify_add_watch(in, UI, IN_CLOSE_WRITE | IN_MOVED_TO) < 0) { fputs("wifid: inotify failed\n", stderr); return 1; }
     handle_all();
     int wait_ms = tick();
     for (;;) {
-        struct pollfd p = { in, POLLIN, 0 };
-        int r = poll(&p, 1, wait_ms);
-        if (r > 0) {
+        /* r42, debug mode: wpa_supplicant's events are read while waiting (the ticks keep their pace) */
+        if (g_debug) { if (g_on) mon_open(); else mon_close(); }
+        double due = now() + wait_ms / 1000.0;
+        int cmd = 0;
+        for (;;) {
+            int left = (int)((due - now()) * 1000);
+            struct pollfd p[2] = { { in, POLLIN, 0 }, { g_mon, POLLIN, 0 } };
+            if (poll(p, g_mon >= 0 ? 2 : 1, left > 0 ? left : 0) <= 0) break;
+            if (g_mon >= 0 && (p[1].revents & POLLIN)) mon_read();
+            else if (g_mon >= 0 && p[1].revents) mon_close();
+            if (p[0].revents) { cmd = 1; break; }
+        }
+        if (cmd) {
             static char ev[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
             while (read(in, ev, sizeof ev) > 0) { }
             handle_all();

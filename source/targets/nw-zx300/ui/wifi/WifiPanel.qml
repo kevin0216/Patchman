@@ -22,6 +22,7 @@ Rectangle {
     property var imeComponent: null
     property var target: null           // the network a password is being typed for
     property var forgetTarget: null
+    property string info: ""            // r42: why the network tapped cannot be joined (WifiText.js key)
     property string wifiDir: "file:///tmp/patchman-wifi/ui/"   // wifid's state and command files
     property string note: ""            // a hint of the page's own ("the password is too short")
     readonly property string shownMessage: note.length ? note : wifi.message
@@ -32,19 +33,26 @@ Rectangle {
     function close() {
         if (ime) { closeKeyboard(); return false }
         if (forgetTarget) { forgetTarget = null; return false }
+        if (info.length) { info = ""; return false }
         return true
     }
+    // r42: the security as wifid reads it from the scan (WPA2, WPA2/WPA3, "WPA3 (not supported)"...);
+    // a saved network the driver cannot join (the router changed to WPA3 only) says so too
     function rowStatus(n) {
         if (n.current) return Tw.t("Connected")
         if (wifi.phase === "connecting" && wifi.hex === n.hex) return Tw.t("Connecting…")
+        if (Tw.refusal(n.security, n.saved)) return Tw.securityLabel(n.security)
         if (n.saved) return Tw.t("Saved")
-        return Tw.t(n.security === "open" ? "Open" : n.security === "wpa3" ? "Secured (WPA3)" : "Secured")
+        return Tw.securityLabel(n.security)
     }
+    // r42: one the driver cannot join opens the reason at once (no keyboard, nothing sent to wifid);
+    // a WPA2/WPA3 mixed-mode network asks for its password as a WPA2 one does
     function choose(n) {
         if (n.current) { forgetTarget = n; return }
+        var why = Tw.refusal(n.security, n.saved)
+        if (why) { info = why; return }
         if (n.saved) { wifi.connectTo(n.hex); return }
         if (n.security === "open") { wifi.join(n.hex, ""); return }
-        if (n.security === "wep") { say(Tw.t("WEP networks are not supported.")); return }
         target = n
         openKeyboard(n.ssid)
     }
@@ -62,7 +70,10 @@ Rectangle {
             if (c.status !== Component.Ready) { console.log("[PatchmanWifi] keyboard unavailable: " + c.errorString()); return }
             imeComponent = c
         }
-        var popup = imeComponent.createObject(windowRoot(), {imeType: "English", initInputContent: "", inputMaxLength: 63, hasVolumeBar: true})
+        // r42: a password field (Latin only): with Zhuyin checked in Text Input it opens in the Zhuyin
+        // keyboard's 26-key English layout, without the globe (ui/search/PopupKeyboards.qml)
+        var popup = imeComponent.createObject(windowRoot(), {imeType: "English", inputPanelImh: Qt.ImhLatinOnly | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText,
+                                                             initInputContent: "", inputMaxLength: 63, hasVolumeBar: true})
         if (!popup) return
         ime = popup
         popup.z = 1000
@@ -372,6 +383,52 @@ Rectangle {
                         if (n) wifi.forget(n.hex)
                     }
                 }
+            }
+        }
+    }
+
+    // r42: why a network cannot be joined, in the Forget popup's look (the text wraps: Sony's
+    // checkbox row under the title would draw it on one line); OK, a tap outside or Back closes it.
+    Rectangle {
+        id: infoPopup
+        objectName: "patchmanWifiInfo"
+        anchors.fill: parent
+        z: 100
+        visible: page.info.length > 0
+        color: "#b3000000"
+        MouseArea { anchors.fill: parent; onClicked: page.info = "" }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 440
+            height: infoText.height + 60 + 58 + 40
+            color: "#000000"
+            border.color: "#686868"
+            border.width: 1
+            MouseArea { anchors.fill: parent }
+            SCmnLabel {
+                id: infoText
+                objectName: "patchmanWifiInfoText"
+                x: 20; y: 30
+                width: 400
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                text: (page.info.length ? Tw.t(page.info) : "") + viewstyle.empty_string
+                color: viewstyle.textcolor.L1
+                font.pixelSize: viewstyle.textsize.M
+                font.weight: Font.Light
+            }
+            GeneralSimpleButton {
+                objectName: "patchmanWifiInfoOk"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 20
+                height: 58
+                minimum_width: 190
+                maximum_width: 190
+                text: Tw.t("OK") + viewstyle.empty_string
+                text_size: viewstyle.textsize.M
+                text_weight: Font.Light
+                onClicked: page.info = ""
             }
         }
     }

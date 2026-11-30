@@ -115,7 +115,7 @@ Item {
             var nets = JSON.parse(wifiJson("connected", {})).networks
             compare(p.rowStatus(nets[0]), "Connected")
             compare(p.rowStatus(nets[1]), "Open")
-            compare(p.rowStatus(nets[2]), "Secured")
+            compare(p.rowStatus(nets[2]), "WPA2")          // r42: the security, as wifid reads it
             compare(p.rowStatus(nets[3]), "Saved")
             // r40: the "5" on the connected network's icon only, on 5 GHz
             var fives = findAll(p, "patchmanWifiFive")
@@ -300,6 +300,74 @@ Item {
             g.pollActive = false
             verify(!gs.active)
             g.destroy()
+        }
+
+        // r42: WPA3. The driver joins a WPA2/WPA3 mixed-mode network over WPA2 and cannot join a
+        // WPA3-only one, Enhanced Open, WEP or (from this page) enterprise: the row says so, a tap
+        // shows why in a popup (wrapped, translated) and sends wifid nothing; Back and OK close it
+        function test_11_security() {
+            Tr.force("")
+            var list = [net("Mixed", 3, "wpa2wpa3", false, false), net("Only3", 3, "wpa3", false, false),
+                        net("Owe", 2, "owe", false, false), net("Corp", 2, "eap", false, false),
+                        net("CorpSaved", 2, "eap", true, false), net("Old", 1, "wep", false, false),
+                        net("Odd", 1, "other", false, false), net("Wpa1", 1, "wpa", false, false),
+                        net("Was3", 2, "wpa3", true, false), net("Home", 3, "wpa2", true, true)]
+            put("sec-wifi.json", wifiJson("connected", {networks: list}))
+            var p = panelComponent.createObject(root, {wifiDir: dir + "sec-"})
+            tryVerify(function() { return findChild(p, "patchmanWifiNetwork9") !== null }, 4000)
+            var labels = list.map(function (n) { return p.rowStatus(n) })
+            compare(labels, ["WPA2/WPA3", "WPA3 (not supported)", "Enhanced Open (not supported)",
+                             "Enterprise (not supported)", "Saved", "WEP (not supported)", "Not supported",
+                             "WPA", "WPA3 (not supported)", "Connected"])
+            var st = findChild(p, "patchmanWifiState")
+            var popup = findChild(p, "patchmanWifiInfo")
+            verify(!popup.visible)
+            // WPA3 only: the reason, no keyboard, no command
+            p.choose(list[1])
+            verify(popup.visible)
+            verify(p.ime === null)
+            compare(findChild(p, "patchmanWifiInfoText").text,
+                    "WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode.")
+            compare(findChild(p, "patchmanWifiInfoText").wrapMode, Text.WordWrap)
+            verify(!p.close())                       // Back closes the popup first
+            verify(!popup.visible)
+            p.choose(list[2])
+            compare(findChild(p, "patchmanWifiInfoText").text, "Enhanced Open (OWE) networks are not supported by this Walkman's Wi-Fi.")
+            findChild(p, "patchmanWifiInfoOk").clicked()
+            verify(!popup.visible)
+            p.choose(list[3]); compare(p.info, "Enterprise (802.1X) networks, which need a user name, are not supported."); p.info = ""
+            p.choose(list[5]); compare(p.info, "WEP networks are not supported."); p.info = ""
+            p.choose(list[6]); compare(p.info, "This network's security is not supported by this Walkman's Wi-Fi."); p.info = ""
+            p.choose(list[8]); compare(p.info, "WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode.")
+            p.info = ""
+            compare(st.sequence, 0)                  // nothing was sent to wifid
+            // mixed mode asks for the password as WPA2 does; an enterprise network saved by hand connects
+            p.choose(list[0])
+            verify(p.ime !== null)
+            compare(p.ime.inputTitle, "Mixed")
+            p.ime.okButtonClicked("password123")
+            p.choose(list[4])
+            verify(!popup.visible)
+            tryVerify(function() { fetch("sec-cmd.0"); fetch("sec-cmd.1")
+                                   return files["sec-cmd.1"] !== undefined && files["sec-cmd.1"].length > 0 }, 4000)
+            compare(files["sec-cmd.0"], "join\n" + hexOf("Mixed") + "\npassword123\n")
+            compare(files["sec-cmd.1"], "connect\n" + hexOf("CorpSaved") + "\n")
+            // Traditional Chinese and Japanese: the labels, the popup, and wifid's refusal as it arrives
+            Tr.force("zh_TW")
+            compare(p.rowStatus(list[1]), "WPA3（不支援）")
+            compare(p.rowStatus(list[0]), "WPA2/WPA3")
+            p.choose(list[1])
+            root.viewstyle.empty_stringChanged()
+            compare(findChild(p, "patchmanWifiInfoText").text, "這台 Walkman 的 Wi-Fi 不支援僅限 WPA3 的網路；請將路由器設為 WPA2/WPA3 混合模式。")
+            p.info = ""
+            Tr.force("ja")
+            compare(p.rowStatus(list[2]), "Enhanced Open（非対応）")
+            compare(p.rowStatus(list[3]), "エンタープライズ（非対応）")
+            compare(WifiText.tm("WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode."),
+                    "この Walkman の Wi-Fi は WPA3 のみのネットワークに対応していません。ルーターを WPA2/WPA3 混在モードに設定してください。")
+            compare(WifiText.t("OK"), "OK")
+            Tr.force("")
+            p.destroy()
         }
     }
 }
