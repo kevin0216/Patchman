@@ -1,0 +1,288 @@
+import QtQuick 2.3
+import QtTest 1.0
+import "usbdac"
+import "i18n/Tr.js" as Tr
+import "usbdac/UsbDacText.js" as T
+
+// Host test for Patchman's part of Sony's USB DAC screen (r40, ui/usbdac/UsbDacPage.qml): the
+// Direct switch and Sony's format line and level meter fed from llusbdac's meter line. Run from
+// the fixture prepare-usbdac.py writes, with QML_XHR_ALLOW_FILE_READ=1 and
+// QML_XHR_ALLOW_FILE_WRITE=1 (Qt 5.15). llusbdac's sysfs files are files in state/.
+Item {
+    id: root
+    width: 480
+    height: 800
+    readonly property string dir: Qt.resolvedUrl("state/")
+    property QtObject viewstyle: QtObject {
+        property string empty_string: ""
+        property var bgcolor: ({ D1: "#000000" })
+        property var textcolor: ({ L1: "#ffffff", L2: "#989898" })
+        property var textsize: ({ LL: 36, L: 26, S: 22, SS: 20 })
+    }
+
+    function put(name, text) { var x = new XMLHttpRequest(); x.open("PUT", dir + name); x.send(text) }
+    property var files: ({})
+    function fetch(name) {
+        var x = new XMLHttpRequest()
+        x.onreadystatechange = function() {
+            if (x.readyState === XMLHttpRequest.DONE) { var f = files; f[name] = x.responseText; files = f }
+        }
+        x.open("GET", dir + name + "?r=" + Date.now())
+        x.send()
+    }
+
+    // Stand-in for Sony's USB DAC screen (resource 0x679458): what UsbDacPage uses.
+    Item {
+        id: page
+        anchors.fill: parent
+        property string streamingInfo: ""
+        property var lastLevel: null
+        property var lastHold: null
+        property int updates: 0
+        function frameUpdate(level, hold) { lastLevel = level; lastHold = hold; updates++ }
+        Item { id: title; y: 0; width: 480; height: 90 }
+    }
+
+    // Stand-in for Sony's sound settings switch panel (resource 0x5fc962): Sony's bindings and its
+    // handler that sets the switch from the setting.
+    Item {
+        id: panel
+        visible: true
+        property bool is_direct_sound: false
+        property bool is_enable_direct_sound: true
+        property int asked: 0
+        // Sony's C++ answers the panel's signal by changing its setting, which comes back here
+        signal directSoundChanged(bool srcDirectEnable)
+        onDirectSoundChanged: { asked++; is_direct_sound = srcDirectEnable }
+        Item {
+            id: directSound
+            property bool checked: panel.is_direct_sound
+            enabled: panel.is_enable_direct_sound
+            // Sony's SCmnSwitchButton inside: drawn on only while checked and enabled
+            Item {
+                id: innerSwitch
+                property url grooveDisabledUrl: "qrc:/x.png"
+                property bool checked: directSound.checked && directSound.enabled
+            }
+        }
+        onIs_direct_soundChanged: directSound.checked = panel.is_direct_sound
+        UsbDacDirect {
+            id: lock
+            url: root.dir + "state"
+            saveUrl: root.dir + "usb-dac-srcdirect.txt"
+            Component.onCompleted: attach(panel, directSound)
+        }
+    }
+
+    // Stand-in for Settings' Direct Source row (resource 0x649c14), bound as the patch binds it.
+    Item {
+        id: settings
+        property bool isSourceDirectOn: false
+        property bool is_usb_audio_connect: false
+        property bool pmLlOn: pmLl.item ? pmLl.item.on : false
+        Item {
+            id: directRow
+            property bool checked: settings.isSourceDirectOn || settings.pmLlOn
+            enabled: !settings.is_usb_audio_connect && !settings.pmLlOn
+            property bool checkboxHideWhenDisabled: !settings.pmLlOn
+        }
+        Loader {
+            id: pmLl
+            sourceComponent: Component { UsbDacDirect { url: root.dir + "state" } }
+        }
+    }
+
+    UsbDacPage {
+        id: pm
+        meterUrl: root.dir + "meter"
+        routeUrl: root.dir + "route"
+        saveUrl: root.dir + "usb-dac.txt"
+        page: page
+        titleItem: title
+    }
+
+    // |sample| for a level in dBFS
+    function peak(db) { return Math.round(2147483647 * Math.pow(10, db / 20)) }
+
+    TestCase {
+        name: "UsbDac"
+        when: windowShown
+
+        function init() {
+            Tr.force("")
+            page.streamingInfo = ""
+            page.updates = 0
+        }
+
+        function test_1_without_llusbdac() {
+            put("meter", "")
+            wait(200)
+            compare(pm.available, false)
+            compare(findChild(pm, "patchmanUsbDacDirect").visible, false)
+            compare(page.updates, 0)
+            compare(page.streamingInfo, "")
+        }
+
+        function test_2_direct_playing() {
+            put("meter", "0 3 96000 24 " + peak(-30) + " " + peak(-10) + " 0\n")
+            tryCompare(page, "streamingInfo", "PCM 96 kHz", 2000)
+            verify(pm.available)
+            verify(findChild(pm, "patchmanUsbDacDirect").visible)
+            compare(findChild(pm, "patchmanUsbDacDirect").checked, true)
+            tryVerify(function() { return page.lastLevel !== null && page.lastLevel[0] === 31 - T.segments(-30) }, 2000)
+            compare(page.lastLevel[1], 31 - T.segments(-10))
+            // the hold marks sit on the levels
+            compare(page.lastHold[0], 31 - T.segments(-30))
+            put("meter", "0 3 44100 16 " + peak(-30) + " " + peak(-10) + " 0\n")
+            tryCompare(page, "streamingInfo", "PCM 44.1 kHz", 2000)
+            put("meter", "0 3 352800 32 " + peak(-30) + " " + peak(-10) + " 0\n")
+            tryCompare(page, "streamingInfo", "PCM 352.8 kHz", 2000)
+        }
+
+        function test_3_scale() {
+            compare(T.segments(-100), 0)
+            compare(T.segments(-60), 0)
+            compare(T.segments(-40), 5)
+            compare(T.segments(-30), 10)
+            compare(T.segments(-20), 15)
+            compare(T.segments(-10), 20)
+            compare(T.segments(-5), 25)
+            compare(T.segments(-0.01), 30)
+            compare(T.segments(0), 31)
+            compare(Math.round(T.dbfs(peak(-20))), -20)
+            compare(T.format(48000), "PCM 48 kHz")
+            compare(T.format(176400), "PCM 176.4 kHz")
+        }
+
+        function test_4_idle_falls_back() {
+            put("meter", "0 3 48000 24 " + peak(-6) + " " + peak(-6) + " 0\n")
+            tryCompare(page, "streamingInfo", "PCM 48 kHz", 2000)
+            // the host stops: no format, the meter falls to nothing (20 dB a second, then the hold)
+            put("meter", "0 1 48000 24 0 0 0\n")
+            tryCompare(page, "streamingInfo", "", 2000)
+            tryVerify(function() { return page.lastLevel[0] === 31 && page.lastHold[0] === 32 }, 6000)
+        }
+
+        function test_5_sony_route_untouched() {
+            put("meter", "0 3 48000 24 " + peak(-6) + " " + peak(-6) + " 0\n")
+            tryCompare(page, "streamingInfo", "PCM 48 kHz", 2000)
+            // Sony's route bound: one blank, then Sony's service owns the line and the meter
+            put("meter", "1 0 0 0 0 0 1\n")
+            tryVerify(function() { return page.lastLevel[0] === 32 }, 2000)
+            page.streamingInfo = "PCM 96 kHz"      // as Sony's service would
+            var n = page.updates
+            wait(500)
+            compare(page.streamingInfo, "PCM 96 kHz")
+            compare(page.updates, n)
+            compare(findChild(pm, "patchmanUsbDacDirect").checked, false)
+        }
+
+        function test_6_switch_writes_route_and_note() {
+            put("meter", "0 1 48000 24 0 0 0\n")
+            tryCompare(pm, "ours", true, 2000)
+            var sw = findChild(pm, "patchmanUsbDacDirect")
+            compare(sw.checked, true)
+            sw.clicked()
+            compare(sw.checked, false)
+            compare(page.streamingInfo, T.SONY)
+            wait(300)
+            fetch("route"); fetch("usb-dac.txt")
+            tryVerify(function() { return files["route"] === "sony\n" && files["usb-dac.txt"] === "sony\n" }, 2000)
+            // the note stays its 4 s, then the line is the format again (idle: empty)
+            wait(1000)
+            compare(page.streamingInfo, T.SONY)
+            tryCompare(page, "streamingInfo", "", 5000)
+            put("meter", "0 1 48000 24 0 0 1\n")
+            wait(300)
+            sw.clicked()
+            compare(page.streamingInfo, T.DIRECT)
+            wait(300)
+            fetch("route")
+            tryVerify(function() { return files["route"] === "direct\n" }, 2000)
+        }
+
+        function test_8_sound_settings_direct_lock() {
+            put("state", "0\n")
+            put("usb-dac-srcdirect.txt", "")
+            panel.is_direct_sound = false
+            panel.is_enable_direct_sound = true
+            tryCompare(lock, "on", false, 3000)
+            compare(directSound.checked, false)
+            compare(directSound.enabled, true)
+            compare(innerSwitch.checked, false)
+            // USB DAC mode on llusbdac: the user's setting (off) saved, Sony asked for Direct
+            // Source on, the switch locked and drawn on
+            put("state", "3\n")
+            tryCompare(lock, "on", true, 4000)
+            tryCompare(panel, "is_direct_sound", true, 3000)
+            compare(directSound.checked, true)
+            compare(directSound.enabled, false)
+            compare(innerSwitch.checked, true)
+            wait(300)
+            fetch("usb-dac-srcdirect.txt")
+            tryVerify(function() { return files["usb-dac-srcdirect.txt"] === "0\n" }, 2000)
+            // Sony re-sets the switch meanwhile: still drawn on
+            directSound.checked = false
+            compare(directSound.checked, true)
+            // llusbdac's Direct off, or USB DAC mode left: the user's setting again, file emptied
+            put("state", "0\n")
+            tryCompare(lock, "on", false, 4000)
+            tryCompare(panel, "is_direct_sound", false, 3000)
+            compare(directSound.checked, false)
+            compare(directSound.enabled, true)
+            compare(innerSwitch.checked, false)
+            wait(300)
+            fetch("usb-dac-srcdirect.txt")
+            tryVerify(function() { return files["usb-dac-srcdirect.txt"] === "" }, 2000)
+            panel.is_enable_direct_sound = false
+            compare(directSound.enabled, false)
+            panel.is_enable_direct_sound = true
+            // a user who had Direct Source on keeps it, and Sony is not asked
+            panel.is_direct_sound = true
+            var n = panel.asked
+            put("state", "2\n")
+            tryCompare(lock, "on", true, 4000)
+            wait(2500)
+            compare(panel.asked, n)
+            put("state", "0\n")
+            tryCompare(lock, "on", false, 4000)
+            wait(500)
+            compare(panel.is_direct_sound, true)
+            compare(panel.asked, n)
+            // llusbdac not loaded: nothing changes
+            put("state", "")
+            wait(2500)
+            compare(lock.on, false)
+            compare(directSound.checked, true)
+        }
+
+        function test_9_settings_direct_source_row() {
+            put("state", "0\n")
+            settings.isSourceDirectOn = false
+            tryVerify(function() { return pmLl.item && pmLl.item.on === false }, 3000)
+            compare(directRow.checked, false)
+            compare(directRow.enabled, true)
+            compare(directRow.checkboxHideWhenDisabled, true)
+            put("state", "2\n")
+            tryCompare(settings, "pmLlOn", true, 3000)
+            compare(directRow.checked, true)
+            compare(directRow.enabled, false)
+            compare(directRow.checkboxHideWhenDisabled, false)
+            put("state", "0\n")
+            tryCompare(settings, "pmLlOn", false, 3000)
+            compare(directRow.checked, false)
+            compare(directRow.enabled, true)
+            settings.isSourceDirectOn = true
+            compare(directRow.checked, true)
+        }
+
+        function test_7_languages() {
+            Tr.force("ja")
+            verify(T.sony() !== T.SONY)
+            Tr.force("zh_TW")
+            verify(T.direct() !== T.DIRECT)
+            Tr.force("")
+            compare(T.sony(), T.SONY)
+        }
+    }
+}

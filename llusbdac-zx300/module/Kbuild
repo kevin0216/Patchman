@@ -1,0 +1,4 @@
+# llusbdac for the Patchman NW-ZX300 port (built by ../build-llusbdac.sh)
+obj-m += llusbdac.o
+llusbdac-y := loader.o uac2.o player.o sonyfix.o
+ccflags-y := -O2 -Wno-declaration-after-statement -Werror
