@@ -1,0 +1,15 @@
+{
+  "description": "NW-ZX300: All Songs is loaded from ui/search/AllTracks.qml (TrackView with the same setting, plus the search bar).",
+  "before_sha256": "4a021b55359480d9d7c3ecb5ae979d301482c14088cf834a0ad202703fa56311",
+  "after_sha256": "31f2cfeb6585ce59bd666a29e49f27ab1ec4cd0c85f331d69600c69393de0d76",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 7,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/search\" as Search\n",
+        "Search.AllTracks{}\n"
+      ]
+    }
+  ]
+}

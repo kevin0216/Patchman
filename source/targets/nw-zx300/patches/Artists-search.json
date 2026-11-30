@@ -1,0 +1,15 @@
+{
+  "description": "NW-ZX300: the Artist list (photo view) loads the search bar. r41: and the cover cache (ui/covers/CoverCache.qml).",
+  "before_sha256": "3c3c872290d110bbd05a9b93ce417badce84faa1c98caaa144cfbb408825f0ea",
+  "after_sha256": "f59746d0694afdb3b17557c3d80b49f81901e62c605fb6a22003858dda8385b5",
+  "edits": [
+    {
+      "start": 338,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmCovers;source:\"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml\"}\n",
+        "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
+      ]
+    }
+  ]
+}

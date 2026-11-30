@@ -1,0 +1,154 @@
+{
+  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot. r41: album rows ask for their cover once (CoverArtAll only on the All row). r41: loads the cover cache (ui/covers/CoverCache.qml), so its covers are not read again at the next visit.",
+  "before_sha256": "73e996cf76c64cb9954931201b23f42cc36b007a7950a4ad00092426c2bf5f9b",
+  "after_sha256": "6218076cab1f4bedfcc8204e7d04a5432ee6b746ae615371c826e2f103a93bab",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 37,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 46,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 50,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 55,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 70,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 86,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 90,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 108,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 136,
+      "delete": 1,
+      "insert": [
+        "            main_contents_id: contents.is_coverart_visible ? \"\" : contents.main_contents_id_text\n"
+      ]
+    },
+    {
+      "start": 221,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 228,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 234,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 255,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 267,
+      "delete": 1,
+      "insert": [
+        "          is_coverart_visible = ((isAllRowExists == true && contents.list_index===0) ? false : true)\n"
+      ]
+    },
+    {
+      "start": 269,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 276,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 280,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 286,
+      "delete": 5,
+      "insert": []
+    },
+    {
+      "start": 311,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 317,
+      "delete": 11,
+      "insert": []
+    },
+    {
+      "start": 379,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 388,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 397,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmCovers;source:\"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml\"}\n",
+        "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
+      ]
+    }
+  ]
+}

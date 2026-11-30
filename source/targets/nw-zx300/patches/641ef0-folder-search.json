@@ -1,0 +1,125 @@
+{
+  "description": "NW-ZX300: Folder list (all eight levels) loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot. r41: loads the cover cache (ui/covers/CoverCache.qml), so its covers are not read again at the next visit.",
+  "before_sha256": "326fc695f23cf45460b40179466cf8d11205befeda51084da6f606f81eae3e8d",
+  "after_sha256": "0ec3eedfcaa9c01e899b2242522c8ff6bd4f64dbd6c52ed48c237e25358dd9fa",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 15,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 37,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 46,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 52,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 67,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 83,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 87,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 168,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 175,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 181,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 201,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 213,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 215,
+      "delete": 5,
+      "insert": []
+    },
+    {
+      "start": 237,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 243,
+      "delete": 11,
+      "insert": []
+    },
+    {
+      "start": 312,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 321,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 330,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmCovers;source:\"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml\"}\n",
+        "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
+      ]
+    }
+  ]
+}
