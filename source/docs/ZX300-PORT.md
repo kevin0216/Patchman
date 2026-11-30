@@ -1,0 +1,866 @@
+# NW-ZX300 port notes
+
+How the NW-ZX300 package is derived from Patchman v1.5.1, what was checked,
+and how to reproduce every step from the Walkman One download. User
+instructions are in [README-ZX300.md](../../README-ZX300.md).
+
+## Result in one paragraph
+
+Walkman One for ZX300 01.10 (inner updater version 3.02) contains the NW-A55
+Walkman One 3.02 player that Patchman v1.5.1 was built from, as
+`/system/etc/.mod/HgrmMediaPlayerApp_n`. Its `sbin/boot_complete.sh` copies
+that file over `/system/vendor/sony/bin/HgrmMediaPlayerApp` on every boot,
+unless NPAudio mode is set (`energize()`). `hagodaemon`, `bootswitcher.sh` and
+`libMediaStoreServiceClient.so` are also identical to the A55 base. The 43
+release payloads therefore apply. The on-device scripts and the package
+metadata are re-targeted. r2 adds small top-bar layout edits for the ZX300
+(see [Top-bar overlay](#top-bar-overlay-r2)); r3 adds search and a filtered
+battery percentage (see [Search and battery](#search-and-battery-r3)); r4 adds
+Now Playing for the Bluetooth receiver (see [Bluetooth receiver](#bluetooth-receiver-r4-r5));
+r5 answers searches with Sony's own media-store search (see
+[Search through Sony's media store](#search-through-sonys-media-store-r5)) and
+starts Sony's process framework in the helpers, without which r4's bridge
+received nothing; r6 draws search results with the screen's own Sony rows and
+styles the receiver panel after Sony's Now Playing (see [Sony styling](#sony-styling-r6));
+r8 draws only the drawn parts of Sony's receiver picture, so the Walkman is
+almost full size (r7 tried, with a picture size measured from a screenshot
+that was 4 px short, and fell back to the old scaling).
+
+## Evidence
+
+| Check | Result |
+| --- | --- |
+| `HgrmMediaPlayerApp_n` SHA-256 | `f515f75e…49124`, the `input_sha256` in `patches/player.json` |
+| `hagodaemon`, `bootswitcher.sh`, `libMediaStoreServiceClient.so` | Equal to `ORIGINAL_HAGO`, `ORIGINAL_BOOT` and the media-client hash in `install.sh` |
+| `tools/apply-player-patches.py` on the ZX300 `_n` | Output equals the released `player` payload (`2678b8a5…62ea`) and both external QML files |
+| Default image player (`40863ae9…`) | Replaced at first boot. Its 26 patched resources sit at the same offsets. Only the status bar (28 vs 12 px), navigation bar (72 vs 40 px) and option-menu dialog differ, all inside lines Patchman rewrites. It is never the active player after boot. |
+| Walkman One update key | ZX300 Walkman One tunings use the `nw-wm1a` Walkman One key and list NW-WM1A/WM1Z, as does the A55 Patchman `SWUpdate.xml` |
+| eMMC layout | System p19 and nvp p22 in both Walkman One scripts; `/emmc@usrdata` is tried before the p28 fallback |
+| System partition space | About 199 MB free in the Walkman One for ZX300 image. The installer requires 28.5 MB. |
+| Wampy | Its installer/uninstaller never touch `appcfg`, `bootswitcher.sh`, `hagodaemon` or Patchman paths. Its `LD_PRELOAD` for SoundServiceFw is kept: Patchman's wrapper appends to it (`sony-peq-wrap.c`). Its "Walkman One" player hash `deb923…` (MD5) is the same `_n` file. |
+| `tools/nwz-upg.py` | Re-creating both upstream A55 UPGs from their decrypted parts gives byte-identical files |
+
+## What the ZX300 scripts change
+
+`targets/nw-zx300/install.sh` and `remove.sh` are the A55 scripts plus one
+`ZX300 PREFLIGHT` block. `target.json` pins the A55 bases they came from.
+
+- Require `/system/etc/.mod/stockrevert/StockRevert_Walkman_One_ZX300.exe`.
+  Only Walkman One for ZX300 installs it.
+- Require `HgrmMediaPlayerApp_n` to be the supported base (`f515f75e…`).
+- Accept the active player as that base, or as the base with Wampy's one-byte
+  CUE patch (`deb5e30f…`, offset 2542992 set to 0, outside every
+  Patchman-patched resource).
+- Refuse NPAudio (`1ab88b1f…`) with a message pointing at `NP=0`.
+- Log Wampy's presence and the HOLD advice. Write `Patchman v1.5.1 (NW-ZX300 port)` to `version.txt`.
+- The remover only warns on a missing marker, because every file it restores
+  has its own hash check.
+
+From r2 the scripts also pin the rebuilt bundle (size, SHA-256), every changed
+or added payload, and the current player in `known_player`. Earlier ZX300
+players stay listed, so a newer build installs over an older one. r3 adds two
+members to the extraction list and stages them in `$ROOT/ui/search/`.
+`BUILD_ID` (the PEQ backend build) and every other check are unchanged, so a
+completed PEQ playback check is kept. The remover is unchanged apart from
+`known_player`: like the A55 remover it restores Sony's configuration and leaves
+Patchman's files inert.
+
+## Top-bar overlay (r2)
+
+`targets/nw-zx300/overlay.json` lists the edits and every input and output hash.
+`tools/build-zx300.py` applies them with the same line-edit format and helper
+functions as `tools/apply-player-patches.py`.
+
+| Payload | Patch | Change |
+| --- | --- | --- |
+| `player`, resource at offset 6287318 (status bar, slot 2208 bytes, 1691 used) | `patches/5fefd6-status-bar.json`, on top of `patches/qml/5fefd6.json` | Sony's `VolumeBar` is visible again in the Numeric state, as in the original QML. When `visibleBalanceIcon` is true, the 114×46 `ic_volumebar_input_balance.png` canvas is drawn at `scale: 0.75` from x=3, y=−7 (badge ink at x 12–80, y 11–29, under the 8 px bar), and the format label gets `verticalCenterOffset: 8`. |
+| `topbar-playbackglyph` | `patches/PlaybackGlyph.json` | The play and pause glyphs use their native ink height (pause 18 px) instead of the 22 px upscale. The 28 px slot is unchanged, so nothing shifts. |
+| `topbar-batteryindicator` | `ui/topbar/BatteryIndicator.qml` (r9, r10) | Patchman v1.5's own battery indicator (`385aa1c1…ca76`, first added to this repository in commit `3cd5f6f`): battery outline, white fill, percentage inside, charging bolt and FULL beside it. r10 draws it a little smaller in compact (top-bar) mode: body 24 px high instead of 28, minimum width 50, the percentage at 85% of `numberFontSize`, bolt 19 px, FULL 14 px. It is the only file that differs between v1.5's and v1.5.1's top bars, and it reads the same battery model (`available`, `percent`, `charging`, `full`, `screenOn`, `acquire`/`release`), which the ZX300's filtered `BatteryState.qml` provides. r2–r8 instead patched v1.5.1's half-ring (4 px more room before the percentage). |
+
+The ZX300 reports the 4.4 mm jack as output type `HeadPhone` with
+`visibleBalanceIcon` set. v1.5.1 starts the format label at x=12 for
+`HeadPhone`, on top of the badge.
+
+The bundle is rebuilt as the release wrote it: ustar, zero uid/gid/mtime,
+member order kept, gzip level 9 with mtime 0. The tool first rebuilds the
+upstream bundle from its own members and requires a byte-identical result
+(`b489cac4…61c3`), then builds the ZX300 bundle. Added payloads are appended
+with the same metadata. r13 bundle: `6513cfa8…665f` (9846830 bytes); player
+`f4f5d530…8775` (the status-bar edit changed in r11).
+
+## Search and battery (r3)
+
+The device runs Qt 5.3.2 (`libQt5Core.so.5` in the system image), so the new
+code is ES5 JavaScript and QtQuick 2.3/QtQml.Models 2.1 only.
+
+**Where the four lists come from.** Resource names are not stored with the
+data, so the screens were identified by content:
+
+| Page | Sony QML | ZX300 change |
+| --- | --- | --- |
+| Album | resource 0x63c7c1 (album rows with artist line; `qrc:/framework` album list) | `patches/63c7c1-album-search.json`: whole-line comments removed (packs to 2729 of 3886 bytes), one `Loader` line added |
+| Folders | 0x641ef0 `FolderListView`, used by the eight 151-byte `First…EighthFolderListView` wrappers | `patches/641ef0-folder-search.json`: same (2459 of 3438 bytes) |
+| All Songs | 0x6446eb `AllTrackView.qml` = `TrackView { is_exist_initial_char: true }` (91 bytes) | `patches/6446eb-all-songs.json`: replaced by a two-line import of `ui/search/AllTracks.qml` (83 of 95 bytes), which is the same `TrackView` plus the `Loader`. `TrackView` itself (0x64398d, also used by album track lists) is not changed. |
+| Artist | 0x642c5e, already Patchman's external `Artists.qml` (photo view) | `patches/Artists-search.json`: one `Loader` line |
+
+The `Loader` line loads `file:///system/vendor/sony-peq/ui/search/ListSearch.qml`
+and calls `attach(screen, listView, title_text)`; `AllTracks.qml` passes no ids
+and `ListSearch.qml` finds the list view and the title label itself. If the
+search file is missing or fails, only the bar is absent.
+
+**`ListSearch.qml`** shows the bar when `controller.screenID` is `AlbumList`,
+`ArtistList`, `AllTrackList` or `…LayerFolderList`. It reads the screen's own
+`list` model through a `DelegateModel` (as Patchman's `QueueCache.js` does),
+240 cached rows per 15 ms tick. A row whose `IsExistContentsCacheRole` is false
+is retried (reading it asks Sony's model to load it) and skipped for that
+search after about 3 s. `NameQstringRole` and `AdditionalTextQstringRole` are
+normalised once per row (case, full/half width, katakana to hiragana including
+half-width voiced marks, Latin-1 accents) and cached until the model resets or
+rows change. Results are drawn over the list view; tap and hold emit the
+screen's `touchListAt(row, name)` and `setScrollPositionResume()` +
+`createContextMenu(row, name)`, so Sony opens the original row. The keyboard is
+Sony's `qrc:/components/ImePanelPopup.qml` (Sony's 12-key keyboard plugin,
+`libsw12keyboardplugin.so`, with the `kncnv*.dic` conversion dictionaries in the
+ZX300 image), created over the window with `hasVolumeBar: true`. Its navigation
+bar needs Sony's C++ object and is hidden; Cancel and OK remain.
+
+**Battery.** `/sys/class/power_supply/battery/capacity` on this hardware moves
+with voltage (the ZX300 kernel uses the `bq24262_wmport` charger driver). The
+r3 `BatteryState.qml` (`targets/nw-zx300/ui/topbar/BatteryState.qml`, replacing
+the `topbar-batterystate` payload) keeps the raw value in `rawPercent` and the
+diagnostic log and shows `nextPercent()`: median of the last three readings
+(reset after a gap over 2 minutes); on battery never up and at most 1% per
+minute down (unlimited at 10% or below, and after a long gap); on the charger
+rescaled from the pre-plug value, `base + (raw − rawAtPlug) × (100 − base) /
+(100 − rawAtPlug)`, never down, at most 1% per 30 s up, capped at 99 until
+`Full`; upward recalibration on battery only after 10 minutes with all readings
+8+ above. The state is saved to `/data/sony-peq/runtime/battery-shown.json` and
+reused if the player restarts within 10 minutes.
+
+**Tests** (Qt 5 `qmltestrunner`, run by `tests/test-zx300-preflight.sh`):
+`tests/zx300-qml/tst_listsearch.qml` (matching, lazy rows, taps and holds,
+keyboard flow with a stand-in popup, model changes, screen IDs),
+`tst_battery.qml` (18 scenarios), and `tst_screens.qml`, which loads the four
+patched screens written by `prepare-screens.py` from your player with
+stand-ins for Sony's C++ components (`tests/zx300-qml/stubs/`).
+`targets/nw-zx300/make-patches.py` regenerates every ZX300 patch from the player.
+
+## Bluetooth receiver (r4, r5)
+
+Sony's player shows only the connection state in receiver mode, but
+`libBtPlayerService.so` (run by `hagodaemon` as `BtPlayerService`) implements
+the AVRCP controller side for the A2DP sink through `libBtCompIf.so`
+(`BtAvSnkComponentIf::GetMedia`, `GetPlayStatus`, `SendCommand`,
+`SetCurrentVolume`) and exports a client, `BtPlayerServiceClient`, created by
+`BtPlayerServiceClientFactory::CreateInstance()` (it calls
+`ServiceClientBase::Connect`). No Sony component uses the AVRCP calls.
+
+**btrx** (`targets/nw-zx300/native/btrx.cpp`) is such a client. Facts it relies
+on, all read from the device libraries:
+
+| Item | Value |
+| --- | --- |
+| Listener (`IBtPlayerService::IServiceListener`) | Called by `BtPlayerServiceListenerProxy` on its IPC thread, arguments by const reference. Vtable slots: 0–1 destructors, 2 AvSnkConnectionStatus, 3 AvrcpConnectionStatus, 4 ConnectInformation, 5 ReceiveMedia(type, string), 6 PlayStatus(status, length, position), 7 TrackNumber(string), 8 VolumeDown, 9 VolumeUp, 10 ChangeVolume(uint8), 11 RemoteVersion, 12 SoundStatus, 13 Bitrate, 14 Error, 15 AudioSetting, 16 ReceiveMediaComplete, 17 AudioState, 18 RegisterForAbsVolume |
+| `BtMetadataType` | 0 title, 1 artist, 2 album, 3 genre, 4 total tracks (AVRCP attributes 1, 2, 3, 6, 5; table at `libBtCompIf.so` 0x11370) |
+| `SendCommand(uint8 op, bool pressed)` | `op` is the AVRCP pass-through ID (0x41/0x42 volume, 0x44 play, 0x46 pause, 0x4B next, 0x4C previous; `AvrcpButton` table at 0x11390); press then release. The service checks the AVRCP connection first. |
+| `GetMedia`, `GetPlayStatus` | Answered through ReceiveMedia / PlayStatus; only while AVRCP is connected (status 2) |
+| Strings | libc++ `std::__1` 32-bit layout, read and built by hand (no C++ library headers) |
+
+btrx is started by the launcher next to `goto-target` (one per boot, `flock`
+on `btrx.lock`), requests the track information on connection and on every
+track change, and asks the play position once a second only while the panel
+sends `watch` and music plays. It writes `/data/sony-peq/runtime/btrx.json`
+atomically and runs one command per file `btrx-cmd.0`–`.7` (inotify). Its log
+(`btrx.log`, start-up and the first 64 events) is exported as
+`sony_btrx.log` at the next player start. `btrx --probe [command]` prints every
+event for 20 s, for testing over ADB.
+
+The receiver screen (resource 0x694701, no root id; `patches/694701-bt-receiver.json`
+removes whole-line comments and adds a `Loader`) loads `ui/btrx/BtReceiverPanel.qml`.
+The panel finds Sony's title area, picture, device-name label and button by
+their properties, and while the AVRCP link is up sets the picture height,
+the name's top margin and the button's bottom margin so Sony's content fills the
+upper half; it restores them explicitly (Binding's restore behaviour differs
+between Qt 5.3 and 5.15).
+
+**Process start-up (r5).** A Sony service client only works inside Sony's
+process framework (`libpstcore.so`). r4's btrx skipped it: the IPC driver was
+never opened, every call returned 0 without reaching the service, and no
+listener event arrived. Sony's player starts the framework through
+`libeaselcore` with `pst::core::Framework::StartForApplication(std::function<void()>, true)`;
+that opens `/dev/binder`, marks the main thread and starts one receive thread
+(`BinderDriver::Loop`). Replies and listener callbacks are queued as jobs, and
+the "jobs waiting" callback makes the application run them on its main thread
+with `Framework::Pump(true)` (in the player, `libeaselqt` posts QEvent 1000 for
+that). The r5 helpers do the same (`native/pstapp.h`): the callback is a
+hand-built libc++ `std::function` (16-byte buffer, then the `__base` pointer;
+`__base` vtable slots destroy 4, destroy_deallocate 5, call 6) whose target
+writes to the main loop's wake pipe, and the main loop calls `Pump`. They leave
+with `_exit`, because tearing the running framework down aborts.
+
+Tested on the player over ADB (root and the `system` user, as the launcher
+runs it) with a Galaxy Z Fold7 in receiver mode, LDAC: AVRCP status 2, A2DP
+sink status 4 (connected) or 5 (streaming); ReceiveMedia for title, artist and
+album, also after each track change (TrackNumber); PlayStatus with length and
+position in ms; play (0x44), pause (0x46) and next (0x4B) act on the phone, and
+the volume keys (0x41/0x42) change its media volume. Disconnecting and
+reconnecting the phone gives AVRCP 1 then 2, RemoteVersion, ConnectInformation
+and SoundStatus. This phone never sent RegisterForAbsVolume or ChangeVolume, so
+the panel shows the volume keys without a level bar.
+
+**Build.** No ARM SDK: `native/build.sh` builds both helpers with Homebrew clang
+(`--target=armv7a-linux-gnueabihf -mcpu=cortex-a7`, hard float, freestanding,
+no C++ library headers, its own `_start` calling glibc's `__libc_start_main`)
+and links with LLD (`ld.lld` or Rust's `rust-lld -flavor gnu`, `--as-needed`)
+against the device's glibc 2.23, libpthread, libc++, `libpstcore.so` and the
+service client library (`libBtPlayerService.so`, `libMediaStoreServiceClient.so`),
+runpath `/system/vendor/sony/lib`. The result is byte-identical between runs
+(clang 23.1.4, LLD 21.1.3); `bin/btrx` and `bin/listsearch` are that output.
+
+## Search through Sony's media store (r5)
+
+`libMediaStoreServiceClient.so` (the same file as on the A55) has the client the
+player uses: `MediaStoreService::GetInstance()->GetMediaStoreClient()` (returns a
+`unique_ptr` through a hidden first argument), then `MediaStoreClient::Search`.
+Two overloads are enough: `Search(result_type, IdList&)`, the whole list, and
+`Search(result_type, filter_type, std::string, IdList&)`, Sony's keyword search.
+The service runs that as `search_str LIKE … ESCAPE '\'` on its own SQLite
+database. Values, read from the service on the player (Walkman One 01.10):
+
+| `result_type` | IDs | List |
+| --- | --- | --- |
+| 3 | `0x83…` | genres |
+| 4 | `0x82…` | artists |
+| 5 | `0x84…` | album artists |
+| 6 | `0x81…` | albums |
+| 7 | `0x10…` | songs |
+
+Keyword fields (`filter_type`) accepted per list: albums 4 artist, 5 album
+artist, 6 album, 8 composer; songs 4, 5, 6, 7 title, 8; artists 4; album artists
+5. Matching is a substring match and ignores case, full/half width and
+hiragana/katakana including half-width kana ("ﾓﾅ", "もな" and "モナ" find the
+same albums). ASCII `%` and `_` are escaped, but full-width `％` is turned into
+`%` after escaping and matches everything, so the helper converts `％`/`＿` to
+ASCII first.
+
+The whole list comes back in the order the player shows it: the first rows of
+`Search(6)` were compared with the Albums screen on the player and match. A
+row's `MainCoverArtRole` is its entry ID (as Patchman's Go to code already
+relies on), so the UI can check any loaded row.
+
+**listsearch** (`native/listsearch.cpp`) runs one request per file
+`search-req.0`–`.7` (inotify): sequence number, kind (`album`, `artist`,
+`track`), the screen's row count, whether row 0 is Sony's "All" row, and the
+query. It splits the query on spaces (also U+3000), searches each word in each
+field of the list (albums: 6, 5, 4; songs: 7, 4, 6; artists: the list's own),
+keeps entries that match every word, and maps them to rows through the whole
+list. The list must have the screen's row count (for Artists it tries album
+artists, then artists, which follows the player's "Artist list display"
+setting); otherwise it answers `list-mismatch`. The answer,
+`search-result.json`, holds rows, entry IDs and the first 300 names. On the
+player: 14–134 ms per request; a one-letter search over 1,314 songs (1,233
+matches) 385 ms. `listsearch --query KIND ROWS ALL TEXT` prints one answer, for
+testing. Its log is exported as `sony_listsearch.log`.
+
+`ListSearch.qml` uses it on `AlbumList`, `ArtistList` and `AllTrackList` and
+keeps the r3 row reading for folder lists. It falls back to row reading for the
+rest of that screen if the helper refuses, does not answer within 1.5 s, or a
+result row Sony has already loaded shows another entry ID; the same check runs
+again before a tap opens a row.
+
+## Sony styling (r6)
+
+Everything the port draws reuses Sony's own parts where the player has them,
+and falls back to a drawn equivalent where it does not (a host test run):
+
+| Part | Sony's source |
+| --- | --- |
+| Search results | The list screen's own `ListView.delegate`, through a `DelegateModel` on the screen's `list` with `filterOnGroup: "match"`; matching rows are added to the group. Sony's delegate keeps `index` as the row in the whole model, so its own tap (`touchListAt(index, …)`) and hold (`createContextMenu`) open the right entry (tested with Sony's real Album, Artist, Folder and All Songs delegates). A second `ListView` holds Patchman's plain rows: a ListView that has shown an external `DelegateModel` loses its own delegate. |
+| Search field | `qrc:/btn_default_normal.png` / `_pressed.png` as `BorderImage` (borders 10), as `GeneralSimpleButton`; `viewstyle.textsize` and `textcolor` (L1, L2) |
+| Receiver separator | `qrc:/assets/images/separator_main.png` |
+| Transport buttons | `file:/opt2/appresouce/btn_audio_{previous_track,play,pause,next_track}_{normal,pressed}.png`, Walkman One's theme images that Sony's Now Playing (`BasicPlayerControls`, 110 × 110, spacing 10) uses |
+| Seek bar | `qrc:/audio_play_track_seek_first.png` (groove), `qrc:/audio_play_track_seek_complete.png` (played part), `qrc:/btn_audio_play_seekbar_current_point_normal.png`; 400 px between 40 px margins, times (75 px, `textsize.M`, L2, Light) centred over its ends, as Now Playing |
+| Volume keys | Sony's volume dialog (r10): `qrc:/btn_popup_volume_ctrl_volume_{down,up}_{normal,pressed}.png` (100 × 100, drawn at 76 px), with the label between them in a 180 px area, `textsize.SS`, L1, as the dialog's "VOLUME" |
+
+**Receiver picture (r8).** Sony's connected picture,
+`qrc:/bt_receiver/ic_btreceiver_connection.png`, is 480 × 378 px (the PNG at
+0x5de529 in the Walkman One for ZX300 player): the Walkman in rows 64–225
+(columns 192–287), a transparent gap, and the wireless waves in rows 307–365. The panel keeps Sony's
+`Image` in place at opacity 0 (its codec and name labels stay anchored to it)
+and draws the two bands from the same source in clipped items, 10 px apart and
+at one scale, sized from `sourceSize` (with a fixed height and
+PreserveAspectFit, Qt changes an Image's implicit width). A picture of another
+size is scaled whole instead. With a phone connected Sony hides its main
+button, so no room is kept for it. The receiver screen is 692 px tall on the
+player (measured: title 88 px, Sony's bottom bar below the screen); the
+divider sits 308 px above its bottom (300 px of controls, 8 px margin), or
+halfway, whichever is lower; the transport buttons are 100 px. The Walkman is
+capped at 80% of its size (r8's 93% looked too large on the player), against
+52% in r6.
+
+## Zhuyin, seeking and high gain (r11)
+
+**Zhuyin keyboard.** The player has Sony's Pinyin and Cangjie keyboards
+(`libPinyinSwkb.so`, `libCangjieSwkb.so`) but no Zhuyin. Their dictionary,
+`/system/vendor/sony/db/ImePinYin.db`, is SQLite: `IMEChsChar<a..z>(chsChar,
+cPY, cFreq)` lists about 30,000 characters by toneless pinyin (ü written `v`),
+`IMEChsPhrase` 52,553 phrases, `IMEChtChar*` characters by Cangjie code.
+`ui/search/Zhuyin.js` turns a Zhuyin syllable into that pinyin (y/w forms
+without an initial, `ㄨㄥ` → `ong`, `ㄩ` after ㄐㄑㄒ → `u`, after ㄋㄌ → `v`);
+`listsearch` answers `ime` requests from the dictionary through the player's
+`/lib/libsqlite3.so`, ranked by Big5 level (1 frequently used, 2 less used,
+then characters Big5 cannot encode, mostly simplified-only forms), then
+Sony's frequency. `native/big5level.h` is generated from Python's `big5` codec
+by `native/gen-big5.py`. The Zhuyin glyphs come from Sony's
+`DFPGothicPW5-BIG5HK` font (40 of the 43 Bopomofo code points and the four
+tone marks; U+02C9 is not among them, so the first-tone key reads 一聲).
+r11's keyboard did not load on the player: `Zhuyin.js` used `final` as a
+parameter name, which Qt 5.15 accepts but the player's Qt 5.3 JavaScript
+engine reserves (an ES3 future reserved word), and the search bar fell back to
+Sony's keyboard. r12 calls it `rhyme`; a keyboard that fails to load now leaves
+its reason in `/data/sony-peq/runtime/search-diag.txt`, since the player's console
+output is not logged. The 注音 button is a child of Sony's popup, so it is drawn
+in the popup's own layer.
+
+**Tones (r13).** Sony's dictionary has no tones (`cPY` is toneless), so
+`ㄑㄧˋ` listed every character read `qi`. `native/gen-tones.py` turns Unicode's
+Unihan readings (`kMandarin`, `kHanyuPinyin`, `kXHC1983`; Unihan.zip from
+unicode.org, Unicode 18.0, SHA-256 `4c93ea9c…d43e`) for U+3400–4DBF and
+U+4E00–9FFF into `bin/zhuyin-tones.bin`: 421 syllables (every syllable in
+Sony's tables) and 34,146 character + syllable entries with a tone mask,
+270 KB, installed as `/system/vendor/patchman/zhuyin-tones.bin`. The keyboard
+asks for `qi4` once a tone is typed; `listsearch` drops characters whose entry
+lacks that tone and lists characters without an entry after the rest. Against
+Sony's dictionary: qi4 keeps 65 of 278 characters (器 契 棄 氣…), zhong4 25 of
+72 (重 眾 種 仲…), ma5 6 of 61 (嗎 嘛…). Unicode's license is in
+`targets/nw-zx300/UNICODE-LICENSE.txt` and in README-ZX300.md, which ships with
+the package.
+
+**Seeking.** AVRCP 1.x has no absolute seek; `SendCommand` accepts the
+pass-through `FAST_FORWARD` (0x49) and `REWIND` (0x48). `btrx` `seek MS` sends
+one press per step and a `GetPlayStatus` after each, every 400 ms, until the
+reported position passes the target (within 1 s). If three presses move it
+less than 2 s each, it holds the key down instead and releases it when the
+target is passed, or after 3 s without movement; 20 s at most. `btrx.json`
+carries `"seeking"` meanwhile and `"seekRefused"` for 6 s after a seek the phone
+ignored. Tested with a Galaxy Z Fold7: its playing app ignored both; while the
+key was held the phone reported play status 3 (forward seek) but its position
+kept the normal pace and did not jump on release.
+
+**High gain.** Sony's status bar swaps `ic_volumebar_volume_mark.png` for
+`ic_volumebar_input_balance_high.png` when `isHighGain` is set. v1.5.1's
+`RightCluster.qml` already reads `isHighGain` into `highGain` but never shows
+it; `patches/RightCluster.json` shows Sony's image in place of the drawn
+speaker then. The BALANCED badge's compact position (`x 3, y −7, scale 0.75`)
+now depends on `soundQualityText` being non-empty.
+
+## Wi-Fi, top-bar icon and battery FULL (r14)
+
+**Driver.** The ZX300's kernel has `CONFIG_WIRELESS` but no `cfg80211` and no Wi-Fi driver; Sony's
+WMT driver for the MT8590's radio is loaded (`mtk_stp_wmt_soc`, `mtk_wmt_detect`). The four missing
+modules (`compat`, `cfg80211`, `mtk_wmt_wifi_soc`, `wlan_mt`) are built from Sony's NW-ZX300 GPL
+kernel source, configured from the player's own `/proc/config.gz`, with Cinder's three patches, by
+`wifi-zx300/build.sh` (Docker, every input pinned; two builds byte-identical); `wpa_supplicant`
+2.12, `wpa_cli` and `iw` are static (musl). Details and measurements: `wifi-zx300/README.md` and
+`wifi-zx300/FINDINGS.md`. The binaries are `targets/nw-zx300/bin/wifi/` and `bin/wifid`.
+
+**wifid** (`native/wifid.c`, from Cinder's `cinder-wifi.c`; static musl, built with the
+wifi-zx300 toolchain) is installed setuid root, group `system`, mode 4750, and started by the
+launcher (one per boot, `flock`). It takes one command per file from the player's QML
+(`/tmp/patchman-wifi/ui/cmd.0`–`.7`: `on`, `off`, `scan`, `join` + SSID hex + password,
+`connect`, `forget`), talks to wpa_supplicant over its control socket, and writes
+`/tmp/patchman-wifi/ui/wifi.json` (state, SSID, signal, Sony icon level 1–4, address, scan list,
+saved list) only when it changes. Saved networks and the switch live in `/data/sony-peq/wifi`
+(root, 0700). Facts it relies on, measured on the player (2026-11-28):
+
+| Fact | Consequence |
+| --- | --- |
+| Powered off and on again through `/dev/wmtWifi` with `wlan_mt` kept loaded, the driver removes and re-creates `wlan0` (new ifindex), joins, and passes data (r15 measurement; r14 believed otherwise, see below) | The radio is powered off and on; the driver is loaded once. |
+| The driver answers wpa_supplicant's `SIGNAL_POLL` with RSSI −9999 | The signal comes from `iw dev wlan0 link`. |
+| busybox `udhcpc -b` blocks for its first attempts (up to 24 s) | It is started without waiting; children are reaped each tick. |
+| `/tmp` is a 32 MB tmpfs; `/dev/snd` and `/dev/wmtWifi` belong to `system` | State in `/tmp`, not on the eMMC. |
+
+**r15** (only `bin/wifid` changes). r14's "no data after off and on" was the DHCP client: wifid
+found its client through udhcpc's pid file, which names only the newest, so `off` left older
+clients running, bound to the destroyed `wlan0`; on the next `on` a live pid kept wifid from
+starting a client on the new interface, and every extra client runs `deconfig` (address
+0.0.0.0) as it starts. Measured on the player: after two cycles, three `udhcpc` for one `wlan0`;
+with them killed, a fresh client got a lease in 3 s on a driver powered off and on without a
+reload. r15 finds clients by `/proc/*/cmdline` (`/xbin/busybox udhcpc -i wlan0`), stops all of
+them at `off` (SIGKILL after 1 s), starts one only when none runs (3 s grace after a start), and
+stops and restarts it if `wlan0`'s ifindex changes under it. The driver is no longer reloaded per
+cycle. Watchdog in `tick()`: joined with no address for 20 s → DHCP restarted; 20 s more →
+radio off, `wlan_mt` unloaded (retried 5 s, checked against `/proc/modules`), on; then a message.
+Failures append the kernel's last Wi-Fi lines (`klogctl`, lines with "ssid" dropped) to
+wifid.log. Open: one access point of the owner's network (2.4 GHz channel 1, strongest where the
+player sat; seven BSSes from five devices share the name) completes the handshake and delivers
+group-addressed frames but nothing else for the player (no DHCP offer even with `-B`, no ARP
+reply), also from a fresh power-on; the channel-4 AP works. `mtk_cfg80211_connect` gets no BSSID
+and the driver joins by RSSI. A `bssid=` pin steers it but the join comes a minute or more later,
+so steering away from such an AP is not shipped.
+
+**UI.** Settings (0x649c14, on top of the v1.5.1 edit; 3,616 of 4,859 bytes) gets one `Loader` line
+after the Bluetooth category (`ui/wifi/WifiRows.qml`: Sony's `SettingItemCategory` and
+`SettingItemNormal`), a `wifiPanelLoader` for `ui/wifi/WifiPanel.qml`, and `closePeqPanel()`
+closes that panel first (the window's back handler already calls it). The page copies Sony's
+Bluetooth screen (0x68a5fe): `ScreenTitleArea`, a `SettingItemCheckbox` switch, the name/address
+labels (`SCmnLabel` is a `Text`), the 392 px `GeneralSimpleButton` with
+`ic_bt_device_searching_anim1–8.png`, `separator_sub.png`, rows with `list_full_pressed.png` and
+`separator_sub2.png`, and Sony's keyboard (`ImePanelPopup.qml`, `imeType: "English"`). The player
+carries Sony's Wi-Fi status icons, unused on the ZX300 (`stat_sys_wifi_active_signal_level_1–4.png`,
+`stat_sys_wifi_not_connected.png`, named in the resource table beside `stat_sys_bluetooth.png`);
+`ui/topbar/WifiGlyph.qml` draws them at their own size in RightCluster's wireless row.
+`BatteryIndicator.qml` writes FULL inside the battery at Full (the label beside it is gone).
+`tests/zx300-qml/tst_wifi.qml` (fixture from `prepare-wifi.py`, stand-ins in `wifi-stubs/`) covers
+the state file, every page action and its command file, Back, the icon and FULL.
+
+**Spotify: not included.** librespot 0.8.0 was built (static, rustls, `spotify-zx300/`) and run
+on the player as a Spotify Connect receiver, audio through Sony's `/bin/aplay` on `hw:0,4`
+(a static tinyalsa writer did not keep time against this kernel). The account authenticated, both
+through the phone's Spotify app and through librespot's OAuth sign-in with 2FA, and Spotify refused
+the audio key for every track (15 of 15, `error audio key 0 1`; librespot issue #1649). Nothing
+in the package refers to it.
+
+## Network player and top bar (r16)
+
+**netplayd** (`netplay-zx300/`, Rust, static musl, built by `netplay-zx300/build.sh`) runs as the
+player's own user (it needs only the `inet` group the player has), started by the launcher with
+`>/data/sony-peq/runtime/netplayd.log` (exported as `sony_netplayd.log`); settings in
+`/data/sony-peq/runtime/netplay.conf` (`/data/sony-peq` itself is root's). It talks to the QML
+through `/tmp/patchman-net` (commands `cmd.0`–`.7`, `state.json`, `page-ID.json`, `art/`).
+YouTube Music: WEB_REMIX browse/search/next for the layout, the visionOS player client
+(`clientName VISIONOS`, `1.02`, id 101) for itag 140; on "Sign in to confirm you're not a bot" or
+a 403 it stops and makes no stream requests for 15 minutes. DLNA: SSDP on 0.0.0.0:1900
+(SO_REUSEADDR, joined on wlan0's address), HTTP on the first free port from 49494, AVTransport /
+RenderingControl / ConnectionManager with GENA. Output: `/bin/aplay -D hw:0,4` (then hw:0,0),
+S16_LE stereo at 44.1 or 48 kHz; a busy device is retried for 6 s.
+
+**Home.** The library grid (`qrc:/components/LibraryIcon.qml`, 0x5f7d91, compressed, slot 4,222,
+on top of the v1.5.1 edit; 3,128 bytes after r16) gets `extraCount`/`baseCount`, counts the extra
+tiles in `p.iconCount`, and loads `ui/net/LibraryTiles.qml`, which draws the two tiles in the cells
+after Sony's (Sony's `back_color` under the theme-style 220×88 image, the label at the grid's own
+size; images from `native/gen-net-icons.py`). The Home screen (`qrc:/sid_0901_library/
+Contents.qml`, 0x633519, **uncompressed**, slot 5,753; 4,350 bytes after r16; whole-line comments
+dropped) loads `ui/net/NetHome.qml` and gets `openNetPanel(key)` and `closePeqPanel()`. NetHome
+places the YouTube Music / DLNA page in the player window from y 54 to the navigation bar (over
+Sony's mini player; Sony's Back reaches it through `closePeqPanel()`), and shares the output:
+when netplayd's `want` rises while `playerWindow.basicPlayerControls["playState"]` is true it emits
+Sony's `playButtonClicked()`; when that state turns true while netplayd plays it sends `yield`.
+
+**Top bar.** RightCluster (ZX300 edit) has a NetState (`compactNetState`), sets PlaybackGlyph's new
+`overrideName` to Sony's play or pause image while the network player is active, and exposes
+`netFormat`/`netHiRes`, which the status bar (0x5fefd6 edit) shows instead of Sony's
+`soundQualityText`/`isHighResolution` (yellow for hi-res, as Sony). Spacing 8 → 6 px (groups and
+wireless row), volume padding 12 → 4 px; WifiGlyph cropped to its ink (x 14–34 of 38 px); the
+high-gain mark scaled 1.25× and cropped to its ink (22×18 at 4,3 of 30×28 → 28×23). Battery body
+22 px, text 0.8× the volume size, centred on the cap height (`baselineOffset − 0.35 em`).
+
+**Tests.** `tests/zx300-qml/tst_net.qml` (fixture `prepare-net.py`, which also builds the patched
+top bar): NetState, page rows and actions, Back, page errors, the DLNA switch, tile cells, the
+hand-off with Sony's player, and the top bar's glyph and format. Every patched resource also
+passes `qmllint`.
+
+**r17.** r16 put the YouTube Music and DLNA pages on Sony's player window (`cassetteMainWindow.cassettePlayerWindow`); on the player they were created (netplayd received their page requests) but never seen. r17 puts them on the window's top-most item, as ListSearch's and WifiPanel's keyboards (proven on this player), y 54 to the navigation bar, z 900; each opening appends a line to `/data/sony-peq/runtime/net-diag.txt` (the page's parent chain with geometry and visibility, and where it is on screen, then again 1 s later). netplayd writes the format as the status bar shows Sony's ("FLAC 48 kHz / 24 bit", seen on the player) and leaves a command file without its final newline for the next round (up to 2 s).
+
+**r18.** r17's diagnostics on the player showed why r16 failed: `cassettePlayerWindow`, read once when Home loaded, was Sony's `InitialWindow` (480×800, `visible false`). NetHome now reads it live (`liveWindow`, falling back to `windowArea.cache["Player"]` as FrameWork's cassette code does) for Sony's play state, its play button and the navigation bar. netplayd drops duration segments ("2:29") from the album it takes from a search row's byline. The page closes when `screenController` leaves the screen it was opened on (`screenIDChanged`/`updateScreen`), since on the root item it would otherwise stay over every screen; while it is open, a MouseArea over Sony's Back button (x 0–120 of the navigation bar, z 950) sends Back to it, whatever state Sony's Back button is in on Home.
+
+**r19.** YouTube sign-in from the owner's phone or computer (netplayd `pair.rs`, `auth.rs`, `jsc.rs`; `netplay-zx300/README.md` has the design). New payloads: `qjs` (QuickJS-ng 0.18.0, static ARMv7 musl, `$PM/qjs`), yt-dlp/ejs 0.8.0's `yt.solver.lib.min.js` and `yt.solver.core.min.js` (`$PM/yt-solver/`), and `ui/net/SignInView.qml`. MusicPanel's Home gets a Sign in row under Search (red when YouTube's player needs preparing again) that opens the sign-in view over the list; while it is shown netplayd serves the pairing page, and leaving it (Back, another screen) sends `signin-stop`. The remover deletes `/data/sony-peq/runtime/youtube-session` and `yt-player/`. No Sony resource or member patch changed. `tst_net` adds the sign-in flow (row, address and code, Back, Home reload, Sign out, page closing with the screen).
+
+**r20.** On the player, r19 signed in but every song was refused with "The page needs to be reloaded." (both TV clients). The cause was the request, not the player code: YouTube now wants a TV client to name its device, as yt-dlp's `tv_samsung` client does (PR 17723). netplayd asks as that client first, sends the account's user session id in the SAPISIDHASH header (`…_u`) and the visitor id, as yt-dlp does, and keeps the plain TV client as a fallback. The solver no longer has netplayd read or copy the prepared player (QuickJS loads it), runs with `oom_score_adj` 1000 under a 64 MB heap limit, and starts only with ~96 MB spare; netplayd runs at 300. A test of the r19 path beside Sony's player restarted the Walkman once (orderly restart by Sony's `fr_job`, the player log cut mid-line); the r20 path was then measured on the player at 51 MB with ≥ 61 MB left. SignInView hides its "keep this screen open" hint once done.
+
+**r21.** On r20 every signed-in song was refused by the 96 MB memory check (79–90 MB spare beside Sony's player and Wampy). Compiling the 3.6 MB prepared player was most of a solve's memory, so `jsc::compile` now compiles it once per version to stripped QuickJS bytecode (`.qbc`, loaded with `bjson.read` and `std.evalScript(fn, {eval_function: true})`; /data is noexec), and each solve calls `_result.n`/`_result.sig` from it: on the player 42 MB once, then ~8 MB and 0.45 s a song (r20: 51 MB, ~5 s). A refusal or a memory kill stops playback with "short of memory" instead of trying the signed-out client. A player version without a prepared file uses the newest prepared one. ZRAM was tried by hand (128 MB) and crashed the kernel (`zram_slot_free_notify` sleeping in atomic context); it is not used.
+
+**r22.** On r21 the first signed-in song after start-up stayed on Loading: the low-memory killer stopped the compile (cache was 11 MB two minutes after boot) and, in the same pass, netplayd ("cache below limit 49152kB for oom_score_adj 15" for both). This kernel's first level takes every process at oom_score_adj ≥ 15, so r20's 300 for netplayd made it a target; it now keeps 0 and only QuickJS asks for 1000. `netplayd serve` supervises the daemon (restart after 2 s, at most 5 starts in 10 minutes). A background thread compiles a prepared but uncompiled player two minutes after start when 64 MB are spare; compiles take a lock. Stale `netplay-jsc-*.js` in /tmp are removed at start.
+
+**r23.** The launcher (`launcher-helpers.json`, from `src/runtime/player-launch.sh`) no longer starts Sony's player when USB is connected (upstream read `android_usb/android0/state` and `power_supply/usb/online|present`, so a charger counted). It starts it when the HOLD switch is on at start-up: `/sys/module/wm_key/parameters/hold_key_value`, the parameter Sony's `libKeyService.so` reads (the key driver `wm_key.ko`, "Sony ICX Key Driver"), read 1 with HOLD off and 0 with HOLD on on the player. Unreadable means Patchman's player. `boot-guard.sh` still defers the first PEQ playback check on USB starts. The installer pins the new launcher and accepts it as a known launcher.
+
+**r24.** netplayd `library.rs` keeps Recently played (100), Favorites (500) and search history (20) in `ytm-library.json`; pages `library recent|favorites|searches`, commands `fav`, `fav-now`, `queue-add` (an album's or playlist's songs are fetched), `search-forget`, `search-clear`, `autoplay`; rows carry `fav`, the state `autoplay` and `favNow`. The engine gains `Insert` (Play next / Add to queue) and Autoplay (YouTube Music's up-next after any queue's last track; netplay.conf `autoplay`). Wake locks (`/sys/power/wake_lock`, writable by all on the Walkman) while a track loads and while the output is open; a failed write opens the output again once. The account's name is fetched again when Home opens. QML: NetHome draws Sony's `btn_navi_back_*` and `btn_audio_navi_player_*` images over Sony's navigation bar (C++ `NavigationBar`, found by its image sources at run time, else 120 px slots), opens Now Playing from the go-to-player button while the network player is active (on Home or with a page open), and hides the page while `dialogManager` shows a dialog (`dialogOpen` … `closed`/`accepted`/`rejected`/`dialogInitialize`); RowOptions.qml, QueueView.qml; page and Now Playing transitions. Research for routing network audio through Sony's sound service (DSEE, effects): only a `libSoundService.so` music track (as Sony's BT, USB-DAC and FM players use) is realistic; not built yet.
+
+**r25.** On r24 the screen going off stalled playback: the kernel logged `snd_pcm_playback_ioctl1 error:-5` and `mt8590-afe.c lp_cmd_excute … CM4 not respond?` from aplay on hw:0,4 (`cxd3778gf-icx-lowpower`, run by the MT8590's Cortex-M4); hw:0,0 (`cxd3778gf-hires-out`) kept playing with the backlight at 0 (measured), so output.rs opens hw:0,0 first. NetHome finds Sony's main window (the item holding the `qrc:/framework/Dialog.qml` loader, from Home upwards) and puts the page and the button catchers there at z 1, raising Sony's popup, dialog and overlay layers (z 0, stacked by order) to z 2; `dialogManager` signals now only disable the catchers. The go-to-player catcher follows the lowest visible `NavigationBar` under Sony's main window (re-placed on screen changes and every 1.5 s while it applies) whenever the network player played last (`lastSource`, set when either player starts) and Sony's is not playing. NowPlaying keeps a seek target until the reported position is within 1.5 s of it (5 s at most) and netplayd reports a seek target before seeking; dragging Now Playing down past a fifth of its height (or flicking) dismisses it. Icons: `qrc:/ic_option_add_to_bookmark.png`, `qrc:/ic_option_add_to_playlists.png`, `file:/opt2/appresouce/btn_music_library_filter_recently_added_normal.png`. `tst_net` adds gestures (17 tests).
+
+**r26.** `native/sstrack.cpp` (built by `native/build.sh` like btrx, against `libSoundService.so`; 6 KB) plays raw PCM from stdin as a music track of Sony's sound service, so Sony's effect chain applies. Calls and fill are AudioInPlayerExhal's (`libAudioInPlayerService.so`): `SoundService()` (32 bytes), `CreateTrack(music = 0, TrackParam, &err, {})` returning a `unique_ptr<AudioTrack>` through the hidden result pointer; `TrackParam` (0x64 bytes): rate +0, bits +4, channels +8, 2 at +0x0c, 1 at +0x28, bytes per sample +0x2c, 1 at +0x30 and +0x34, 3 at +0x38, the rest 0; then through the vtable (ZX300 `AudioTrack` vtable, from the object's pointer): Init +0x08, GetTrackEnvironment +0x0c, Start +0x10, Write(TrackBuffer{ptr,size}, &written) +0x14, Drop +0x2c, Stop +0x30, delete +0x04. Track types: Music, Beep, Mic, Hfp, Mrmcloop; only Music runs through the effect chain to the jack. On the player: with Sony's player paused, `/dev/shm` holds `MappedShmHolderTK_MUSIC_PID_482_…` (PlayerService) and CreateTrack answers err 1 at once (the service has one music track per type); sstrack then exits 2 and netplayd uses aplay. Sony's app releases its track only through its own function switch (`dmpapp::FunctionMgr::reqSlelctFunction`, `AudioSourceMgr` suspend, `PlayControllerWrapper::Suspend/ClosePlayer`), not exposed to QML; `libPlayerServiceClient.so` has `PlayController::Suspend/Resume` (next step). sstrack deletes its track on end of input, SIGTERM/SIGINT/SIGHUP (main loop) and crash signals (handler), and ends with `_exit` (a normal exit crashed in Sony's framework teardown, exit 139); netplayd stops it by closing its input and SIGTERM, with SIGKILL only after 3 s.
+
+**r27.** On r26 Sony's sound service refused sstrack even right after a restart: Sony's app activates its music source when its database update ends (`AudioSourceMgr … Activated [kSounderMusic]`, `notifyPlayerReady`, `notifyPlayState(kPause)`) and PlayerService then holds `TK_MUSIC`. The app's music player controller is named `MusicPlayerNode` (`QString::fromAscii_helper` literals in HgrmMediaPlayerApp at 0x3e61f7; also `LanguageStudyNode`, `SensMeNode`). A `PlayerService::getPlayController("MusicPlayerNode")` from another process creates a separate controller (`Suspend` answers 5, the app's track stays); that controller was never deleted, and when Sony's player next played, Sony's `fr_job` restarted the Walkman. That route is dropped; sstrack is rebuilt without it. USB: with the screen off the kernel's autosleep suspended with USB connected (`[AUTOSLEEP] pm_suspend`, `usb usb1: bus suspend`, `BQWMP: PHY off`, the gadget's functions disabled, `icx_usbconn … DISCONNECT`); netplayd now holds the wake lock `patchman-usb` while `/sys/class/android_usb/android0/state` is `CONFIGURED` (re-read on every pass of its loop). The drop seen once with the screen on, about 216 s after start-up, is Sony's `UsbMgrServiceFw` rebinding the gadget (mass storage, adb) once.
+
+**r28.** The track hand-off and the side buttons, from inside Sony's app. `libpm_apphook.so` (`native/apphook.cpp`, built by `native/build.sh` without an SDK, looking every Qt and Sony function up with `dlsym`) is preloaded by the launcher into the modified player only; there it drops itself from `LD_PRELOAD`, so the app's child processes do not load it (they did in a first test and re-created its FIFO). It wraps two libQt5Core functions the app imports: the string `QObject::connect` (FunctionMgr's constructor connects its own `reqSlelctFunction(FunctionId)` to `onReqSelectFunction(FunctionId)`, and three objects connect `keyEventSignal(HardKey, HardkeyEventType)`) and `QMetaObject::activate`; both pass everything on unchanged except what is described here.
+
+- *Functions.* `kFuncMusicPlay` 0 … `kFuncBtReceiver` 6, `kFuncNone` 7 (the app's own name table, `FuncControlImpl`). `onReqSelectFunction(kFuncNone)`, invoked with `Qt::BlockingQueuedConnection` (no registered argument type needed), inactivates the music player (`FunctionMgrInActiveWaitingState … function(7)`, `EnterFuncMode(7)`), which frees `TK_MUSIC`: sstrack's `CreateTrack` succeeds (tested). Back to 0 the app reactivates `kSounderMusic` paused on its song (`notifyPlayerReady`, `notifyPlayState(kPause)`). The app stores the function through `FuncMgrService::SetBootFuncMode` (DmpConfig), so after `notifyChangeFunction(7)` the hook calls `SetBootFuncMode(0)` itself (libFuncMgrService.so; its client object is empty). While FunctionMgr is busy — its database update (`state(3)`, `FunctionMgrLifeCycleConfirmState … SelectFunction() is not execute`), a memory card being mounted with Sony's "SD card was not removed safely" dialog open — selections answer 2 and are applied later; a keeper thread asks for the music function again every 2 s until it is back. After its database update ends and when its screens go back to the player (`[EndUpdateDB]`, `[Back]`, `[SettingTop]->…`), the app emits `reqSlelctFunction(0)` itself; while netplayd holds the track that emission is held back. `reqSelectItem` / `reqSelectSounder` (a song or SensMe channel picked) are not: the hook first writes `yield` for netplayd and waits up to 1.5 s for sstrack to end. netplayd asks for `none` before sstrack opens (about 100 ms on the player) and for `music` 1.5 s after the last sony output closed.
+- *Keys.* `HardKey` 4 play/pause, 5 next, 6 previous; `HardkeyEventType` 1 press, 2 short release, 3 long press, 5 repeat, 4 end of a long press (logged with keys injected into `/dev/input/event4`, codes 28, 106, 105 as in Wampy's GLFW patch). While netplayd says `keys net` (something playing, paused or loading), these keys' emissions are not passed on (the relays never see them) and a short press becomes `toggle` / `next` / `prev`, a long press or repeat of next/previous `seekby ±5`, written as `/tmp/patchman-net/app-N` files that netplayd reads like the QML's `cmd.N`.
+- *Tested on the player* (2026-11-29, the same files installed by hand): YouTube Music started about 60 s after a restart played through `sony` (Sony's processing) while Sony's database update ended and its request was held back; next, pause (Sony's player had its track 1.5 s later), resume (track back in 100 ms), hold next (five `seekby 5`), stop. A first try of holding back requests together with the SD-card dialog left the app answering 2 until the dialog was closed; the keeper thread covers that case.
+
+**r29.** Installed r28 on the player: YouTube Music through `sony` with the app on `kFuncNone`, side buttons (next, pause, resume, hold next, previous) as above. A resume 5 s after a pause found the app still reopening Sony's player from the pause's hand-back: `none` was answered 2 and the app stayed on its music function (the track was still free, since a reopened player takes `TK_MUSIC` only when it plays, so sstrack got it). The keeper thread now also asks for `kFuncNone` again every 2 s while netplayd holds the track, and `reqSelectItem` / `reqSelectSounder` make room whenever netplayd asked for the track, not only once the app is on `kFuncNone`.
+
+**r30.** On r29 the owner saw Sony's database update loop. Every `EnterFuncMode(7)` is followed at once by `AppSystem trigger 9` → state 3 (`StartUpdateDB`), and the way back by error `kMid0049` (the "SD card was not removed safely" dialog), `[UsbConnect]` (the USB mass-storage page, a computer being connected) and `AppSystem trigger 12` → another update; `exfatfuse` was restarted (the SD card handed over and back). The app treats `kFuncNone` like USB mass storage. A pause and resume switched twice, and the keeper's retries during the updates chained them. With the hook idle the triggers stopped (24, unchanged over a minute). r30 removes the function switching from the hook and netplayd: sstrack is used when the track is free, otherwise aplay as in r27. On the installed r30 sstrack was refused (`CreateTrack err 1`) without Sony's player having played: the times it got `TK_MUSIC` on r28–r29 were after the function switches, which reopen Sony's player without its track until it plays, and after Sony's player was stopped by a database update. Installed r30 (2026-11-29): side buttons (play/pause, next) worked, Sony's update triggers stayed at 8 over two pauses and resumes, output `hw:0,0`. The hook keeps the side buttons and, while sstrack runs, stops the network player when a song is picked in Sony's player. `/data/sony-peq/runtime/netplay.conf` had `sound_service=off` set by hand on the player meanwhile; it is removed again after r30 is installed.
+
+**r31.** The track at the player level. `PlayerService::GetInstance()` in the app's own `libPlayerServiceClient.so` lists three controllers, named `StandardPlayer`, `SensMePlayer` and `LanguageStudyPlayer` (not `MusicPlayerNode`). `PlayController::Suspend()` on `StandardPlayer` freed `TK_MUSIC` and `Resume()` took it back, but under the app (a play while suspended gave `track_error:1` and dialog `kMid0000` before the app reopened the player). The app's own route: each audio player's facade connects its signals `reqOpen(TrackSequenceModel*,PlayState,int)` 0, `reqClose()` 1, `reqSuspend()` 2, `reqResume()` 3, `reqPlay()` 4, `reqPause()` 5, `reqPlayPause()` 6, … to its own `OnReq…` slots (the player thread); the app suspends that way during its database update (`AudioPlayerImpl` state 11 or 5 → 1, `OnNotifySuspendedService error : 2` from StandardPlayer) and resumes after it (1 → 5, paused on its song). The hook finds the facades from `connect(x, "2reqSuspend()", x, "1OnReqSuspend()")` (the first is StandardPlayer's: it emits `reqOpen` at start-up and Sony's play/pause goes to it) and emits `reqPause` + `reqSuspend` on `release`, `reqResume` on `restore` (`invokeMethod(…, Qt::DirectConnection)` on the signal from the hook's thread; the connection to the player thread is queued). While the track is the network player's, any other request from the app to a player (open, play, play/pause, seek, next, …) makes the hook write `yield`, wait for sstrack to end (450–550 ms measured) and resume Sony's player before it passes; the app's own `reqResume` is held back while the hook has the player suspended, and `reqClose` ends the hook's suspension. netplayd asks for `release` when sstrack is refused and tries it again (100–600 ms steps), and for `restore` 1.5 s after the last sony output that played closed. Tested on the player (same files installed by hand): Sony's player playing, YouTube started → Sony paused and suspended, YouTube through `sony`, Sony's level meter moving with it; pause → Sony's player had its track 1.5 s later; resume → suspended again; pause and resume 1 s apart → no hand-back; Sony's on-screen play while YouTube played → YouTube stopped, Sony played its song; Sony's update triggers unchanged (3) for the whole boot. The hook's `flush` command flushes the app's buffered log (stderr) for tests like these.
+
+**r32.** Installed r31: Sony's player playing, YouTube started → `sony`; pause → Sony's player had the track again; but the resume 5 s later fell back to `hw:0,0`: sstrack's `CreateTrack` was not refused but left unanswered past netplayd's 3 s (Sony's player had reopened 3.5 s before), so netplayd never asked for `release`. netplayd now asks for `release` before every sstrack start and retries on a refusal or no answer, and gives an sstrack that never answered 8 s (not 3) to end before SIGKILL, since one killed inside its track request could leave the track allocated. Also seen: `AppSystem trigger 0` (not a database update) with the app suspending its own paused player (5 → 1).
+
+**r33.** Installed r32: DSEE HX confirmed by the owner (switching it off and on interrupts the song for a moment, as on Sony's own player). Changes from the owner's list:
+- *A skip left the end of the last song audible.* netplayd keeps one sony output across songs of the same rate; up to about 0.6 s of the old song was still queued (the pipe, up to 64 KiB, and the sound service's queue, `GetTrackEnvironment` reporting 40960 bytes). sstrack now flushes on SIGUSR1: it reads its pipe away without waiting, calls the track's `Drop` (vtable +0x2c) and `Start` (+0x10), and prints `flushed DROP START` (`flushed 0 0` on the player; writing went on normally). netplayd flushes on next, previous, a jump in the queue and a seek, not at a natural end; aplay outputs are restarted instead. (Android's toolbox `kill -USR1` sends signal 0 — use `kill -10` when testing by hand.)
+- *Now Playing answered a tap a second or two late.* The page read state.json once a second; netplayd's loop slept a second while playing and was not woken by the player thread; a pause closed the output before saying "paused"; and only the text before `"pos"` was compared to decide whether more than the position had changed (fields after it waited up to a second). Now: the page changes its own state at once on a tap (play/pause, shuffle, repeat are kept over netplayd's older readings until netplayd agrees or 2 s pass), reads six times at 150 ms after each command and every 0.5 s while active; netplayd's loop wakes every 0.2 s while playing, paused or loading, says "paused" before it closes the output, and compares the state without the position's value.
+- *Shuffle and repeat.* `shuffle on|off` reorders the queue after the current song (Fisher–Yates) and keeps the order before, to put it back (stable, songs added since stay after); a new queue with shuffle on starts with the chosen song and shuffles the rest. `repeat off|one|all` (Sony's RepeatMode numbers 0, 1 track, 2 all): one seeks the same stream back to 0, all wraps the queue and stops Autoplay and radio from adding songs. Both in netplay.conf. Now Playing draws them as Patchman draws them on Sony's player screen (r34: the same canvas paths as `src/ui/controls/ShuffleButton.qml` and `RepeatButton.qml`; Sony's own `btn_audio_play_…shuffle/repeat_…` images, plain and `hp_amp`, are an older style Patchman replaces — extracted from the app, they are a swirl and a U-turn arrow).
+- *Up next as Sony's playing list* (the "scheduled list" screen, `ic_music_play_scheduled_list_current_contents_indicator.png`): titled "Up next" (Sony's own title, string 020030, is translated only in its own file's QML context; from Patchman's file it showed "020030" on the player), rows 84 + 1 px with the number, the title (L) and the artist (S), the current song's format and every song's length on the right, Sony's indicator under the current song's number, `list_full_pressed.png` and the right-hand fade masks; Autoplay as the list's footer.
+
+**r34.** Installed r33 on the player: pause shown in state.json 0.46 s after the command and resume (through `sony`) 0.76 s after; next, seek (60 → 63.7 s) without a flush complaint; shuffle on reordered only the songs after the current one and off put back the exact order; repeat and shuffle kept in netplay.conf. Seen on the screen: the plain `btn_audio_play_shuffle_…` / `…repeat_…` images are a different style from Sony's player screen (crossed arrows, a rectangular loop), and the list's title showed "020030". r34 titles the list "Up next" and switched to the `hp_amp` image set, which turned out to be the same artwork (installed and seen on the player).
+
+**r35.** Sony's own `btn_audio_play_…shuffle/repeat_…` images, both sets, are a swirl and a U-turn arrow (extracted from the app binary's resources: PNGs of 65×110 and 65×61). The crossed arrows and rectangular loop on Sony's player screen are Patchman's own (`src/ui/controls/ShuffleButton.qml`, `RepeatButton.qml`, canvas paths, used when not in Sony's simple mode — only the headphone-amp screen uses simple mode). Now Playing draws the same paths.
+
+**r38.** *The screen stayed black after it went off during network playback* (reported on r37: "the screen goes off and never turns on again"; music went on, no button worked until a restart). Caught live on the player and then reproduced at will: YouTube through `sony`, the screen times out (PowerService `SetStatus: kPartialWakeup`), and from then on no power press brings `kPowerOn`; a USB plug or unplug does (PowerService's own path). Nothing was hung (every Sony thread idle in poll or futex; no late_resume started after a press, while the USB-triggered one ran its whole chain; the wlan hooks only log "Skip", `CFG_SUPPORT_WOWLAN` off). Sony's app log (its stderr, kept by the launcher in `/data/sony-album-test/run/player.log.part`; the newest 4 KiB is still in `busybox head`'s buffer, readable from `/proc/<pid>/mem`) shows why. 10 s after the screen goes off with nothing of its own playing, PowerSave's AutoSleepTimer fires (`AutoSleepTimer up`, `suspend`, `AppSystem state change 1 -> 2`, `SystemResumeImpl Suspend()`) and AudioSourceMgr waits for every audio source to stop; normally Sony's player thread logs `AudioPlayerImpl State Change 5 => 1`, then `kSuspend woke up`, FunctionMgr `Suspend()`, `OnSuspend`, and PowerService `kWarmSleep`. A player the hook had already suspended (r31) makes no transition, so the sequence never finished: the app stayed half asleep, and each press logged `Power Key event` and `ResumeProcess()` with no effect. Sony's own playback avoids the timer by voting through PowerSave's `onPowerSaveNotify(PowerSaveTrigger)` slot, which the music source's `PowerSaveNotify` signal reaches: trigger 39 when it plays (`index:1, trigger:39, onoff:0`, and the timer logs `not start:disable`), 40 when it pauses. apphook now finds PowerSave by its string connect and, on the app's main thread (at the next signal the main thread emits when the decision is made on the hook's thread), votes 39 while it has Sony's player suspended (1.5 s after `release`, after the pause's own 40) and 40 when it gives the player back, unless Sony's player has voted itself since; a 40 from Sony while the hook holds is answered with 39 again. The hook's state file adds `sleep held|sony`. Tested on the player (2026-11-29): r37's hook stuck on the first try (screen timeout at 17:18:54, presses at 17:19:16 and 17:19:24 ignored); with the r38 hook three timeouts during YouTube playback each woke on the press 20 s later, the AutoSleepTimer logging `not start:disable` at each.
+
+**r39.** *Now Playing as Sony's player screen* (asked on r38 over many rounds; each round installed file by file and checked on the player, 2026-11-29).
+
+- *Swipes.* Swipe right for Up next (sliding in from the left), left for Favorites (`FavoritesView.qml`, `library/favorites`, from the right). The first try often sprang back: the drag counted as sideways only after 16 px, so the list under it took the press; the release speed came from the last move alone; and it had to reach a quarter of the width. `Swipe.js` now locks the direction after 10 px and measures the speed over the last 100 ms; a sixth of the width, or a flick of 24 px at 0.3 px/ms, is enough. `SwipeArea.qml` (`preventStealing` once sideways) covers the panels, their rows, their context buttons and Up next's Autoplay bar, which passes taps through. The lists are sized to their rows by count: an empty ListView area swallowed swipes, and `contentHeight` looped. No scrollbars. Now Playing and the panels settle without animating when the page opens.
+- *Up next.* Every row has Sony's context button: Play next and Remove from Up next (not the current song), favourites. netplayd's `queue-edit INDEX KEY next|remove|move TO` and `fav-q INDEX KEY` (the key, the video id or address, finds a song that moved since the page read the queue) run on the player thread (`Cmd::Edit`, `edit_queue` and `move_queued`, unit-tested); the play loop takes the current index from the player after each song, as a move or a removal before it shifts it. `queue.json` rows carry `fav`; state's `qv` counts changes that keep the length and position (a move, a favourite), so the page reads the queue again. Drag and drop: a row held still for 450 ms (SwipeArea's `holdable`) is lifted (it pops to 104 % on a lighter surface with an outline and a shadow, the others dim to half), follows the finger, the others make room (120 ms), the list scrolls near its ends, and the drop moves it at once on the page and in netplayd (`move`); a refresh is not applied while a row is held.
+- *Sony's navigation buttons.* Catchers like r25's Back now cover Library (while the page is open on Home, or while Sony waits under Now Playing for a page of Home's: Sony's enabled image; it closes the page, after Sony is back on Home) and Options (while Now Playing is in front, and on Sony's sound effects). The go-to-player catcher draws Sony's disabled image while Now Playing is in front. Sony's `screenController.screenID` does not notify bindings: Home is read at each placement. A catcher that stands aside puts Sony's image back (Library's stayed hidden on Sony's player screen).
+- *Sony's option menu.* Now Playing's Options opens Sony's own option menu: `dialogManager.open("kMid9211", "", "", model)`, as Sony's navigation bar opens its player's options, with a QtObject that has the methods Sony's OptionMenu (and Patchman's patch of it, `patches/qml/60eaae.json`) reads: `count`, `level`, `listData`, `listIndex` (from 100: Patchman's Go to row is 3), `parentIndex`, `type`, `coverIcon`; the choice comes back through `dialogManager.selected(listIndex)`. Rows: Sound settings (an equalizer-sliders icon drawn as Sony's option icons are, 66 × 88, a data URI, since Sony has none), Show/Hide level meter (`ic_option_select_player_style`), Settings (`ic_option_settings`). Sony's menu is narrow and one line a row: the labels are short (the first ones were cut off). On Sony's sound effects the Options button opens Sony's menu for the effect with Settings added: Sony's own model (its navigation bar's `optionMenuModel`) passed through row by row, a row of Sony's going back as the bar's `option(listIndex)`, Patchman's from 200.
+- *Sound settings, and Now Playing in Sony's player screen's place.* Sony's sound effects (`…FromPlayer`) are reached only from its player screen (SwipeUp, or the screen dragged up); its grid (`gridArea`, 3 × 3 cells) is animated by a YAnimator on the render thread, so `gridArea.y` changes only at the end, and on the effects Sony's screen area is 536 px instead of 706 (its mini player under it) with the effect drawn over the player screen. Tried and dropped on the player: Settings ▸ Sound settings (a detour); `DoAction` hops with the page put back (Sony's player screen showed); a picture of the page over Sony's screens following `gridArea.y` (it stopped mid-air); a fade (slow). What works: the page's picture (a ShaderEffectSource of the page, a still, refreshed as a slide starts; `on`, not `visible`, keeps the page hidden, as Sony hides the screen it is in when its settings window shows) is put into Sony's player screen's item in the grid, where the page is on screen, so Sony's own slides move it frame by frame and Sony's screens cover it as they cover the player screen. While Now Playing is in front Sony waits on its player screen under it (SwipeUp from Home, NowPlaying from lists, half a second after Now Playing comes; SwipeDown when it goes), not drawn (its cell hidden, again after Sony's own layout). Now Playing dragged up moves Sony's grid with the finger (`gridArea.y`, the picture in the player cell, the effect coming up under it); let go past a quarter (or flicked) Sony's own SwipeUp finishes it from where the grid is (its finishSwipe animates from `gridArea.y`); short of it, it slides back. Options ▸ Sound settings is Sony's SwipeUp at once. Back (Sony's Back, go-to-player, or the effect dragged down) is Sony's slide down; on the player screen the page is itself again. A swipe up on Home (`startedSwipe(2)` with the network player owning the output) puts Now Playing's picture into the lower cell, Sony's player screen, as it comes up. Settings: Sony's SettingTop from its player screen with the picture in it (from an effect, down to the player screen first); Sony's Back from its settings comes back to Now Playing; Library from them takes the page away. The page takes the navigation bar's height even while Sony hides the bar in a transition (it took 72 px for 40 coming back from Sony's settings).
+- *Sony's mini player.* Sony's music window shows a bar on Home and under the effects (`basicPlayerControls`, qml-dump 0x5ec469, fed by Sony's player). NetMiniBar.qml goes into each one found (a child filling it, z 100, so it moves, resizes and fades with it, under Sony's dialogs) and shows the network player's title (Sony's SCmnMarquee) and buttons while the network player has the output, on Home and the effects. Its touch area filters its children (a vertical drag on a button is taken over) with a plain area under the content: a press where no button is was otherwise not accepted and reached Sony's bar. On Home a swipe up on it, or a tap on its title, is Sony's SwipeUp (Now Playing comes up as above). The shuffle, repeat and loading mark are files of their own, shared with Now Playing.
+- *Level meter.* netplayd measures its own PCM (`meter on`, `<ui dir>/level`, 0.55 s late), which is before Sony's sound processing. Sony's meters are fed by Sony's AudioAnalyzerService (a daemon, `hagodaemon AudioAnalyzerService`, init's hagoromo16): while started, SoundServiceFw's master renderer copies what it writes to the DAC to `libaudiohal-analyzer.so`, which streams it to the daemon; in level mode each listener gets the L and R peak per 1/rate s (full scale 2^31 − 1), delayed to match the output. `native/pmlevel.cpp` (built by `native/build.sh` against `libAudioAnalyzerServiceClient.so` and the device's libm) is started once by netplayd and stays for the session (a client's end or a removed listener makes the service drop results for every client, Sony's app included, which adds its listener once); it adds its listener once, starts the shared session when told `on` through the FIFO `<ui dir>/level-cmd` (netplayd: while the meter is on and the sound goes through Sony's sound service), sets level mode and 20 Hz only when its Start started the session, stops it only then, and starts it again after 1.5 s without levels; it writes `<ui dir>/level-dsp` ("L R" dBFS), removed when it has none. DigitalMeter.qml reads `level-dsp` and, without it, `level`. On the player pmlevel's levels were in netplayd's range (no calibration offset seen). Never call the service's Terminate (the daemon asserts and is not restarted). The sysroot for `native/build.sh` needs `libAudioAnalyzerServiceClient.so` and `libm.so.6` (the boot ramdisk's `libm-2.23.so`); `libcxxrt.so.1` and `libgcc_s.so.1` are its other needs. The full findings: the session notes' `zx300-audio-analyzer.md`.
+- *apphook: Sony's analyzer.* The session is shared: with pmlevel's running, Sony's Start answered 1 ("started already") and Sony's app treated that as fatal (AudioAnalyzerImpl "error Start.", ErrorAdmin kMid0152: "An error has occurred … restart", as Sony went to its Digital Level Meter screen under the page). The hook wraps the wrapper's `Start`, `Stop`, `SetMode`, `SetCalcSamples`, `SetPassband` and `SetUpdateRate` (the app imports them dynamically): while the network player has the track (the hook has Sony's player suspended) Sony's meter screens cannot be seen, so their calls are answered without being made (no analyzer copy in the sound service for a hidden meter; Sony's Stop then leaves pmlevel's session alone); otherwise "started already" is answered as a start (Sony's listener is set before its Start, so its meter gets the running session's levels).
+- *Navigation bar.* Sony's navigation bar is 72 px again: Patchman v1.5.1's edit of it (resource 0x5ef44c, `patches/qml/5ef44c.json`) set 40. `make-patches.py` adds the change on top (`targets/nw-zx300/patches/5ef44c-navigation-bar.json`, an uncompressed resource in its 2759-byte slot). Sony's windows size their screens to the space above their footer (mini player and bar; `screenController.reconfigureScreen()`), so Sony's screens follow. Sony's own status bar is 54 px in stock too; Patchman's 40 px bar gave Sony's fixed-layout screens 32 px more, and two ran into the bar at 72 (56 was tried: no better): the sound effects (laid out from the top, the window's page dots 10 px over the mini player) and USB DAC (its parts stacked from the top). The mini player (0x5ec469, on top of v1.5.1's edit; `5ec469-mini-player.json`) uses Sony's own dispMode 1 (its buttons, 110 px, without the 48 px title row) on the `…FromPlayer` screens, read from screenController's `screenIDChanged`/`updateScreen` (its screenID does not notify bindings); the USB DAC screen (0x679458, not edited by v1.5.1; `679458-usb-dac.json`, whole-line comments dropped to fit its 2612-byte slot) gives its AVLS row no height while the mark is hidden and its meter a 4 px margin, not 12. The player built from the overlay (17 + 2 resources) equals the one tested on the player (`1a87f96d…`).
+- *Power menu.* Holding the power button makes Sony open dialog 0124 (`DialogManager::open() for cpp`), an OkCancelDialog with Sony's text 010096 (context QObject: "Power off? … hold 8 s to restart"); OK powers off. `ui/net/PowerMenu.qml`, put by NetHome into Sony's dialog host (`qrc:/framework/Dialog.qml`, found as the layer the page already keeps above it), stands in for it while the host's state is OkCancelDialog with that text (`qsTranslate("QObject", "010096")`): Sony's box drawn the same way (popup_area_center_4r, btn_popup_2button_left/right), Restart and Power off. Sony's own box (the host's Loader) is hidden by a binding to the menu's state, set once: hidden afterwards it showed for a moment, as the host's state is told before its Loader makes the box. Power off emits the host's `accepted()`, which Sony's DialogManager (`acceptedSlot`) takes as OK. Restart writes `reboot` to the hook's FIFO (`/tmp/patchman-app/cmd`); the hook calls `pst::services::funcarch::powermgr::GetPowerMgrServiceClient()->Reboot()` (`libPowerMgrServiceClient.so`; the power manager runs as root; its FactoryReset, beside it, is never called).
+- *Volume keys with the screen off.* With the screen off they did nothing while the network player played; Sony's app logged `AppSystem key filter[1] 3, 1` for each press. The filter (in AppSystemStateManager, called only from `AppSystem::keyEventSlot`, which HardkeyModel's `keyEventSignal` reaches) logs only what it drops. In AppSystem's running state (1), any key passes when the screen is on (Display asks DisplayService) or when the current audio source plays (`AudioSourceMgr::GetCurrentAudioSourceBase()`, StandardPlayer's play state); otherwise only a few keys pass. Passed keys go out as AppSystem's own `keyEventSignal` to BridgeModel and the KeyReceivers; `VolumeController::keyActionSlot` turns HardKey 2/3 (actions 2/3, 15/16 held) into `VolumeService::Increment/DecrementVolume(1)`. The hook keeps StandardPlayer suspended while the network player has the track, so with the screen off the volume keys were dropped. The hook now finds AppSystem and HardkeyModel (the connect of `keyEventSlot(dmpapp::HardKey, dmpapp::HardkeyEventType)`) and Display (the sender and receiver of `executeSetLcdValidate(const bool)`). It follows the screen through Display's `notifyLcdValidate(bool)`. When HardkeyModel sends key 2 or 3 with the screen off and Sony's player suspended, the hook emits AppSystem's `keyEventSignal` with the same arguments, as the filter does when it passes a key. The screen does not wake for it. Crossing Sony's volume limit opens its warning dialog, as it would for Sony's own player. Checked on the player: volume changes with the screen off. (Disassembly notes: the session notes' `zx300-volume-screen-off.md`.)
+- *Smaller (late) changes.* Library from Now Playing: Sony's SwipeDown with the page's picture in the waiting player screen, as Library on Sony's player screen slides. The YouTube Music page draws Sony's `separator_main.png` above the navigation bar, as Sony's lists do. Its Home tile is YouTube Music's mark (a disc with a ring and a play triangle cut in it; `native/gen-net-icons.py`).
+- *Library to Home: Sony's fade.* The transition table (`ScreenSettings.json` `effect`) gives everything but the player's swipes Sony's default "fade" (USB DAC and the Bluetooth receiver have a picture of the function switch of their own, 0x5fc45d). Within a window that is TransitFaderAnimation's faderScreenAnim (0x613474): 100 ms, the screen leaving fading out (Easing.OutCirc), the next one shown only at the end. Filmed on the player at 60 fps (Library from Sony's Folder list): the list is black two frames after the tap, the screen between the status bar and the navigation bar stays black (the mini player too), and Home is there at once about 230 ms after the tap. Library from the page (and the DLNA page's Library icon) now does the same (`fadeToHome`): a black curtain over Home, under the page; the page fades out over it in 100 ms (OutCirc); 130 ms later both go at once. The page takes no touches meanwhile. It was hidden at once before (Home with no transition).
+- *Nothing over the navigation bar; the pull without shaking.* The page sits above Sony's navigation bar in Sony's main window, and Now Playing slides up from the page's bottom edge (and is pulled down past it), so with the page unclipped it was drawn over the bar during the slide. The pages clip now, as Sony's grid clips its screens. The pull-down shook: Now Playing's drag area measured the finger on Now Playing, which the pull moves, so each move took the finger back by the pull (the test: 10 px where the finger went 50). The finger is measured on the screen now (`mapToItem(null, …)`), in Now Playing and in SwipeArea (Up next and Favorites move with their own swipe the same way).
+- *No view count.* YouTube writes a row's byline in the language asked for (Sony's), so "FLAVOR FOLEY • 525万回視聴" left the views as the album: netplayd only knew "plays", "views", "likes". `split_byline` now knows the kind ("曲", "歌曲", "노래" …) and counts (a number with 回, 次, 회, 視聴, 再生, 觀看, 播放, 조회 …) in those languages, and a song queued before has a count as its album dropped (YouTube songs only).
+- *Smaller changes.*
+  - The artwork is bigger (330 px; 252 with the meter) and so is the title (Sony's LL size).
+  - The format and "Sony sound processing" line is gone; only a playback error shows there.
+  - The play button shows a spinner while a song loads.
+  - The Recently played and Favorites icons are drawn on a Canvas: a clock with a back arrow, and a heart traced as x = 16 sin³t, y = 13 cos t − 5 cos 2t − 2 cos 3t − cos 4t.
+  - The YouTube Music page hides Sony's top-left icon (`visibleMusicLibraryTopicon: false`).
+  - The digital level meter's file read is dropped if its page closed meanwhile.
+- *Qt 5.3 against the tests.* `DigitalMeter.qml` used `SCmnLabel` without `import "qrc:/parts"`; the Qt 5.15 tests map every qrc folder to the stand-ins, so the page failed only on the player. `prepare-net.py` now checks the imports for Sony's types it knows (SCmnLabel; SCmnMarquee needs both qrc:/parts and qrc:/components), and NetHome writes a page's component errors to `net-diag.txt`. Item's `left`/`right` are FINAL in Qt 5.3 (`levelLeft`/`levelRight`). QML ids are not properties of the root (`home.soundGuard` was undefined). `tst_net` (33 tests) has stand-ins for Sony's swipe grid (cells, `baseY`), screen controller (`startedSwipe`, `lowerController`), dialog manager (`open`, `selected`) and mini player.
+
+## DSEE Ultimate (r36)
+
+**Where it is on the ZX500.** NW-ZX500 firmware V4.06.00 is "NWWM", a 0x7c-byte text
+header (hash, size), a 16-byte IV-sized gap at 0x80, then AES-256-CBC (key = the first 32
+characters of the 48-character firmware key, IV = the last 16) of a signed Android A/B OTA
+ZIP; `payload.bin` (CrAU v2, full operations: REPLACE, BZ, XZ) holds the partitions.
+`tools/zx500-dsee.py` decrypts only the blocks it needs (CBC decrypts any block from the one
+before it), reads the vendor partition and checks two files against pinned hashes:
+`lib/hw/audio.primary.icx1295.so` (32-bit Android 9 audio HAL, 2,390,608 bytes) and
+`etc/DseeAi_ICX1295.bin` (60,000 bytes). The HAL's effect processor names the filter
+`izm_dsee_ai`; its engine is the C API `EffectInitDPFDSX`, `EffectSetParamDPFDSX`,
+`EffectExecuteDPFDSX`, `EffectGetDelaySizeDPFDSX`, `Update`, `Reset`, `Finalize`, `GetParam`,
+`GetVersion`, around `dsx_*` (the DSEE engine), `libnn_*` with `SequentialModel` and its layers
+(convolution, FFT, pooling, ELU/ReLU, linear regression) and `get_ai_cfg`. The model file is
+byte-identical to Walkman One for ZX300's `DseeHxCustom_Mode_0.bin`; the ZX300's own engine has
+no network code and uses only its first 1,536 bytes as a parameter table.
+
+**Why it runs on the ZX300.** The call graph from the nine entry points (every direct call,
+PLT stubs of the HAL's own functions included) reaches 15 imports only: `powf`, `log10f`,
+`log10`, `floor`, `sqrtf`, `cos`, `sin`, `expf`, `__aeabi_memcpy/memclr/memmove` (4/8),
+`__stack_chk_fail`, `raise` (division by zero) and the data `__stack_chk_guard`. It has no
+ARMv8-only instruction (the HAL is built for ARMv8 AArch32; its one `vrintx` is in the vinyl
+effect), no TLS, no system calls, and takes all memory from the caller. The HAL is soft-float
+(`e_flags` 0x5000200), the ZX300 hard-float: the math imports are bridged by functions
+declared `__attribute__((pcs("aapcs")))`, which take core registers and call glibc. The entry
+points take integers and pointers only.
+
+**Loader** (`native/dsxload.h`). Maps the PT_LOAD segments, applies `DT_REL`, Android's packed
+`DT_ANDROID_REL` ("APS2": SLEB128 groups, REL flavour) and `DT_JMPREL` (RELATIVE, ABS32,
+GLOB_DAT, JUMP_SLOT), binds the 15 imports to the bridges, the other 300 to a trap (functions)
+or a zero block (data), flushes the caches and runs no constructors. The HAL loads in 20 ms.
+
+**Shim** (`native/dsee.cpp`, `libpm_dsee.so`, 12 KB). Patchman's `hagodaemon` wrapper already
+preloads `sony-peq/preload/<Service>.so` for a service (`sony-peq-wrap.c`); the shim is
+installed as `sony-peq/preload/SoundServiceFw.so`. `libSoundServiceFw.so` (DseeHxCustom.cc)
+calls its engine through PLT slots (`EffectInitDSX`, `SetParamDSX`, `ExecuteDSX`,
+`GetDelaySizeDSX`; Reset, Update and Finalize call each other through the PLT too), so the
+shim's nine `Effect*DSX` win and reach Sony's with `dlsym` on the library's own handle. Sony's
+engine is always called and kept configured.
+
+- Both engines take the same 72-byte header (`check_dsx_param`, `copy_dsx_param`): mode
+  (≤3), channels (ZX300 ≤10, ZX500 ≤24), input and output rate (1×, 2× or 4×), source codec,
+  codec rate, VBR flag, bitrate, then the `.dcfg` words (ZX300 `HP_ICX1277`: 0,0,0,1,2; ZX500
+  ICX1295: 0,0,0,1,1) and four zero words. The ZX300 appends a 1,536-byte mode table
+  (`DseeHxCustom_Mode_N.bin`, 0x648 bytes in all), the ZX500 the 60,000-byte model
+  (0xeaa8 bytes). The shim sends Sony's header with mode 3 (what the ZX500's
+  `DsxParam::ResolveLibConfig` always sets; mode 2 also runs a network, mode 1 is refused)
+  and the model.
+- Frames: the ZX300's DSEE HX filter sends interleaved float32 (`frame[0]` input,
+  `frame[0x28]` output, u16 channels @0x50, u16 length @0x56, format 1 @0x5b, interleaved 1
+  @0x5c; 512 samples at 44.1/48 kHz, 1,024 at 88.2/96). The ZX500 engine takes 24 input
+  pointers @0x08, 24 output pointers @0x68, channels @0xc8, length @0xcc, writes the output
+  length @0x14c, and works in 64-sample blocks: the shim de-interleaves, runs, re-interleaves.
+- Instance memory: 178 KB used of the 256 KB given (the engine checks ≥ 75,000 bytes and keeps
+  sizes at 0x1e74c); the scratch buffer is not touched. Delay: 6,420 output samples at
+  176.4 kHz (DSEE HX: 276), reported through `GetDelaySizeDSX` so Sony's filter trims it.
+- The switch (`/data/sony-peq/runtime/dsee-ultimate.txt`) is read when Sony configures a track
+  and every 64 blocks while it plays; on → the ZX500 engine is configured from the last header,
+  off → Sony's. Any refusal or error goes back to Sony's engine until the next track.
+- Found in emulation: the stored header was a byte array after three `bool`s, and reading it as
+  words faulted (SIGBUS, unaligned `ldrd`) when the switch was turned on in the middle of a song.
+  It is stored as words.
+
+**Measured** on the ZX300 (2026-11-29, r35, `/tmp`, cpu0 at 1.04 GHz, hotplug governor), 10 s
+of 44.1 kHz stereo upscaled ×4: ZX500 engine 2.98 s CPU (mode 2: 1.56 s); Sony's DSEE HX 1.15 s;
+through the shim 3.01 s, switched off 1.15 s. In ARM emulation with the ZX300's own libraries,
+both engines raise the content above 17 kHz of a signal cut at 16 kHz by about 8 dB.
+
+**Screens** (resources 0x649c14, 0x66ee00, 0x678bb6). Settings gets a Sony checkbox row after
+Sound Settings (`ui/dsee/DseeRow.qml`). With the switch on, Sound Settings names the DSEE HX row
+"DSEE Ultimate™" with On/Off only, and the DSEE HX page (`ui/dsee/DseePage.qml`) takes the
+ZX500's name and description (SoundEffectApp `ID550038`, `ID550504`, in English, zh-rTW and
+ja), Sony's DSEE AI picture (`qrc:/ic_se_setting_dsee_AI_tutorial.png`, in the ZX300 player)
+and hides the type selection; with it off both are Sony's. The two Sony resources were nearly
+full (2 and 3 bytes of room after recompression): comments are removed (0x678bb6 also inline
+ones), leaving 337 and 101 bytes.
+
+**r37 fixes** (seen on the player with r36). Sony keeps its sound screens alive, so the switch
+state they read when made went stale: `DseeState.qml` reads the file again when its screen is
+shown (`onVisibleChanged`) and every second while it is visible (the state is parented into the
+screen, so it stops while hidden), and never while its own write is on its way. Sony's checkbox
+row (`SettingItemCheckbox`, resource 0x5f01f4) draws its description 376 px wide without wrapping
+and grows to five lines; Sony's own descriptions carry `\n`, so the row uses the ZX500 text with
+line breaks (`DseeText.ROW`: 354, 330 and 352 px at most in English, Chinese and Japanese with the
+player's SST, DFPGothic BIG5HK and SST Japanese fonts at 22 px; Sony's own line measured 280 px on
+screen and 286 px this way). The page keeps the unbroken text: its label wraps.
+
+### Hi-res tracks and Bluetooth (r40)
+
+**Hi-res tracks stay out of DSEE Ultimate.** Sony's DSEE filter (`DseeHxCustom::ConfigureEffect`) asks `CheckAudioInfo(const TrackParam &)` through the PLT whether it takes a track, with its own TrackParam at `this + 0x34` (and nothing useful as `this`). Sony's own answer accepts stereo at 44.1, 48, 88.2, 96, 176.4 and 192 kHz. A TrackParam (laid out by `ShowTrackParam`) has the rate DSEE gets at +0x00 and the source's PreAudioInfo at +0x34: `codec_type`, `bitrate_type`, `bitrate_value`, `f_samp` (+0x40) and `bits_per_samp` (+0x44: 16, 24 or 32, as `Heq::ResolveSrcBits` reads it). Which codecs are lossy comes from Sony's own DSEE table (`ResolveCodecType`, pairs at 0x13fb70): types 2, 5, 6, 7 and 9 go to the lossy classes, 1, 3, 4, 8, 12 and 17–20 to class 16 (linear PCM), and 10 and 11 (DSD) are refused. Anything else is PCM too: Sony's USB DAC route hands DSEE the computer's audio as codec 40 (seen at 96 kHz / 24 bit when Sony activated `kSounderUsbMusic` at start-up), and Sony's USB DAC screen calls such input hi-res; a first rule that listed only the class 16 types let DSEE Ultimate take it. The shim answers no for a track that is not lossy, above 48 kHz or 16 bit (Sony's hi-res, the gold format text) while DSEE Ultimate is on, so Sony's DSEE is not set up for it (`ConfigureEffect` takes the path it takes for a mono track). A track that began with DSEE Ultimate off keeps Sony's DSEE HX until it ends. Checked on the player: "hi-res: no DSEE for this track" for a hi-res track, then DSEE Ultimate at 48 → 192 kHz for the next track (48 kHz, not hi-res).
+
+**Bluetooth sound effects.** Sony's sound service has a switch for sound effects on Bluetooth: `EffectCtrlDmp::SetBtAudioSoundEffect(bool)` (libEffectCtrlDmp.so) sends `filter::master:set:btaudiosoundeffect=on|off` through `SoundServiceImpl::SetParamsFilter(const std::string &)`. The ZX300's app never calls it (only the user's effects arrive, such as `filter::master:set:eqtone,type=1,centerfreq=2`). The shim interposes `SetParamsFilter` (`int f(this, const std::string &)`, called through the PLT; libc++ strings are read by hand and built with libc++'s own `__init`). With the app's first parameter it starts a thread that reads `/data/sony-peq/runtime/bt-effects.txt` every second and sends the switch whenever the file changes ("0" off, anything else or no file on); an `off` from the app is passed on as `on` while the file says on. Sony answers 0. Settings ▸ Sound ▸ Bluetooth sound effects (`ui/dsee/BtEffectsRow.qml`, a Loader line in 0x649c14 after the DSEE Ultimate row) writes the file; `DseeState.qml` reads it with `defaultOn`. The file must be readable by Sony's `system` user: one written from adb as root (mode 600) read as missing, so on.
+
+Which effects run on an output is in each effect's own `std::map<OutputDevice, bool>` (filled by static initialisers; libc++ map: begin, root, size; node key at +0x10, value at +0x14). `UpdateProcCond` looks the table up inline, so interposing `IsAdaptedDevice` would change nothing. OutputDevice numbers, from the EQ's volume tables (`Eq6band::FindVolumeTable` jumps on device − 1 to the Se, Btl, LineOut and A2dp tables, and fails for 4): 1 headphones, 2 balanced (Btl), 3 line out, 4 USB audio (no table), 5 A2DP. The tables: DSEE (0x336c64) 1–3; DC Phase (0x33254c) and ClearPhase (0x330804) 1–2; EqTone (0x3345a4), Eq6band (0x333bf4), Dynamic Normalizer (0x32ff00) and VPT (0x331668) 1–3 and 5. `Filter::IsAdaptedDevice`, used by Eq10band and the Vinylizer, is always true. So on Bluetooth, with the switch on, the EQs, Vinyl Processor, Dynamic Normalizer and VPT apply, and DSEE and DC Phase do not.
+
+Letting DSEE and DC Phase onto Bluetooth (their device 5 entries set in memory) was tried on the player and dropped. On an MP3 over Bluetooth, Sony set DSEE up for device 5 ("dcfg file is not found for current output device [5]. use fallback", the headphone profile), and the sound service restarted the player before DSEE Ultimate was configured. That happened twice: once as the user turned DSEE off while playing, once when playback resumed after the restart. The restart came from Sony's framework in the sound service (its `fr_job` thread restarted the system); neither `pst::base::Abort` nor `AssertFail` was reached. DSEE's ×4 output rate (`ConfigureEffect` computes it inline) and the A2DP path were never meant for each other. With only Sony's own Bluetooth effects, playback over Bluetooth ran without a fault.
+
+For the next fault, the shim writes Sony's fatal checks (`pst::base::Abort`, `AssertFail`, interposed and then called) and the switch's changes to `/data/sony-peq/runtime/pm-dsee.log`, fsynced and at most 256 KB, because `/tmp` and the kernel log (7 KB, filled by the Bluetooth chip's debug lines) do not survive the restart. A diagnostic build also logged Sony's error lines (`pst::log::Print`, level ≤ 3); the release build does not, because formatting every Sony log call in the sound service costs CPU. That is how Sony's own complaint at every start became visible: "DseeHxCustom_Mode_0.bin size is invalid" (Walkman One put the 60,000-byte ZX500 model there), so Sony's DSEE HX runs with its parametric data unset.
+
+**DSEE and DC Phase greyed on Bluetooth.** `ui/dsee/BtState.qml` reads the output from Sony's header: `cassetteMainWindow.cassettePlayerWindow.headerArea.outputType`, the player window's header that v1.5.1's main window (0x611889) exposes and the Audio Path panel reads. The settings screens are not in that window's item tree, so a first version, which searched the tree above the screen for the status bar (the item with `outputTypeText` and `visibleBalanceIcon`), never found it on the player; that search is kept only as the fallback. On Bluetooth, Sound Settings (0x66ee00, a second Loader line) gives the DSEE and DC Phase rows `enabled: false` (Sony's row then greys its text, L3) and the description "Not Supported under Bluetooth Mode". The DSEE HX page (0x678bb6, through `DseePage.qml`, whose Loader now also passes `dseeHxSwitch`) and the DC Phase Linearizer page (0x671aa1, a new Loader line, built like the DSEE page) load `ui/dsee/BtUnavailable.qml`: the switch's `enabled` gets Sony's own condition plus "not Bluetooth", and a panel in the style of Sony's `SrcDirectOrClearAudioDialog` (0x670eb3: the page's background under the header, 480 × 452, a heading at 100 px in LL, the message under it in S/L2, a 100 ms fade) says "Bluetooth Active" and, centred, "This feature is not available under Bluetooth". Sony's own message there (0x670eb3) is centred too: its one `horizontalAlignment` edit, 927 of 936 bytes. The panel takes no touches: the controls under it are disabled instead (the switch, and the type pull-down, passed by `DseePage.qml` or found on the DC Phase page by its `dialogTitle` and `listData`), so Sony's swipes to the next effect and down to the player work over it. A first version blocked touches with a MouseArea, and the page could not be swiped. Sony's own Source Direct, ClearAudio+ and USB messages take precedence.
+
+**Settings lists above the 72 px bar.** Sony's settings screens cap their list at `flickableAreaMaxHeight: 612`, which starts under Patchman's 100 px screen title at y 154 (the title's separator is at y 152–153 on the player). The list ends at y 766, and Sony's screen area ends at the 72 px bar (y 728), so the last 38 px were clipped (seen on Device Settings). Every player resource with the property was found by reading all 689 resources: 612 becomes 574 in Settings (0x649c14, in its existing edit), Unit Information (0x65ba26, in its r36 translation edit, because an overlay resource is applied once per offset), Device Settings (0x65ad72) and 0x66d09b, 0x66db67, 0x66f4ba (`valueflickableAreaMaxHeight`) and 0x690cf7 (new resources). The library icon list (0x632325, anchored to its buttons) already fits. Language Settings (0x658e32) has a fixed 501 px list from y 88 of the screen, then its Cancel / OK row (2 px lower, the buttons 14 px into it, 62 px tall), which ended at 667 against the screen's 662 (the screen runs from y 66, under the status bar, to the bar at 728). The list is 489 px now, which leaves Sony's 7 px under the buttons. Seen on the player: Settings ends at the bar, and the DC Phase page (from the player screen, Bluetooth connected) shows the Bluetooth panel.
+
+**Settings on Sony's own player's sound settings.** r39 added Settings to Sony's Options menu on the sound settings pages only when they were reached from the network player's Now Playing (`soundStage` "shown"). On Sony's own player's sound settings (`…FromPlayer`, nothing of the network player's open) Sony's menu stayed without it. NetHome now puts its Options catcher there too and opens the same merged menu. Settings slides back down to Sony's player screen (`SwipeDown`), because there is no way from an effect straight to Sony's settings, and once Sony is there (and 150 ms later, as for the r39 steps) `SettingTop`, so Sony's Back returns to its player screen. Tested in Qt 5.15 (`tst_net` test 36; 36 pass).
+
+**Wi-Fi beside Bluetooth.** "netplayd hangs when the Walkman connects to Bluetooth" was the radio: with Bluetooth connected, Wi-Fi on 2.4 GHz took 2.5–4.5 s per round trip to the router with 20% loss, against 21–35 ms with Bluetooth off; the internet 1.7–2.7 s against 15–34 ms; power save off made it worse (2.8–4.8 s); the CPU was 88% idle. netplayd was waiting on its requests (main thread in `sk_wait_data`), which time out after 10 s (connect) and 20 s (read). Sony's `WMT_SOC.cfg` has only `coex_wmt_ant_mode=1`, and the MT8590 driver (`wmt_ic_soc.c`, `CFG_SUBSYS_COEX_NEED 0`) sends only that one coexistence command; the airtime split is in the firmware. The player's Wi-Fi has 5 GHz (`iw list`: channel 36 enabled, the others usable once heard, no country set). Pinned for a test to the owner's network's 5 GHz access point (−78 dBm): with Bluetooth off 10–27 ms to the internet; with Bluetooth on 12–312 ms (105 on average) to the internet with none lost, the router 18–587 ms with a third of the pings lost at −84 dBm. A per-network `freq_list` did not steer the driver (it joined 2.4 GHz again); a `bssid` pin did, in about 6 s. wifid now takes a `bluetooth 1|0` verb (cmd.9, from NetHome, which reads `headerArea.outputType` of the player window, on change and every 30 s while on). While on, from 2.4 GHz it scans, and pins the strongest BSS of the same SSID at ≥ 4900 MHz heard at −82 dBm or better (`SET_NETWORK id bssid`, `REASSOCIATE`, memory only). The pin goes, with 5 GHz held off for 5 minutes, when the link is lost for 15 s, stays at −88 dBm or under, joins without an address for 20 s, or has not taken after 30 s; Bluetooth off removes it (`bssid any`). Its log names no network and no access point. Seen on the player: pinned at −76 dBm on channel 36 when Bluetooth connected, unpinned when it went.
+
+**Back to Home with Sony's fade.** Sony's Back on the YouTube Music page's first level now leaves it with `fadeToHome`, as Library does (`tst_net` test 35).
+
+**Home from Sony's settings, every way.** Sony's settings (Options ▸ Settings) are a window of their own (`SettingsWindow`): Sony's Back from them is a history back to its player screen (Now Playing again), Library is `NonHistoryBack` (condition 6) to Home, both with Sony's cross-window fade (0x613474 `faderNormalAnim`, 100 ms). Back on the page then dismisses Now Playing, and Sony goes back to Home under the page (`unprepLater`, SwipeDown) about 80 ms later and takes its slide's time. Back or Library in that time found Sony on its player screen: Back closed the page there (`onHome` false: Sony's player screen showed), and Library took the r39 path for Now Playing (the page's picture slid down with Sony's player screen). Now `pageToHome()` does both: when Sony is (or is going) on its player screen under Home's page (`sonyUnderPage`: `soundFrom` is Home and the stage is ready, prep or unprep) it asks Sony back to Home (or lets the slide under way finish) and starts the fade at once; `endFade` holds the black (`fadeHeld`) until Sony is on Home (`soundDone`), and `soundGuard` ends it after 2.5 s if Sony never gets there. Library slides Now Playing down only while Now Playing is in front, as Sony's player screen does. Back from the settings to the page with Now Playing not in front (from an effect) now also sends Sony back to Home under it. `tst_net` test 38.
+
+**Wi-Fi needed on the network pages.** `ui/net/NetNoWifi.qml`, a child of the YouTube Music and DLNA pages (z 16, under their title: found by `titleText`; Now Playing stays above it), covers the page while wifid has a state and Wi-Fi is not connected (`WifiState`, read only while the page is visible): a Wi-Fi mark (the DLNA tile's fan 2.5 times as large, `images/net_wifi_large.png` from `native/gen-net-icons.py`, 112 × 92, at 64 px), a heading under it, "This feature requires an Internet connection over Wi-Fi." (EN/zh/ja), Wi-Fi's state, and a 392 px GeneralSimpleButton "Wi-Fi settings". The button's `openWifi` goes through the panel to NetHome, which makes `ui/wifi/WifiPanel.qml` over the page (z 1.2, the page's place); Sony's Back calls its `close()` first, and closing the page closes it. When Wi-Fi connects again a page that had failed is read again (`connectedAgain`). Without Patchman's Wi-Fi (no wifid state) nothing is covered. `tst_net` test 39.
+
+**Why the 5 GHz switch failed.** All but the first of the day's 5 GHz pins ended "lost" in 15–80 s. The driver's log showed why: wifid's `REASSOCIATE` from a live 2.4 GHz link made the MT8590 driver report the old link's end (`cfg80211_disconnected`) about 120 ms after the new connect had begun; cfg80211's disconnect handling cleared `wdev->ssid_len`, so at the connect result `cfg80211_get_bss` found no BSS (WARNING at backports `net/wireless/sme.c:655`, `__cfg80211_connect_result`), no `current_bss` was kept, the keys could not be set (nl80211 needs it), the access point's first EAPOL message went unanswered, and it disassociated the player (reason 2). wpa_supplicant then marked the network TEMP-DISABLED, and the unpin's REASSOCIATE could not bring it back for minutes: Wi-Fi stayed off. Only 5 GHz joins from a live link hit it (2.4 GHz joins come from DISCONNECTED). wifid now joins by `DISCONNECT`, waiting for DISCONNECTED (≤ 2.5 s), and `RECONNECT` (`rejoin()`); the unpin also sends `ENABLE_NETWORK` (clears TEMP-DISABLED), and after Bluetooth goes a working 5 GHz link is left alone. With Bluetooth streaming, joining 5 GHz is still slow (the access point's authentication answers are often lost: 500 ms timeouts and retries), so the first join gets 30 s; an access point that failed is skipped, and after two failures wifid waits until Bluetooth connects again. Seen on the player: the pin to 5180 MHz joined in about 10 s, 0% loss and 18–34 ms to the internet with Bluetooth playing. To make the change seamless, `rejoin()` first scans until the access point to join (or the one being left) is fresh in wpa_supplicant's table (`BSS <bssid>` age ≤ 1), then DISCONNECT, DISCONNECTED, `RECONNECT` at once: wpa_supplicant's fast-associate joins from scan results under 5 s old instead of scanning again (6–12 s). Measured: about 1 s from DISCONNECTED to COMPLETED on 5805 MHz. The address stays on wlan0 (udhcpc renews after the band change), and wifi.json keeps the last link as "connected" with `"switching": true` until the new one is up (35 s at most to 5 GHz, 15 s back), so the network pages and the icon do not change meanwhile.
+
+**5 GHz is weak on the ZX300.** Next to the router the player reads 2.4 GHz at −30 to −50 dBm and 5 GHz at −61 to −76 dBm, about 30 dB apart where 5–10 is usual. The Wi-Fi calibration file (`/data/nvram/APCFG/APRDEB/WIFI`, 2017, the driver's `WIFI_CFG_PARAM_STRUCT`) is MediaTek's template: 5 GHz supported and enabled, 17 dBm on every rate of both bands, RSSI compensation off, no 5 GHz channel offsets. Sony never tuned Wi-Fi on this model, which has none, and its antenna path is for 2.4 GHz Bluetooth; no setting recovers that. The link runs 40 MHz wide (135 Mbit/s). 20 MHz would give about 3 dB more margin; it was tried on the player (2026-11-30: a driver patch limiting the client through `cnmGetCustomerMaxBw`, `cnm.c`, the switch MediaTek's NVRAM gives with `ucFeatureEnable` bit 1, offset 286; the NVRAM's `uc5GBwFixed20M`, offset 261, is ignored by this driver, `wlan_lib.c` `#if 0`) and taken back at the owner's choice: 5 GHz stays 20/40 MHz. Measured then: 26–39 Mbit/s at −77 to −80 dBm, 0% loss, 23–75 ms; back on 40 MHz, 135 Mbit/s at −62 dBm, 0% loss, 19–32 ms. wpa_supplicant here has no HT overrides (`disable_ht40` fails).
+
+**Try again.** MusicPanel's `reload()` took the failed page off the stack and then read `page` for its kind: by then that was the page under it, or nothing on Home, where it threw and the button did nothing. It reads the failed page first now, and an answer that never came (the panel's own 30 s time-out, which has no kind) keeps the kind and argument it was asked with. `tst_net` test 3.
+
+**The 5 GHz mark.** wifid writes the link's frequency (`freq`, MHz, from STATUS) to wifi.json; `WifiState.fiveGHz` is connected at 4900 MHz or more. `ui/wifi/WifiFiveMark.qml` is a child of Sony's icon Image, in its coordinates: `stat_sys_wifi_active_signal_level_1..4.png` are 38 × 28 (measured in the player's resources), the fan's ink x 14–34, y 4–24, the dot at the lower left with its bottom on row 24 and the arcs ending at row 19 on the right. A 13 px DemiBold "5" in Sony's font stands on the dot's bottom (baseline 25) with its right edge at the ink's (column 34), on a backing of the bar's black that covers the arcs' ends under it. The top bar's glyph keeps its 21 px; on Settings ▸ Wi-Fi it is on the connected network's row (its backing transparent while the row is pressed). `tst_wifi` test 4 and 2.
+
+**The BLUETOOTH label.** Sony's status bar (0x5fefd6) draws `ic_volumebar_output_bluetooth.png` (or USB AUDIO) in the BALANCED badge's 114 px slot (`outputTypeLabel`). r40 gives it the badge's r2 treatment: first row at 75 % (`x 3, y −7, scale 0.75`) with the format text on the second row at 12 px, and Sony's place and size without format text.
+
+## Languages (r36)
+
+Sony's translations (`/vendor/sony/translations/HgrmMediaPlayerApp_*.qm`) have a context per
+file (173), so `qsTr` in Patchman's files finds nothing. `ui/i18n/Tr.js` asks
+`qsTranslate("DseeHx", "000042")`, Sony's "On", which is 開啟 in `zh_HK`, オン in `ja_JP` and On in
+English, and picks Traditional Chinese, Japanese or English. The player installs its translator
+without `QLocale::setDefault`, so `Qt.locale()` does not follow the setting. Tables map the
+English text to the two translations: `ui/i18n/PatchmanText.js` (v1.5.1 and the port's search
+and receiver), `ui/dsee/DseeText.js`, and the Wi-Fi and network player tables next to their QML.
+Text not in a table is shown as it is. r37: the player makes Settings (and other screens) before it
+loads its translation, and QML in Qt 5.3 does not re-translate by itself; Sony's own text is
+evaluated again through `+ viewstyle.empty_string`, which changes when the translation loads or
+changes. Patchman's bindings now read it too (in Sony's resources directly, in Patchman's own
+files through a `pmLang` property that is empty when there is no `viewstyle`).
+
+- v1.5.1's own screens are patched as payloads (`PeqPanel.qml`, `SortingOptions.qml`,
+  `AudioPath.qml`, `GoToNavigator_v11.qml`, `AudioPathLabels.js`); the displayed text is passed
+  through the table, so the messages GoToLogic and the PEQ helper return are translated where
+  shown.
+- Its text inside Sony's screens, on top of the v1.5.1 edits: 0x60db93 and 0x60eaae (menu items,
+  through `AudioPathLabels.tr()`, which 0x60eaae already imports: a second import does not fit
+  its uncompressed slot), 0x631b5e (inline comments removed), 0x83c118, 0x647534 (7 bytes of
+  room left), 0x65ba26 and 0x649c14.
+
+## USB DAC through llusbdac (r40)
+
+**What.** Sony's USB DAC mode plays through [llusbdac](https://github.com/zhangboyang/llusbdac)
+v3.0 (`eeb31d5`, GPL-2.0), hardened and without its own UI: `llusbdac-zx300/` (the kernel module,
+GPL-2.0, apart from Patchman's files like `wifi-zx300/`; its README has the full list of changes),
+`native/llusbdac.cpp` (the loader), `ui/usbdac/` (the Direct switch, Sony's format line and level
+meter) and the launcher lines.
+
+**How Sony's USB DAC mode works (read from the ZX300's own files).** Sony's kernel has a UAC2
+gadget function, `audio_func` (`supported_functions[8]` in android.c; f_uac2.c). The USB DAC tile
+makes `libUsbMgrServiceFw` (or `init.usbcfg.rc` on `sys.sony.config=uac`) write `audio_func,adb`
+and enable the gadget (idProduct `0b8c`). When packets arrive, f_uac2 broadcasts text events on
+`NETLINK_UAC2` group 1 (`ACTION=PLAY\nFORMAT=PCM\nFREQ=96000\nBITWIDTH=24\n`, `ACTION=STOP…`);
+`libUsbDeviceAudioPlayerService` then reads f_uac2's ALSA capture card (`UAC2_Gadget`, card 4,
+"Inhal") and writes a sound service track ("Exhal"); the sound service plays it like music, DSEE
+included (measured: 44.1 kHz in, `pcm4p` at 176.4 kHz, a 32768-frame buffer, about 190 ms). The
+service also writes `f_allow`, `f_valid`, `f_start`, `f_thresh`, `f_plus`, `f_minus` under
+`f_audio_func/` (Sony's feedback tuning). The USB DAC page (0x679458) shows `streamingInfo`
+("PCM 96 kHz", built from string 000018 " kHz") and calls `frameUpdate(level, hold)` on Sony's
+`PeakMeter` (31 segments, index 0 all lit, 31 or more none).
+
+**The module.** It takes `audio_func`'s slot once (refusing while Sony's is selected) and, at each
+gadget enable, binds llusbdac's own function or Sony's (the `route` parameter). Sony's attribute
+files are passed through to Sony's handlers. llusbdac's own function sends no netlink event: a
+PLAY would make Sony's service open a capture card that is not there and a sound service track
+on the DAC llusbdac holds. Its in-kernel player writes to `pcmC0D0p` (1 ms periods, 4 ms target,
+16 ms buffer, asynchronous feedback through musb's `pf_get_uac2_buf_status`). The host sees
+`054c:0b8b`, "Walkman ZX300 Series". Counters and the page's meter line are in
+`/sys/module/llusbdac/parameters/`.
+
+**Crash and hang paths found in llusbdac** (this kernel panics on any oops,
+`CONFIG_PANIC_ON_OOPS=y`, and reboots 5 s later). The worst for an unstable connection: high-speed
+descriptors only, so a link that falls back to full speed makes Sony's composite.c walk a NULL
+`fs_descriptors` on SET_CONFIGURATION, in the interrupt handler; `panic()` on any ALSA ioctl
+failure; a blocking `filp_open` of a busy DAC that wedged unbind under Android's gadget mutex;
+2 × 144 KiB of contiguous memory allocated unchecked on every enable (NULL written from the USB
+interrupt under fragmentation); a `printk` per bad packet from the interrupt handler; string ids
+exhausted after about 250 USB DAC entries. All fixed; `llusbdac-zx300/README.md` lists each with
+its fix. Two found on the player: 64 kHz does not hold on this DAC (about 210 underruns a second;
+Sony's function never offers it), so it is not offered; and the first stream of a session has one
+underrun about 40 ms after the DAC opens (none after), left as is.
+
+**Sony's own function has a bug on Macs.** It answers a GET CUR of its clock by setting
+`c_prm.ep_enabled`, then its SET_INTERFACE sees the flag and starts nothing: the first stream after
+entering USB DAC mode at an unchanged rate is silent, with no USB packet at all (seen with the
+module unloaded; with Sony's own debug output on, Sony's driver logged no request). On Sony's
+route the module wraps Sony's `set_alt` and clears the flag when Sony holds no request for the
+endpoint, which is exactly the stale case (`module/sonyfix.c`; Sony's structures checked against
+the running kernel first). On the player: the first stream at an unchanged rate played, once per
+Sony session (`sony_fixes`).
+
+**The Direct switch** (`ui/usbdac/UsbDacPage.qml`, loaded by one Loader line at the end of the
+0x679458 page) is Sony's `SourceDirectSwitchButton` at the right of the title, as on Sony's sound
+settings pages. It writes the `route` parameter (the loader makes it group 100, the player's,
+mode 664) and `/data/sony-peq/runtime/usb-dac.txt` (read by the loader at the next start). A change
+while USB DAC mode is on re-enables the gadget, so the new route binds at once. With llusbdac as
+the route, the page writes Sony's format line and drives Sony's meter from the module's `meter`
+line (25 reads a second while the page is visible; the scale's labels sit at segments 0.2, 5.5,
+10.5, 15.5, 20.5, 25.5 and 30.5; rises at once, falls 20 dB a second, a 1.5 s hold). For 4 s after
+a change the line says which way the sound now goes ("Sony's sound processing", "Direct: low
+latency").
+
+**Sony's Direct Source while llusbdac plays** (`ui/usbdac/UsbDacDirect.qml`, `UsbDacShared.js`).
+While llusbdac's `state` reads 1–3 (USB DAC mode bound to llusbdac's own path), Sony's own Direct
+Source is on, as the user asked: Sony's screens then behave as with Direct Source (the overlay on
+the sound settings pages, the greyed Sound Settings entry).
+- Sony's shared switch panel 0x5fc962 (one Loader line, comments removed to fit: 673 of 682
+  bytes) exists in the player window, the USB DAC window (`usbDacDeviceWindow.sourceDirectOrClearAudio`)
+  and on the sound pages. Its `directSoundChanged(bool)` goes to Sony's C++ (`OnSourceDirectChanged`,
+  `SoundEffect::SetSourceDirectAsynchronously`). When `state` turns 1–3, the user's setting is saved
+  (`/data/sony-peq/runtime/usb-dac-srcdirect.txt`, "0"/"1") and Sony is asked for Direct Source
+  on. When it turns 0, Sony is asked for the saved value and the file is emptied. A `.pragma
+  library` shared by all panels in the app makes the save and the restore happen once; the file
+  carries them across a restart of the app. Panels poll every 2 s, hidden ones too.
+- While locked, the switch is disabled and held on, and so is the SCmnSwitchButton inside it,
+  because Sony's button draws itself off when disabled (`checked && enabled`).
+- Settings' Direct Source row (0x649c14): `checked` or'ed with the lock, `enabled` and'ed with its
+  negation, and `checkboxHideWhenDisabled` off while locked, so the ticked box stays visible.
+
+Removing Patchman while the setting is forced leaves Direct Source on (the remover cannot ask
+Sony's app); the user turns it off in Settings.
+
+**Loading.** The launcher starts `/system/vendor/patchman/llusbdac` (setuid root, 4750, group 100)
+with Patchman's player; it loads `/system/vendor/patchman/llusbdac.ko` once per boot (with
+`route=1` if the saved route is `sony`) and gives the route file to group 100. Marks in
+`/data/sony-peq` (root's, 755): `llusbdac.loading` is written and synced before `init_module` and
+removed after it; found at a start, it becomes `llusbdac.failed`, and the module is not loaded
+again until Patchman is reinstalled. `/data/sony-peq/runtime/llusbdac-off` keeps Sony's own USB
+DAC. Sony's player at a HOLD start-up runs no helper.
+
+**Checked on the player** (2026-11-30, a Mac as the host; the module first loaded from `/tmp`,
+then everything installed file by file with player d0eb554b…):
+
+| Check | Result |
+| --- | --- |
+| Sony's DAC tile binds llusbdac | `audio_func,adb`, CONFIGURED; the Mac lists "Walkman ZX300 Series" |
+| Formats | 44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz at 16/24/32 bit reached `pcm0p` with no underrun after the first; 64 kHz did not (removed) |
+| Leaving USB DAC mode | disable, DAC closed, unbind, player stopped in about 40 ms; CPU limits restored; `rmmod` then gives Sony's function back |
+| Gadget off/on while streaming | 10 cycles 0.3–2 s apart, then 6 route switches: 14 binds, 10 streams, no USB or DAC error, no restart |
+| Cable | about 10 pulls (3 slow, then a quick wiggle) while playing: each a clean disconnect; the stream came back by itself |
+| Full speed | the controller forced to full speed (`musb_hdrc` `speed=0`) and the cable replugged in USB DAC mode: "full-speed config #1", no oops; the Mac lists no audio device |
+| Mac asleep and woken | no restart; the stream came back after the wake. macOS kept the port awake (no suspend reached the Walkman), so a bus suspend itself was not exercised |
+| Sony's route | Sony's own function bound; format line and meter shown by Sony ("PCM 96 kHz"), DSEE upscaling on; the first-stream correction applied once per session |
+| Stock Sony USB DAC (module unloaded) | streams only after a rate change on the Mac (Sony's bug above) |
+| Start-up | the launcher's helper loads the module (15 s after boot), before Sony brings USB DAC mode back (21 s); the saved route is used; `route` belongs to group 100 |
+| The USB DAC screen | the Direct switch at the title's right, Sony's own; it changes the route at once; the direct route shows "PCM 96 kHz" and moves Sony's meter |
+| Direct Source | with Direct on, Sony's own Direct Source switches on (Sony's overlay on the sound pages, Sound Settings greyed; its switch and Settings' row locked); with Direct off, the owner's setting is back and `usb-dac-srcdirect.txt` empty (checked by the owner) |
+
+## Reproduce
+
+Requires Python 3 with `cryptography`, and `bsdtar` (`/usr/bin/tar` on macOS;
+`bsdtar` from libarchive on Linux). No root, mount or device access.
+
+1. Unpack the Walkman One installer. It is a RAR self-extractor; the archive
+   starts after the PE stub (offset 382464 in the 01.10 file):
+
+   ```bash
+   tail -c +382465 "Walkman_One_ZX300_(01.10).exe" | tar -xf - Data/Device/NW_WM_FW.UPG
+   ```
+
+2. Decrypt the system image (part 7). The stock ZX300 key applies because this
+   UPG installs over stock firmware. `-z` undoes `fwpup -z` chunked zlib:
+
+   ```bash
+   python3 source/tools/nwz-upg.py extract -m nw-zx300 -z 7 Data/Device/NW_WM_FW.UPG parts --only 7
+   ```
+
+   `parts/7.bin` must have MD5 `6bcfd8361a4cfb0f576e55fc85ff45c0`. The UPG's
+   own `md5.txt` (part 1) lists it.
+
+3. Read files from the ext4 image:
+
+   ```bash
+   python3 source/tools/ext4-read.py parts/7.bin get /etc/.mod/HgrmMediaPlayerApp_n HgrmMediaPlayerApp_n
+   ```
+
+4. Take DSEE Ultimate's engine and model from your own NW-ZX500 firmware (V4.06.00) and its
+   48-character key (r36; never kept in the repository):
+
+   ```bash
+   python3 source/tools/zx500-dsee.py NW-ZX500_0000_V4_06_00_NW_WM_FW.UPG KEY_FILE zx500-dsee
+   ```
+
+5. Run the guard tests with the real player, and build the package from the official A55 release:
+
+   ```bash
+   ZX500_DSEE=zx500-dsee sh source/tests/test-zx300-preflight.sh HgrmMediaPlayerApp_n
+   ```
+
+   ```bash
+   python3 source/tools/build-zx300.py Patchman_NW-A55.zip out --zx500-dsee zx500-dsee --zx300-player HgrmMediaPlayerApp_n
+   ```
+
+The build is deterministic. From the v1.5.1 release ZIP
+(`67349be8…19938`) and the NW-ZX500 V4.06.00 files it produces the r38 `Patchman_NW-ZX300.zip`
+with SHA-256 `a5e60120174b8073312d3e597a2782ff50523de3871269f347569c021bbe7923` (the build installed on
+the player had the same UPGs and an older README: `b2d7c87d…5226269a`).
+
+## Not covered
+
+- Builds up to r3 are installed and running on one ZX300 with Wampy, and the
+  r3 search bar works there (Sony's keyboard, an Albums search). The r2 top bar
+  was checked by hash and with a pixel mockup only. r5 is installed and in use
+  on the player (search through the helper, the receiver panel with a phone),
+  and so are r6 to r9 (the Sony-style receiver panel, the cropped picture and
+  the v1.5 battery icon seen there), and so is r10. r11's Zhuyin keyboard,
+  seeking, high-gain mark and BALANCED change were tested in Qt 5.15. Qt 5.3 may differ
+  from Qt 5.15 in details (for example, `dataChanged` row numbers may not reach
+  QML, in which case only a model reset refreshes cached search text).
+- The 13-case filesystem installer suite from the original build environment
+  (`tests/reference/test-full-installer.py`) depends on private fixtures and
+  was not run. `tests/test-zx300-preflight.sh` covers only the ZX300 additions.
+- PEQ on the 4.4 mm balanced output and Bluetooth are untested. USB DAC (r40): see
+  [USB DAC through llusbdac](#usb-dac-through-llusbdac-r40); a USB bus suspend by the host was not
+  exercised, and Windows was not tried.
+- r37 is installed and checked on the player (its three fixes). Before it, r36 was installed and in use: DSEE Ultimate heard, its screens and the
+  Traditional Chinese text seen (Qt 5.3 finds the language through Sony's translator). Japanese
+  and English on the player, and DSEE Ultimate over Bluetooth or USB output, were not checked.
+  On a song the engine chose its 156-sample path (the 6,420-sample path with both networks is
+  what it took for a 320 kbps lossy source in emulation); the shim sends mode 3 in both cases.
+- `SOURCE-MAP.json` and `SHA256SUMS.txt` list `source/.gitignore`, which is
+  missing from the repository, so `tools/check-source.py` fails on `main` before
+  and after this port. With that one entry skipped, it passes.

@@ -72,6 +72,20 @@ bash source/tools/check-ui.sh /path/to/original/HgrmMediaPlayerApp
 The fixture uses the reconstructed player. Unchanged native firmware widgets are
 stubbed where necessary. Host tests do not prove that a different device works.
 
+## NW-ZX300 port
+
+Walkman One for ZX300 ships the same player, audio daemon, boot script and media
+client as the supported NW-A55 setup. The ZX300 package therefore reuses the
+released payloads, changes the on-device scripts and package names, and applies
+a small hash-checked top-bar overlay:
+
+- `targets/nw-zx300/`: ZX300 Install/Remove scripts, `target.json` (pinned upstream ZIP, bases, device evidence), `overlay.json` with `patches/` and `ui/` (r2 top bar: Sony volume bar restored, BALANCED badge and format text on two rows, native-size play/pause icon, more room between battery ring and percentage; r3: search bar on Album/Artist/All Songs/Folders, filtered battery percentage; r4: Bluetooth receiver Now Playing; r5: search through Sony's media store), `native/` (the SDK-free helpers: `btrx`, the Bluetooth receiver bridge, and `listsearch`, the list search helper, on the shared base `pstapp.h`, with `build.sh`; `bin/` holds the built helpers), and `make-patches.py`, which regenerates the patches from your player.
+- `tools/build-zx300.py`: builds `Patchman_NW-ZX300.zip` from the official `Patchman_NW-A55.zip`, verifying everything first.
+- `tools/nwz-upg.py` and `tools/ext4-read.py`: read/write Walkman One UPGs and read firmware images without a device, on macOS or Linux.
+- `tests/test-zx300-preflight.sh`: host test of the ZX300 guard logic and overlay pins; with Qt 5 it also runs `tests/zx300-qml/` (search and its helper protocol, battery filter, Bluetooth receiver panel, patched list screens).
+
+See [ZX300 port notes](docs/ZX300-PORT.md) for evidence and reproduction steps.
+
 ## Build limit
 
 **This is a source snapshot, not yet a complete one-command firmware build.**
