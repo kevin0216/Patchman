@@ -1,0 +1,72 @@
+{
+  "description": "NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony's position and size. r40: Sony's BLUETOOTH and USB AUDIO labels the same way.",
+  "before_sha256": "8fc761312026667151eb23db63035f5303e7fe350ca43dc2315b4f511d6cc5a5",
+  "after_sha256": "40f4266042b9f3b1b07b9fa65156569ff22cb81daa2d6019694fc40be959b909",
+  "edits": [
+    {
+      "start": 51,
+      "delete": 0,
+      "insert": [
+        "id: volumeRect\n",
+        "readonly property string qualityText: soundQualityText\n",
+        "readonly property bool qualityHiRes: isHighResolution\n"
+      ]
+    },
+    {
+      "start": 57,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 74,
+      "delete": 0,
+      "insert": [
+        "x: volumeRect.qualityText.length ? 3 : 0\n",
+        "y: volumeRect.qualityText.length ? -7 : 0\n",
+        "scale: volumeRect.qualityText.length ? 0.75 : 1\n",
+        "transformOrigin: Item.TopLeft\n",
+        "smooth: true\n"
+      ]
+    },
+    {
+      "start": 82,
+      "delete": 0,
+      "insert": [
+        "x: volumeRect.qualityText.length ? 3 : 0\n",
+        "y: volumeRect.qualityText.length ? -7 : 0\n",
+        "scale: volumeRect.qualityText.length ? 0.75 : 1\n",
+        "transformOrigin: Item.TopLeft\n",
+        "smooth: true\n"
+      ]
+    },
+    {
+      "start": 92,
+      "delete": 1,
+      "insert": [
+        "anchors.leftMargin: outputType === \"HeadPhone\" || outputTypeLabel.visible ? 12 : 114\n"
+      ]
+    },
+    {
+      "start": 94,
+      "delete": 0,
+      "insert": [
+        "anchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n"
+      ]
+    },
+    {
+      "start": 99,
+      "delete": 2,
+      "insert": [
+        "text: volumeRect.qualityText\n",
+        "color: volumeRect.qualityHiRes ? viewstyle.textcolor.Y1 : viewstyle.textcolor.L1\n"
+      ]
+    },
+    {
+      "start": 178,
+      "delete": 1,
+      "insert": [
+        "PropertyChanges { target: volumeBar; visible: true }\n"
+      ]
+    }
+  ]
+}

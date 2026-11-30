@@ -1,0 +1,62 @@
+{
+  "description": "NW-ZX300: at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; 6 px spacing and 2 px volume padding. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) beside the other status icons while the library is updated.",
+  "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
+  "after_sha256": "592bafc0b89e46c82fcf685fb9f78e74f3d3ad422301d6331d4fe7677b9559a2",
+  "edits": [
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": [
+        "    spacing: 6\n"
+      ]
+    },
+    {
+      "start": 31,
+      "delete": 1,
+      "insert": [
+        "        spacing: 6\n"
+      ]
+    },
+    {
+      "start": 82,
+      "delete": 0,
+      "insert": [
+        "    ActivityMark { statusModel: cluster.statusModel; imagePath: cluster.imagePath }\n"
+      ]
+    },
+    {
+      "start": 85,
+      "delete": 1,
+      "insert": [
+        "        width: Math.ceil(volumeContent.implicitWidth) + 4\n"
+      ]
+    },
+    {
+      "start": 97,
+      "delete": 1,
+      "insert": [
+        "            // NW-ZX300 port: at high gain (4.4 mm balanced), Sony's high-gain mark instead of the speaker, as in Sony's status bar.\n",
+        "            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter; visible: !highGainMark.visible }\n",
+        "            // r16: 25% larger and cropped to its ink (22x18 at x 4, y 3 of the 30x28 image).\n",
+        "            Item {\n",
+        "                id: highGainMark\n",
+        "                objectName: \"compactVolumeHighGain\"\n",
+        "                anchors.verticalCenter: parent.verticalCenter\n",
+        "                visible: cluster.highGain && highGainImage.status === Image.Ready\n",
+        "                width: visible ? 28 : 0\n",
+        "                height: 23\n",
+        "                clip: true\n",
+        "                Image {\n",
+        "                    id: highGainImage\n",
+        "                    x: -5\n",
+        "                    y: -4\n",
+        "                    width: 38\n",
+        "                    height: 35\n",
+        "                    smooth: true\n",
+        "                    source: cluster.highGain ? cluster.imagePath + \"ic_volumebar_input_balance_high.png\" : \"\"\n",
+        "                }\n",
+        "            }\n"
+      ]
+    }
+  ]
+}
