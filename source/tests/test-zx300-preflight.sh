@@ -167,6 +167,16 @@ if [ -n "$QMLTEST" ]; then
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
         "$QMLTEST" -input "$WORK/dsee/tst_dsee.qml" > "$WORK/dsee.log" 2>&1 || { cat "$WORK/dsee.log"; die "tst_dsee"; }
     ok "tst_dsee: $(grep '^Totals' "$WORK/dsee.log" | cut -d, -f1-2)"
+    # r40/r41: USB DAC through llusbdac (the screen's Direct switch, format line and meter, Sony's
+    # Direct Source lock) and Settings' Direct Mode row.
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-usbdac.py" "$WORK/usbdac" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/usbdac/tst_usbdac.qml" > "$WORK/usbdac.log" 2>&1 || { cat "$WORK/usbdac.log"; die "tst_usbdac"; }
+    ok "tst_usbdac: $(grep '^Totals' "$WORK/usbdac.log" | cut -d, -f1-2)"
+    # r41: Settings > Device information (ui/info): the header, the System software lines, the credits.
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-info.py" "$WORK/info" >/dev/null
+    QT_QPA_PLATFORM=offscreen "$QMLTEST" -input "$WORK/info/tst_info.qml" > "$WORK/info.log" 2>&1 || { cat "$WORK/info.log"; die "tst_info"; }
+    ok "tst_info: $(grep '^Totals' "$WORK/info.log" | cut -d, -f1-2)"
     # r14: Wi-Fi settings, page, top-bar icon and battery FULL, from a fixture with Sony's imports mapped.
     python3 -I -B "$HERE/tests/zx300-qml/prepare-wifi.py" "$WORK/wifi" >/dev/null
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
