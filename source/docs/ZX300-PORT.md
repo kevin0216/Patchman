@@ -36,7 +36,7 @@ that was 4 px short, and fell back to the old scaling).
 | Default image player (`40863ae9…`) | Replaced at first boot. Its 26 patched resources sit at the same offsets. Only the status bar (28 vs 12 px), navigation bar (72 vs 40 px) and option-menu dialog differ, all inside lines Patchman rewrites. It is never the active player after boot. |
 | Walkman One update key | ZX300 Walkman One tunings use the `nw-wm1a` Walkman One key and list NW-WM1A/WM1Z, as does the A55 Patchman `SWUpdate.xml` |
 | eMMC layout | System p19 and nvp p22 in both Walkman One scripts; `/emmc@usrdata` is tried before the p28 fallback |
-| System partition space | About 199 MB free in the Walkman One for ZX300 image. The installer requires 28.5 MB. |
+| System partition space | About 199 MB free in the Walkman One for ZX300 image. The installer requires 28.5 MB (49,587 KiB from r41). |
 | Wampy | Its installer/uninstaller never touch `appcfg`, `bootswitcher.sh`, `hagodaemon` or Patchman paths. Its `LD_PRELOAD` for SoundServiceFw is kept: Patchman's wrapper appends to it (`sony-peq-wrap.c`). Its "Walkman One" player hash `deb923…` (MD5) is the same `_n` file. |
 | `tools/nwz-upg.py` | Re-creating both upstream A55 UPGs from their decrypted parts gives byte-identical files |
 
@@ -52,7 +52,8 @@ that was 4 px short, and fell back to the old scaling).
   CUE patch (`deb5e30f…`, offset 2542992 set to 0, outside every
   Patchman-patched resource).
 - Refuse NPAudio (`1ab88b1f…`) with a message pointing at `NP=0`.
-- Log Wampy's presence and the HOLD advice. Write `Patchman v1.5.1 (NW-ZX300 port)` to `version.txt`.
+- Log Wampy's presence and the HOLD advice. Write `Patchman v1.5.1 (NW-ZX300 port)` to `version.txt`
+  (with the revision since r13: `NW-ZX300 port r41` now).
 - The remover only warns on a missing marker, because every file it restores
   has its own hash check.
 
@@ -64,6 +65,10 @@ members to the extraction list and stages them in `$ROOT/ui/search/`.
 completed PEQ playback check is kept. The remover is unchanged apart from
 `known_player`: like the A55 remover it restores Sony's configuration and leaves
 Patchman's files inert.
+
+r41 changes the last two points: `BUILD_ID` now follows the PEQ backend's hashes, so the playback
+check runs once more (see [Cortex-A7 builds](#cortex-a7-builds-r41)), and the remover also puts
+Sony's screen table back (see [Packaging](#packaging-r41)).
 
 ## Top-bar overlay (r2)
 
@@ -789,6 +794,227 @@ then everything installed file by file with player d0eb554b…):
 | The USB DAC screen | the Direct switch at the title's right, Sony's own; it changes the route at once; the direct route shows "PCM 96 kHz" and moves Sony's meter |
 | Direct Source | with Direct on, Sony's own Direct Source switches on (Sony's overlay on the sound pages, Sound Settings greyed; its switch and Settings' row locked); with Direct off, the owner's setting is back and `usb-dac-srcdirect.txt` empty (checked by the owner) |
 
+## Touch and scrolling (r41)
+
+**Measuring.** `native/pmswipe.cpp` is a test tool, never shipped (not in overlay.json or
+install.sh): pushed to `/tmp` and run as root over adb, it injects touches into the panel's input
+node in the driver's own report order and samples, on one clock, the display's frame interrupts,
+the GPU's, cpu0's frequency, the run and wait times of the app's GUI and render threads, and on each
+composed frame the shown buffer's offset and a few luminance columns, from which the displacement
+between frames follows. `tools/zx300-frames.py` reads its CSV on the host. Measured on the player
+with r40: list glides with a frame-step coefficient of variation of about 1, jumps of 67–121 px and
+stalls, and a drag running ahead of the finger. **The same measurement has not been repeated with
+r41 on the player.**
+
+**Lists** (resource 0x5e9d71, `EdgeDetectListView`, the base of Sony's library lists; new in the
+overlay, `patches/5e9d71-list-flick.json`, 2,595 of 5,181 bytes). Sony's `onContent_yChanged`
+handler called `base.flick(0, calc_velocity)` again on every frame of a glide, with
+`flickDeceleration` 1 as a marker. It is removed. `onFlickStarted` now replaces the release's flick
+once, before any frame, with Qt's own: velocity clamped to `maximumFlickVelocity`, deceleration
+2000·v/T, where T is the list's `stop_animation_duration` (2,500 ms when it is 100 or less), so the
+glide lasts T/2 and travels v·T/4, the distance Sony's code gave. A flag stops re-entry; in Qt 5.3.2
+the nested `flick` does not emit a second `flickStarted` (`qquickflickable.cpp` 1534–1564). The list
+is `pixelAligned`. The lists that had no glide, whose T is 0 or 100 (the Artist ▸ Albums year view;
+0x64474a and 0x645c1e, the High-Resolution and Storage tops), now glide like the album list
+(T = 2,500 ms).
+
+**Swipes** (0x611889, FrameWork, on top of v1.5.1's edit; `611889-swipe.json`, 5,786 of 6,092
+bytes): both swipe animations OutCirc → OutCubic over `d < 2 ? 1 : max(min(140, 1.5·d), min(200,
+d/2))` ms (vertical: d/2.5), d the distance left.
+
+**Home** (0x5f7d91, LibraryIcon, in the net-tiles edit; 3,328 of 4,222 bytes). `snapTo(page)` takes
+`min(200, max(min(140, 1.5·d), d/2))` ms, a short snap-back (d < width/10) `min(140, 3·d)`, with
+OutCubic, and `onMovementEnded` uses it in every case, so a swipe that starts during a snap past the
+first or last page snaps back (Sony's code left the page between two). The jump back: Flickable
+takes the press position from the content position in its press filter, before the child's
+`onPressed` (`qquickflickable.cpp` 976–978, 1048–1053), so with a snap still running the drag
+started from where the content had been at the press. `stopSnap()` disables the Behavior, writes
+`contentX = contentX` and enables it again (with `enabled` false, `qquickbehavior.cpp` write()
+stops the running animation and writes the value) and clears `pageAnim` by hand; `loc.onPressed`
+calls it first, so the content stops where the press found it. A press that stopped a snap finishes
+it on release or press-and-hold (on cancel only when the grid is not moving). `ui/net/LibraryTiles.qml`'s
+tiles call the same `stopSnap()` in their own `onPressed`, since their MouseArea sits above Sony's.
+
+**Album rows** (0x63c7c1, in the search edit, and the year view, `patches/ArtistAlbums-covers.json`):
+`is_coverart_visible` is set before `main_contents_id_text`, and CoverArtAll's `main_contents_id`
+is empty while the single cover shows, so a row asks for its cover once. The All row keeps its
+three covers.
+
+**Placement of the network page and the catchers** (`ui/net/NetHome.qml`). `currentNavigationBar()`
+is remembered within one placement pass only (`beginNavPass`/`endNavPass`: cleared at each pass and
+when the outermost pass ends; a call outside a pass always walks). The walk reads `children` once
+per item and, in Sony's swipe grid, enters only the current screen's cell (`gridArea.cache[sc.screenID]`):
+of the 312 QML files in Sony's resources, only windows, the dialog layer and popups hold a
+`NavigationBar`, never a grid screen. The 1.5 s timer calls `checkPlacement(full)`: every 4th tick
+(about 6 s) is a full pass; the others run `placementStale()`, which never walks the tree and asks
+for a pass when Sony's screen, the sound stage, the last bar's parent, visibility, place or height,
+or a caught Sony image changed, or the go-to-player catcher is down where it belongs. The catchers
+and the page write only values that differ (each pass had marked the images dirty twice). With r40
+a pass walked the tree up to five times every 1.5 s, which held touches for 100–350 ms.
+Diagnostics (`/data/sony-peq/runtime/net-diag.txt`) are written only when
+`/data/sony-peq/runtime/net-debug` exists (mode 644, read once when Home loads; error lines always);
+the line now gives the walk's count, items and time.
+
+**Polling.** NetState polls only while its top bar is visible (`polling: cluster.visible` in the
+RightCluster patch) and skips an unchanged `state.json` (each reading re-ran about 30 bindings);
+WifiGlyph and Settings' Wi-Fi rows read `wifi.json` only while visible; WifiState assigns
+its lists only when their text changes, and its quick reads after a command (8 s) now happen (the
+time stamp they compared with overflowed an int). BatteryIndicator's charging sweep is a 300 ms
+Timer in eighths instead of a per-frame animation. NetRow's chevron (its condition never held: every
+such row has options) and its jacket clip (PreserveAspectCrop already crops) are gone; MusicPanel's
+list is `pixelAligned`.
+
+**Logging and the animation step.** `patches/log-policy.json` sets `PATCHMAN_DEBUG=0`: the player's
+stderr capture (to `/data/sony-album-test/run/player.log.part`, exported as `sony_album_player.log`)
+is off unless `/contents/Patchman-debug` exists at start-up (v1.5.1 shipped it on, for a test). The
+launcher (`launcher-helpers.json`) exports `QSG_FIXED_ANIMATION_STEP=1` for Patchman's player only,
+after the LD_PRELOAD lines, when `/data/sony-peq/runtime/fixed-step-on` exists. It is opt-in because
+the comparison on the player has not run: frame rate in flicks and fades, the wall-clock time of
+Sony's fades and swipes (at most +5%), SwipeArea's 450 ms hold, NetState and NetHome polling during
+an animation, and one screen-off check (with a fixed step, QML Timers advance in 16 ms frame steps
+while any animation runs and lose time during GUI stalls).
+
+**Tests** (Qt 5.15 offscreen, not Qt 5.3.2). A flick harness on the patched 0x5e9d71 (10 of 10:
+travel v·T/4 for T 2,500 and 3,000 and both defaults, the 3,000 px/s cap, contentY whole and
+monotone, one flickStarted and one flickEnded per flick); a Home harness on the patched 0x5f7d91
+(12 of 12: a second swipe 50, 100 and 150 ms after release stops at the press with no backward
+step, a tap and a hold during a snap, swipes past either end; the first version of the edit failed
+6); `tst_net` 43, `tst_wifi` 12, `tst_battery` 21.
+
+## Cortex-A7 builds (r41)
+
+The MT8590 is a Cortex-A7: ARMv7-A, Thumb-2, VFPv4, NEON with FMA, hardware divide. Every program
+and library Patchman builds (19 in the package; the kernel modules aside, see below) now targets it
+(`llvm-readelf -A`: Tag_CPU_arch v7, Tag_FP_arch VFPv4, NEON with FMA, Thumb-2, Tag_DIV_use
+permitted; GCC-linked programs name the CPU "7-A", from libgcc's merged tags). The sources and their definitions are unchanged; only the code generation changed (and
+wifid and the wrapper go from -Os to -O2, and the wrapper is now stripped, as the scripts' headers
+say).
+
+| Group | Payload (installed as) | Script | Checked by |
+| --- | --- | --- | --- |
+| clang / LLD, glibc 2.23 | shim (`libsony_peq.so`, `587e7b08…`), year-shim (`libalbum_years.so`, `04095925…`) | `native/build-glibc-shims.sh` | `targets/nw-zx300/tests/glibc-shims/test-glibc-shims.sh`: v1.5.1 against the new build under QEMU with the device's glibc, PCM through every effect bit-exact (14 scenarios, Bluetooth included), the year shim's four sort orders equal to the reference; `compare-elf.sh` (exports, imports, NEEDED, SONAME) |
+| rustc 1.95.0 | profile (`sony-peq-profile`, `6c8b23b3…`), ui-helper (`sony-peq-ui`, `e42373ba…`) | `native/build-upstream-rust.sh` | `source/tests/upstream-rust/equiv.sh`: v1.5.1 against the new pair, every byte identical over 3,338 profile records, 37 UI states and 534 output files |
+| rustc 1.92.0 | netplayd (`5eef391c…`) | `netplay-zx300/build.sh` | the relink (`52336fe1…`): a smoke test under QEMU (not in the repository): usage, an unknown command and seven decodes over HTTP with a seek (WAV, FLAC 44.1/24 and 96 kHz, MP3, AAC, ALAC, Vorbis), every output byte-identical (timings aside) from r40's netplayd through the first A7 build to the relinked one. The shipped build adds r41's network-player fixes (Show all, Up next de-duplication, like counts) and the solver's memory level (`oom_score_adj` 8 per song, 1000 for the compile): `cargo test` (20, with saved YouTube Music answers) |
+| musl.cc GCC 11.2.1, static musl | wrapper (`hagodaemon`, `b4d7fa12…`), year-builder (`album-year-cache`, `a5d998ff…`), qjs (`ea09bd79…`), wifid (`5aeeb59b…`) | `native/build-musl-tools.sh` | `verify` first rebuilds each shipped stock binary byte for byte; `source/tests/zx300-musl-tools/test-musl-tools.sh` runs old and new under QEMU as a Cortex-A7: qjs 98 runs the same (QuickJS's own tests; 7 fail identically in both), wifid 51, year-builder 38 (and `test-years.py`, `test-photos.py`), wrapper 25 cases; qjs's log, log2 and pow bit-identical over about 5 million inputs |
+| musl.cc GCC 11.2.1, static musl | `wpa_supplicant` (`9bf31931…`), `wpa_cli` (`4be474fd…`), `iw` (`2fea7a56…`) | `wifi-zx300/build.sh` (`container/userland.sh`) | its CPU check (every object ARMv7-A Thumb-2, C files VFPv4, NEON-FMA, DIV; libc from the A7 sysroot, by link map) and reproducible output; old and new under QEMU as a Cortex-A7 (a harness not in the repository): 21 runs the same, only OpenSSL's version line differs (it names the new flags); their link maps hold none of the five libm members that differ; on the player Wi-Fi associated and got an address (r41) |
+| `native/build.sh` (clang, already Cortex-A7 before r41) | btrx, listsearch, sstrack, pmlevel, llusbdac, apphook (`libpm_apphook.so`), dsee (`libpm_dsee.so`) | `native/build.sh` | byte-identical rebuilds |
+
+**C runtimes.** The GCC tools link a Cortex-A7 rebuild of musl.cc's own musl (1.2.2-git, the same
+commit and headers) from `wifi-zx300/build-musl-a7.sh`; its `verify` ties the snapshot to musl's
+signed release and rebuilds musl.cc's `libc.a` byte for byte with the default flags, and
+`wifi-zx300/tests/musl-a7/test-musl-a7.sh` links a broad libc test four ways and compares every
+output under QEMU. The Rust binaries link Cortex-A7 builds of the musl release their rustc ships,
+with Rust's own patches, from `native/build-musl-a7-rust.sh` (gpg-checked tarballs, Rust's
+configure call, musl's own optimisation levels): musl 1.2.3 for rustc 1.92.0 (netplayd) with the
+two CVE-2025-26519 iconv patches, musl 1.2.5 for rustc 1.95.0 (profile, ui-helper) with those and
+CVE-2026-6042 and CVE-2026-40200; patches in `native/musl-rust-patches/`. It has recipes for those
+two rustc releases only; any other stops with "no recipe for Rust X" (`A7_LIBC=0` links rustup's
+generic runtime). Link maps show every `libc.a` member taken from the A7 archive.
+
+**libm.** With `-mfpu=neon-vfpv4` GCC predefines `__FP_FAST_FMA`, and musl's `log.c`, `log2.c` and
+`pow.c` (and the tables in `log_data.c` and `log2_data.c`, whose layout follows the macro) then take
+an fma-based path that rounds differently in the last bit for about 1 input in 25,000 to 200,000
+(found by comparing qjs's `Math.log`, `Math.log2` and `**`, old against new). Those five are
+compiled with `-U__FP_FAST_FMA` in both musl builds, so libm's results are bit-identical to the
+stock builds'. The one exception is the NaN results of `fma`/`fmaf` (hardware `vfma` quiets a
+signalling NaN and picks payloads differently); none of the binaries links `fma` or `fmaf`.
+
+**Still generic** (prebuilt runtime objects, not rebuilt): in the GCC tools, libgcc's helpers (64-bit
+division, double/int64 conversion) and `crtbeginS.o`, ARMv5TE from the musl.cc toolchain; in the Rust
+binaries, rustup's `libunwind.a` (reached only when a panic unwinds or a backtrace is printed) and
+`crtbegin.o`/`crtend.o`, generic ARMv7 Thumb-2 / VFPv3-D16.
+
+**Not Patchman's to rebuild:** Sony's player, its audio daemon (the recovery copy) and the NW-ZX500
+DSEE engine (Sony's code); upstream `goto-target` (ARMv5TE; its source, the B6 helper, is not
+available); the kernel modules (Linux 3.10 kernel code, built with the kernel's own flags).
+
+**Boot guard.** `make-patches.py` writes `patches/boot-guard.json` from `src/runtime/boot-guard.sh`:
+the guard pins the A7 wrapper (`WRAPPER_SHA`), shim and profile, and `BUILD_ID` is the SHA-256 of
+"Patchman NW-ZX300 PEQ backend\n" and one "wrapper|shim|profile <sha256>\n" line each
+(`acafa0d2…`; it stays v1.5.1's `29531c4a…` when all three are v1.5.1's). A changed binary must not
+inherit a playback confirmation (docs/BUILD.md), so after installing r41 the guard runs one new
+first-audio trial: wired PCM/FLAC on the first cable-free start, or `trial-did-not-reach-audio` and
+PEQ off (Sony's daemon restored, so DSEE Ultimate is off too); installing again gives a new trial. install.sh's
+`known_wrapper`, `known_shim`, `known_profile` and `known_ui_helper` (and remove.sh's
+`known_wrapper`) accept the r41 file first and keep the earlier and v1.5.1 ones. After rebuilding a
+backend binary: `make-patches.py`, then `tools/pin-zx300.py`.
+
+## Packaging (r41)
+
+r39 and r40 were installed on the player file by file. r41 ships all of it, pinned like the rest: 23
+new members, of them 19 UI files (`net-swipe`, `net-swipe-area`, `net-favorites`, `net-meter`,
+`net-loading`, `net-minibar`, `net-nowifi`, `net-shuffle`, `net-repeat`, `net-powermenu`,
+`net-img-wifi-large`, `wifi-fivemark`, `dsee-bt-effects`, `dsee-bt-state`, `dsee-bt-unavailable`,
+`usbdac-page`, `usbdac-text`, `usbdac-direct`, `usbdac-shared`), `pmlevel` (755), `llusbdac` (4750,
+0:100), `llusbdac-ko` and `screen-settings-sed`. The screen table: install.sh writes
+`ScreenSettings-settingtop.sed`'s edit into a copy of `/system/vendor/sony/bin/ScreenSettings.json`
+only when the table is Sony's (`c090631e…`), keeps Sony's as `.pm-orig`, checks the result
+(`2e5d73b2…`) and moves it in; any other table is logged and left alone. remove.sh moves `.pm-orig`
+back when both hashes match. `known_player` adds the r41 player (`456deb91…`) and the r40 player as
+installed by hand (`e6901787…`), `known_launcher` the r41 launcher (`33ebff4a…`) and the hand-installed
+one (`6a5ace3c…`). Space floors: `/contents` 17,569 KiB, contents extraction from 45,212 KiB free,
+the `/data` fallback 34,200 KiB.
+
+`tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee DIR` regenerates every pin with
+`build-zx300.py`'s own code (overlay.json outputs, bundle hash and size; install.sh's member list,
+payload pins, `head -c` sizes, probe and space floors; the `known_*` lists, `WRAPPER_SHA` and
+`BUILD_ID` in both scripts), then builds into a temporary folder as its gate; `--check` reports
+stale pins and changes nothing. A new member's overlay entry and put line are still written by hand.
+`tools/check-zx300-members.py` (run by `build-zx300.py` and `test-zx300-preflight.sh`) fails when a
+file under `ui/` or `bin/` is no member's source, a new member has no put line or folder, a pin
+differs from what it pins, a `known_*` list misses the shipped, the v1.5.1 or the hand-installed
+file, or an echo names another revision than `target.json`.
+
+**A failed install keeps PEQ on.** r41 replaces what the guard pins, so a failure after the guard,
+shim and profile were put, with the old wrapper put back by `fail()`, would have left PEQ and DSEE
+Ultimate off at the next boot. Before the first change install.sh hard-links `$ROOT/boot.sh`,
+`libsony_peq.so` and `sony-peq-profile` to `<name>.peq-before` (same file system: no space; put()'s
+`mv -f` keeps the old inode under the link) and notes the armed build. `fail()` moves them back when
+the daemon is the one it started with and restores `armed`; a successful install drops the links.
+If the links cannot be made, the install goes on with a warning. Simulated with the real install.sh
+on r40-like players: failures at three points each left the previous backend in place and armed;
+the next install succeeded. Left as is: a failure in the final block gives back the old backend but
+not the cleared confirmation, so the old backend runs one new trial.
+
+**Smaller.** The installer no longer logs a `grep` error on a fresh install (`native_config()` tests
+that the app-config backup exists before reading it). In contents mode it now runs 121 extraction
+passes (98 before).
+
+## Start-up crash loop after Remove (r41)
+
+On 2026-11-30, after the Remove package, Sony's player crashed at start-up (FullLoading) on every
+boot and Sony's framework restarted the Walkman about 40 s later. Patchman's r40 and r41 players did
+the same. Sony's and Walkman One's system files were byte-identical to the last good boot, so the
+trigger was in the player's data. It was recovered by reflashing Walkman One 01.10 and clearing the
+player's data stores (`/cache`, `/db/MTPDB.dat`, `/var/log`; the Patchman and Bluetooth state under
+`/data`), keeping the music. The root cause was not found.
+
+**Reflashing Walkman One over Walkman One from macOS or Linux.** Walkman One's own installer expects
+stock firmware: its UPG is signed with the stock ZX300 key (see [Reproduce](#reproduce)), while the
+updater of a Walkman One system takes the Walkman One key. Re-sign the 01.10 image first and compare
+every part before using it:
+
+`Data/Device/NW_WM_FW.UPG` is the one step 1 of [Reproduce](#reproduce) unpacks:
+
+```bash
+python3 source/tools/nwz-upg.py extract -m nw-zx300 Data/Device/NW_WM_FW.UPG w1-parts
+python3 source/tools/nwz-upg.py create -m nw-wm1a -w NW_WM_FW.UPG w1-parts/0.bin w1-parts/1.bin …   # every part, in order
+python3 source/tools/nwz-upg.py extract -m nw-wm1a -w NW_WM_FW.UPG w1-check                          # compare with w1-parts
+```
+
+Then the adb route of README-ZX300.md: `adb push NW_WM_FW.UPG /contents/NW_WM_FW.UPG`,
+`adb shell nvpflag fup 0x70555766`, `adb shell reboot`.
+
+**Notes for such a session.**
+- Stock Walkman One suspends with the screen off and drops USB with it (Patchman's netplayd holds a
+  wake lock while USB is configured, r27).
+- During the crash loop adb comes up twice per boot: briefly at about 13 s (init restarts adbd when the USB configuration changes), then from about 20 s until Sony's framework restarts the Walkman at about 40 s.
+- A stable session: make the launcher sleep instead of starting the app (with `/system` remounted
+  read-write, a line inserted after the first line of `/system/vendor/sony/bin/sony-album-launch.sh`,
+  `[ -f /data/pm-hold-app ] && exec /system/xbin/busybox sleep 2147483647`, then
+  `touch /data/pm-hold-app`), and move the clock back in that boot, so Sony's framework never times
+  the app out.
+
 ## Reproduce
 
 Requires Python 3 with `cryptography`, and `bsdtar` (`/usr/bin/tar` on macOS;
@@ -835,9 +1061,21 @@ Requires Python 3 with `cryptography`, and `bsdtar` (`/usr/bin/tar` on macOS;
    ```
 
 The build is deterministic. From the v1.5.1 release ZIP
-(`67349be8…19938`) and the NW-ZX500 V4.06.00 files it produces the r38 `Patchman_NW-ZX300.zip`
+(`67349be8…19938`) and the NW-ZX500 V4.06.00 files it produced the r38 `Patchman_NW-ZX300.zip`
 with SHA-256 `a5e60120174b8073312d3e597a2782ff50523de3871269f347569c021bbe7923` (the build installed on
-the player had the same UPGs and an older README: `b2d7c87d…5226269a`).
+the player had the same UPGs and an older README: `b2d7c87d…5226269a`). The r41 zip's hash is not
+recorded here: README-ZX300.md ships in it, so every README change changes it. The bundle inside it
+is pinned in install.sh and overlay.json.
+
+The prebuilt binaries in `targets/nw-zx300/bin/` are inputs to this build; their scripts are listed
+under [Cortex-A7 builds](#cortex-a7-builds-r41). After changing anything under `ui/`, `bin/` or
+`patches/` (a rebuilt PEQ backend binary: run `make-patches.py` first), regenerate the pins and
+check them:
+
+```bash
+python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee
+python3 source/tools/check-zx300-members.py --zx500-dsee zx500-dsee
+```
 
 ## Not covered
 
@@ -864,3 +1102,23 @@ the player had the same UPGs and an older README: `b2d7c87d…5226269a`).
 - `SOURCE-MAP.json` and `SHA256SUMS.txt` list `source/.gitignore`, which is
   missing from the repository, so `tools/check-source.py` fails on `main` before
   and after this port. With that one entry skipped, it passes.
+- r41 on the player (2026-11-30): the final r41 package was installed clean on a freshly reflashed
+  Walkman One 01.10 (WM1Z tuning, stock icons): installer SUCCESS, Patchman's player, btrx, wifid
+  and netplayd running, Wi-Fi associated with the Cortex-A7 `wpa_supplicant` and got a DHCP address.
+  Not yet checked there for r41: the PEQ playback trial (it needs a cable-free start), the touch and
+  scrolling measurements (pmswipe, as for r40), the fixed-step comparison, YouTube Music and DLNA
+  playback with the relinked netplayd, and the USB DAC through llusbdac. The Qt changes of
+  [Touch and scrolling](#touch-and-scrolling-r41) were tested in Qt 5.15 only.
+- Open: while testing r40 on the player (2026-11-30), one tap (injected by pmswipe) on the Library
+  catcher started Sony's SensMe Channels. Sony's app log shows, after the tap's slide back to Home
+  (`[MusicPlayerDigitalLevelMeter]->[MusicPlayerTop]`), `[selectedIcon]`, then `kSounderMusic`
+  stopped and `kSounderSensMe` activated and playing: a Home icon was selected (Sony's grid selects
+  with the `index` saved at its own last press, 0x5f7d91). How the grid got a press and release, or
+  a stale index, from a tap on the navigation bar's catcher was not found. Candidates: the release
+  reaching the grid after the catcher was hidden inside its own click handler (Qt 5.3's touch to
+  mouse delivery), an artefact of injection (pmswipe skips the driver's first-report drop), or a
+  stale `loc.index`. A reproduction needs the audio made inaudible.
+- Latent, documented, not fixed: NetHome's `sonyControls()` looks for an item with
+  `playButtonClicked()` and a `playState` property, but Sony's BasicPlayerControls (0x5ec469) keeps
+  `playState` in its `properties` map (and in an inner object), so it never matches and NetHome's
+  own press of Sony's play button when the network player wants the output never happens.

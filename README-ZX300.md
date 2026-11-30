@@ -1,4 +1,4 @@
-# Patchman 1.5.1 for NW-ZX300 (port r39)
+# Patchman 1.5.1 for NW-ZX300 (port r41)
 
 **Patchman v1.5.1 for the Sony NW-ZX300 / NW-ZX300A with Walkman One for ZX300.**
 
@@ -72,6 +72,14 @@ describes each feature. This page covers only what is different on the ZX300.
 > Sony's sound processing, three-dot options on each row, Sony's option menu, and Sony's sound
 > settings and mini player with Sony's own slides, and Sony's navigation bar at its own 72 px again
 > (each change installed and checked on the player).
+> r40 puts the BLUETOOTH label above the format text, keeps DSEE Ultimate off hi-res tracks, and adds
+> [Bluetooth sound effects](#bluetooth-sound-effects-r40), [5 GHz Wi-Fi beside Bluetooth](#wi-fi-beside-bluetooth-r40)
+> and the [low-latency USB DAC](#usb-dac-low-latency-r40) (installed on the player file by file and checked there).
+> r41 is the first package with r39's and r40's changes, which were installed on the player by hand
+> (see [Package](#package-r41)); it builds every program Patchman compiles for the ZX300's own
+> [Cortex-A7](#cortex-a7-builds-r41), and makes [lists and swipes smoother](#touch-and-scrolling-r41)
+> (installed clean on the player and running; the rest is not yet checked there, see
+> [What has and has not been checked](#what-has-and-has-not-been-checked)).
 > r2 adds the
 > [ZX300 top bar](#zx300-top-bar-r2) changes; r3 adds [search](#search-r3-r5) and a
 > [steadier battery percentage](#battery-percentage-r3); r4 adds
@@ -97,8 +105,9 @@ NW-A55 Walkman One 3.02 files that Patchman v1.5.1 was built against:
 
 Applying Patchman's source patches to the ZX300's own player gives exactly the
 released v1.5.1 player (`2678b8a5…62ea`). That is why 37 of the 43 Patchman
-components are reused **unchanged**, and the screens look the same as on the
-A55 apart from the changes listed here.
+components were reused **unchanged** in the first port build, and the screens look the same as on the
+A55 apart from the changes listed here. (In r41, 22 are unchanged: the others carry the ZX300 edits
+or are [Cortex-A7 builds](#cortex-a7-builds-r41) of the same sources.)
 
 The ZX300 port changes only:
 
@@ -113,6 +122,8 @@ The ZX300 port changes only:
   [Battery percentage](#battery-percentage-r3).
 - **Bluetooth receiver** (r4, r5): the phone's track, playback controls and volume
   on Sony's receiver screen. See [Bluetooth receiver](#bluetooth-receiver-r4-r5).
+- **v1.5.1's own programs** (r41): the PEQ backend and the album-year helpers, from the same
+  sources, compiled for the ZX300's Cortex-A7. See [Cortex-A7 builds](#cortex-a7-builds-r41).
 - **The package names** shown by Sony's update tool.
 - **This README.**
 
@@ -671,6 +682,113 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
   switch on (Sony's own player). Delete the file to get the low-latency path back.
 - **Logs:** `sony_llusbdac.log` on the internal storage after a cable-free start.
 
+## Touch and scrolling (r41)
+
+- **Lists glide** on Qt's own animation (Sony's lists restarted the glide from JavaScript on every
+  frame), as far as Sony's lists go, and on whole pixels. The lists that had no glide of their own
+  (the High-Resolution and Storage tops, and Artist ▸ Albums in year order) now glide like the album
+  list.
+- **Swipes** between Sony's screens and the **Home page's snap** ease out over 140–200 ms (less for
+  a short distance) instead of finishing in one or two frames.
+- **A touch while the Home page snaps** stops it where it is; lifting the finger finishes the snap,
+  and a second swipe carries on from where the page is (before, it jumped back first). This works on
+  the YouTube Music and DLNA tiles too.
+- **Album rows** ask for their cover once (the All row keeps its three covers).
+- **Fewer stalls.** Patchman's buttons over Sony's navigation bar were placed again every 1.5 s, each
+  time searching Sony's screens up to five times, which held touches for 100–350 ms. They now search
+  once per placement, and every 1.5 s only check whether anything moved (a full placement every
+  6 s). Only the visible top bar asks for the network player's and Wi-Fi's state, the battery's
+  charging sweep steps every 300 ms instead of animating every frame, and YouTube Music's rows lost
+  their chevron (never shown) and their jacket clip.
+- **Logs off by default.** The network pages' diagnostics (`net-diag.txt`) are written only when
+  `/data/sony-peq/runtime/net-debug` (mode 644) exists as the player starts; errors are always
+  written. The player's own console log
+  (`sony_album_player.log`) is captured only when a file named `Patchman-debug` is on the internal
+  storage at start-up.
+- **Fixed animation step: off, not yet tested on the player.** With the file `/data/sony-peq/runtime/fixed-step-on`,
+  Patchman's player advances Qt's animations in fixed 16 ms steps (`QSG_FIXED_ANIMATION_STEP`) from
+  the next start. It has **not** been compared with the default on the player, so it is off unless
+  you create the file. Sony's own player (HOLD at start-up) never uses it.
+
+**Measured** on the player with r40 (Patchman's `pmswipe` harness and
+`source/tools/zx300-frames.py`): list glides were uneven (the step between frames varied about as
+much as its own size, coefficient of variation about 1), with 67–121 px jumps and stalls, and a drag
+ran ahead of the finger. **The same measurement has not yet been repeated with r41 on the player.**
+r41's changes were tested in Qt 5.15 on a computer.
+
+**Transitions.** Sony's go-to-player button opens the network player's Now Playing by sliding it up
+(240 ms), as inside its page, from Home, Sony's lists, its player screens and Settings; before, the
+page came in from the right or Now Playing appeared at once. On Sony's sound-effect screens the
+button stays Sony's own slide down. Back slides Now Playing down onto the network page, and Back
+again closes the page. Patchman's Wi-Fi, Sorting Options and Parametric EQ pages in Settings open and
+close with Sony's own Settings transition (Sony's 100 ms fade; on Back, Settings' list fades in), as
+Sony's Device Settings does.
+
+## Album pictures kept (r41)
+
+Sony's library lists read and decode each album picture from the music file again on every visit
+(Sony's own picture cache holds only the last 20), which made entering Albums or Folders a CPU spike.
+r41 keeps them decoded: the top of the last 4 lists opened (where Albums, Folders, Artists and
+Artist ▸ Albums open from the Library, up to 16 pictures each) and the 32 other pictures shown last,
+about 2–3 MB, at most about 5 MB. Entering those lists again shows the pictures at once. The file
+`/data/sony-peq/runtime/cover-cache-off` (mode 644) turns this off from the next start.
+
+## DSEE logo in the status bar (r41)
+
+While DSEE processes the playing track, Sony's status bar shows **DSEE HX** or **DSEE Ultimate**
+(white, redrawn from Sony's logotypes) beside the BALANCED, BLUETOOTH or USB AUDIO badge, centred on
+it. With the 3.5 mm jack or line out (no badge) it takes the badge's place, DSEE Ultimate on one line,
+and the format text moves to the second row as it does under the badge.
+
+It follows what Sony's sound service actually does with the track, not the switch: no logo for a
+track DSEE does not take (hi-res with DSEE Ultimate, Bluetooth) or with Direct Source on. Patchman's
+DSEE library in the sound service writes which engine runs to `/tmp/pm-dsee-active` within 0.1 s of a
+track's start, at once when Sony refuses a track or closes the DSEE filter, and 1–2 s after the audio
+stops going through it. The status bar reads it once a second; while the source it shows is paused
+the logo stays for that track, and Sony's Direct Source icon hides it at once.
+
+## Status bar and mini player follow the last source played (r41)
+
+The status bar's play glyph, format text and hi-res colour, the mini player over Sony's screens, the
+swipe up from Home and the go-to-player button now follow the player that **started playing last**:
+Sony's player or the network player (YouTube Music, DLNA). Pausing either one keeps it; before, a
+paused YouTube Music song took them back from Sony's player. netplayd publishes this as `owner` in its
+state; Sony's player starting tells it at once.
+
+## Network player fixes (r41)
+
+- **Search**: the first row of the results shows the query; tapping it opens the keyboard with the
+  query in it, to change it and search again. Search still opens on the history.
+- **Sony's volume dial** shows over the network pages and Now Playing (it was under them).
+- **Show all** under an artist's Albums and Singles & EPs opens the whole discography (YouTube Music's
+  artist page lists only the latest few), up to 500 rows.
+- **Like counts** no longer show as the album in Now Playing and Up next: a music video's YouTube
+  byline is "artist • views • likes", and the Chinese and Japanese counts were not recognised.
+- **Up next and Autoplay** list a song once: when a YouTube Music song and its music video are both
+  offered, the song is kept.
+- **The artist** of a song played from an album, single or EP page is the page's artist; it was the
+  release type ("單曲", "Single", "EP") in some languages.
+- **Now Playing** fits title, artist and album (three lines): the artwork gives way, as on Sony's
+  player screen, and the buttons keep their place.
+- **"The Walkman is short of memory"** no longer stops songs with plenty of memory spare: the
+  per-song YouTube solver now runs at the low-memory killer's level for under 32 MB cached memory
+  (it was taken under 48 MB, which is the Walkman's normal state with Sony's player running).
+
+## Cortex-A7 builds (r41)
+
+Every program and library Patchman compiles itself is now built for the ZX300's processor, the
+MediaTek MT8590's Cortex-A7 (ARMv7-A, Thumb-2, VFPv4, NEON with FMA, hardware divide): v1.5.1's PEQ
+shim, profile reader, UI helper, audio-daemon wrapper and album-year helpers, and the port's qjs,
+wifid, `wpa_supplicant`, `wpa_cli`, `iw` and netplayd were generic ARMv5TE or ARMv7 builds before
+(Patchman's own helpers, such as btrx and llusbdac's loader, already were Cortex-A7 builds). They do
+the same as before: each one was compared with the build it replaces under ARM emulation (the PEQ
+output bit for bit). Not rebuilt: Sony's player and audio daemon, the NW-ZX500's DSEE engine,
+v1.5.1's `goto-target` (its source is not available) and the kernel modules. Details:
+[ZX300 port notes](source/docs/ZX300-PORT.md#cortex-a7-builds-r41).
+
+Because the PEQ backend changed, the one-time PEQ playback check runs again after installing r41
+(see [Install](#install), step 6).
+
 ## Requirements
 
 | Item | Requirement |
@@ -679,7 +797,7 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
 | Firmware | Walkman One for ZX300 **01.10**. Its updater says version 3.02. |
 | Walkman One mode | Normal player. `NP=0` in `CFW/settings.txt` (the default). NPAudio uses a different player and is refused. |
 | Computer | Windows for the included installer, or macOS/Linux with `adb` (see below) |
-| Storage | About 33 MB free on the internal storage for unpacking (otherwise about 27 MB on the data partition). The system partition needs about 49 MB; Walkman One for ZX300 leaves about 199 MB before Wampy. |
+| Storage | Besides the update file itself, about 18 MB free on the internal storage to extract the package and about 45 MB more to unpack it there; with less, it unpacks on the data partition, which then needs about 34 MB free (r41). The system partition needs about 49 MB; Walkman One for ZX300 leaves about 199 MB before Wampy. |
 | Go to setting | Playback Settings > Artist List Display > Album Artist |
 
 Sound signature (Normal, Plus v1/v2, WM1Z, Bright, Neutral & Warm) and the
@@ -721,11 +839,31 @@ cannot be read, Patchman's player starts.
 
 Unit Information shows **Patchman v1.5.1**. That label is part of the shared
 player, so it does not mention the ZX300. The log and
-`/system/vendor/patchman/version.txt` say `Patchman v1.5.1 (NW-ZX300 port r13)`.
+`/system/vendor/patchman/version.txt` say `Patchman v1.5.1 (NW-ZX300 port r41)`.
 
-**Updating from an earlier ZX300 build (r1 to r12):** run the r13 Install package directly; you
-do not need to remove the old one first. PEQ profiles, settings, artist photos
-and a completed PEQ playback check are kept. Then restart without USB.
+**Updating from an earlier ZX300 build (r1 to r40):** run the r41 Install package directly; you
+do not need to remove the old one first. PEQ profiles, settings and artist photos are kept. Then
+restart without USB.
+**r41:** the PEQ backend (the PEQ shim, the profile reader and the audio-daemon wrapper) is now
+built for the ZX300's own Cortex-A7, so after installing r41 over an earlier build the one-time
+PEQ playback check runs once more: do step 6 again on the first cable-free start, before restarting.
+If the Walkman restarts first, PEQ switches itself off (and DSEE Ultimate with it, since both run
+through Patchman's audio-daemon wrapper); installing r41 again gives it another try.
+
+### Package (r41)
+
+- r39's and r40's changes were installed on the owner's player file by file. r41 is the first package
+  that contains them: 19 UI files, `pmlevel`, `llusbdac` and its kernel module, and the edit of
+  Sony's screen table that opens Settings from Sony's own sound pages. Each is pinned by its SHA-256,
+  like the rest of the package. The screen table is edited only when it is Sony's own, and the
+  remover puts Sony's back.
+- If an install fails part way, the installer puts the previous PEQ backend back (second names on
+  the system partition, no extra space), so PEQ and DSEE Ultimate stay on.
+- A fresh install no longer writes a `grep` error to `Patchman-install.log`.
+- The progress bar on the update screen now moves through the whole install and removal (with the
+  updater's own `fwfb`): 10% after Sony's package check, 10–80% while the files are unpacked, then
+  85–95% while they are put in place, 100% just before the Walkman restarts. Before, it stopped at
+  10% for the whole install. A failed install leaves the bar where it stopped.
 
 ### Install from macOS or Linux (adb)
 
@@ -776,8 +914,9 @@ The installer writes `wampy: installed` to its log when it finds Wampy.
 
 Run `Remove/FirmwareUpdateTool.exe` from the same ZIP, or use the adb route
 with the Remove UPG. Then disconnect USB and fully restart. This restores the
-original Walkman One player configuration, audio dispatcher and boot script. It
-keeps music, PEQ profiles, artist photos, Walkman One and Wampy.
+original Walkman One player configuration, audio dispatcher and boot script, and
+(r41) Sony's screen table. It keeps music, PEQ profiles, artist photos, Walkman One and Wampy.
+If the Walkman then keeps restarting, see [If the Walkman keeps restarting](#if-the-walkman-keeps-restarting-r41).
 
 ## If the installer refuses
 
@@ -800,13 +939,33 @@ backup. Then run `CFW/StockRevert/1_StockRevert_Walkman_One_ZX300.exe`, then
 `2_NW-ZX300_V2_02.exe`. Install Walkman One for ZX300 01.10 again with its
 external tuning, then install Patchman. Wampy can be reinstalled afterwards.
 
+**Warning: MrWalkman's "NW-ZX300Series stock icons" package** writes a whole image to the `/opt2`
+partition (mmcblk0p26). That erases `/opt2/stock/conf_bk` and `nv_bk`, Walkman One's backups of the
+player's factory tuning, which StockRevert uses, and `/opt2/systemsound`. To get the stock icons
+without that, copy the PNGs from the image's `/appresouce` into `/opt2/appresouce`, or back up `/opt2`
+first.
+
+## If the Walkman keeps restarting (r41)
+
+On 2026-11-30, after Patchman was removed, Sony's player crashed while starting (FullLoading) on
+every boot, and Sony's framework restarted the Walkman about 40 s later. Patchman's r40 and r41
+players did the same. Sony's and Walkman One's system files were byte-identical to the last good
+boot, so the trigger was in the player's data. The root cause was not found.
+
+It was recovered, keeping the music, by reflashing Walkman One for ZX300 01.10 and clearing the
+player's data stores: `/cache`, `/db/MTPDB.dat`, `/var/log`, and Patchman's and the Bluetooth state
+under `/data`. Walkman One's own installer expects stock firmware: over Walkman One, from macOS or
+Linux, the 01.10 image has to be re-signed with the Walkman One key first, then installed by the
+[adb route](#install-from-macos-or-linux-adb). The [ZX300 port notes](source/docs/ZX300-PORT.md#start-up-crash-loop-after-remove-r41)
+have the commands.
+
 ## What has and has not been checked
 
 | Area | Status |
 | --- | --- |
 | Player, audio daemon, boot script, media client identical to the A55 base | Verified from the Walkman One for ZX300 01.10 system image |
 | Patched player rebuilt from the ZX300 player equals the released payload | Verified, before the ZX300 edits |
-| 37 payloads reused unchanged, 6 changed and 6 added by the ZX300 edits, UPG contents and checksums | Verified by `source/tools/build-zx300.py` |
+| Payloads reused unchanged, changed and added by the ZX300 edits (first build: 37, 6 and 6; r41: 22, 21 and 78), UPG contents and checksums | Verified by `source/tools/build-zx300.py`; from r41 it also fails when a file under `ui/` or `bin/` does not ship (`source/tools/check-zx300-members.py`) |
 | ZX300 installer guard logic (model, NPAudio, Wampy player) | Host-tested with `source/tests/test-zx300-preflight.sh` |
 | Installation on a physical ZX300 | First port build installed and running, with Wampy |
 | r2 top bar on a physical ZX300 | **Not yet tested.** Checked by hash and with a pixel mockup built from the device screenshot and Sony's own images. |
@@ -833,7 +992,7 @@ external tuning, then install Patchman. Wampy can be reinstalled afterwards.
 | r21 bytecode solver on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: compile once 4.1 s (QuickJS 42 MB), solve 0.45 s (about 8 MB), stream opened in 2.1 s, 3 s decoded. ZRAM (tried by hand, not shipped) crashed the kernel: its old driver's "scheduling while atomic" bug; the Walkman restarted. |
 | r19 Sign in row and screen | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_net`: the row, the screen's address and code, Back closing the page, Home reloading after sign-in, Sign out, the page closing with the screen). **Not yet installed.** |
 | r36 DSEE Ultimate engine | Run on the player from `/tmp` (2026-11-29), nothing installed: the ZX500 engine (AI mode, 44.1 to 176.4 kHz) took 2.98 s of one core for 10 s of music, Sony's DSEE HX 1.15 s; through Patchman's DSEE layer 3.01 s, and 1.15 s with it switched off. On a computer (ARM emulation, with the ZX300's own `libSoundServiceFw.so`): both engines, switching on and off in the middle of a song, and falling back to DSEE HX. Installed and heard on the player (2026-11-29): the engine loads inside Sony's sound service (with Wampy's and Patchman's PEQ preloads), a song played at 44.1 to 176.4 kHz with the service at about 26% CPU. |
-| r39 Now Playing like Sony's player (swipes, Up next options and drag and drop, Favorites, Sony's option menu and settings, level meter, sound settings, mini player) | Tested in Qt 5.15 (`tst_net`, 33 tests, with stand-ins for Sony's swipe grid, screen controller, dialog manager and mini player) and netplayd's queue edits, meter and lengths (cargo tests, 10). Installed on the player file by file (2026-11-29) and checked there: the swipes, Up next's options and drag and drop, the meter (pmlevel's levels against netplayd's own: the same range), Sony's option menu, Settings and back, the sound settings slides up (following the finger) and down, the mini player on Home and the sound pages, Home's swipe up, the 72 px navigation bar (seen on Home, and kept). Found there and fixed: Sony's "An error has occurred" when its Digital Level Meter screen started the analyzer pmlevel had started; Now Playing over Sony's settings; the Library button gone while Sony waited under Now Playing; the page laid out with a wrong bar height (72 px taken for 40) coming back from Sony's settings. The overlay's player rebuilt with the navigation bar edit equals the player tested. The r39 package: not yet built. |
+| r39 Now Playing like Sony's player (swipes, Up next options and drag and drop, Favorites, Sony's option menu and settings, level meter, sound settings, mini player) | Tested in Qt 5.15 (`tst_net`, 33 tests, with stand-ins for Sony's swipe grid, screen controller, dialog manager and mini player) and netplayd's queue edits, meter and lengths (cargo tests, 10). Installed on the player file by file (2026-11-29) and checked there: the swipes, Up next's options and drag and drop, the meter (pmlevel's levels against netplayd's own: the same range), Sony's option menu, Settings and back, the sound settings slides up (following the finger) and down, the mini player on Home and the sound pages, Home's swipe up, the 72 px navigation bar (seen on Home, and kept). Found there and fixed: Sony's "An error has occurred" when its Digital Level Meter screen started the analyzer pmlevel had started; Now Playing over Sony's settings; the Library button gone while Sony waited under Now Playing; the page laid out with a wrong bar height (72 px taken for 40) coming back from Sony's settings. The overlay's player rebuilt with the navigation bar edit equals the player tested. The r39 package: not built; r41 is the first package with these files. |
 | r40 BLUETOOTH label, DSEE Ultimate off for hi-res tracks, Bluetooth sound effects with their Settings row, DSEE and DC Phase greyed on Bluetooth, settings lists above the navigation bar | The rows and the Bluetooth message tested in Qt 5.15 (`tst_dsee`, 9 tests). Installed on the player (2026-11-30) and checked there: hi-res tracks played without DSEE (the shim's log: "hi-res: no DSEE for this track") and 48 kHz music with DSEE Ultimate; Sony's sound service accepted the Bluetooth switch, and Bluetooth played with Sony's Bluetooth effects. DSEE on Bluetooth restarted the player twice and is not used. Seen on the player: the BLUETOOTH label (first row, format text under it), the DC Phase page's Bluetooth panel (the user swiped across the DSEE and DC Phase pages through it), the Settings list ending at the bar. Not checked there: the greyed Sound Settings rows, Language Settings' buttons, and the effects heard over Bluetooth. |
 | r38 screen off during network playback | Caught live on the player with r37 (2026-11-29): power presses reached Sony's app but never turned the screen on; reproduced at will (YouTube through Sony's sound processing, the screen timing out, a press 20 s later: stuck on the first try). With the r38 hook on the player: three such timeouts each woke on one press; Sony's log showed its auto-sleep refusing to start while the network player played. Stopping the network player with the screen off: the Walkman went to sleep 13 s later and woke on one press. Sony's own player after that: it kept playing with the screen off for 25 s and woke on one press. |
 | r37 fixes (switch followed by Sony's DSEE screens, Settings rows in Sony's language, row description) | Tested in Qt 5.15 (`tst_dsee`: a change made on another screen shows when the screen is shown again and within a second while it is visible; text follows a change of Sony's language signal). The description's line breaks measured with the player's fonts. Installed on the player (2026-11-29): the Settings rows in Sony's language without a restart, the description wrapped, Sony's DSEE HX page back when the switch is off. |
@@ -841,8 +1000,19 @@ external tuning, then install Patchman. Wampy can be reinstalled afterwards.
 | PEQ on the 4.4 mm balanced output | Not tested. The PEQ code passes through any audio format it does not recognise. |
 | r40 USB DAC through llusbdac (low latency, no extra screen) | Run on the player from `/tmp` with a Mac (2026-11-30): Sony's USB DAC mode bound llusbdac; 44.1–384 kHz at 16/24/32 bit reached the DAC (64 kHz did not hold, so it is no longer offered); entering and leaving USB DAC through Sony's screen; 10 gadget off/on cycles and 6 route switches while streaming; about 10 cable pulls and a quick wiggle while playing; a full-speed connection (the original llusbdac reboots the Walkman there); the Mac put to sleep (macOS kept the port awake, so a USB bus suspend itself was not exercised). No restart, no hang; playback came back each time. Installed on the player file by file (2026-11-30): the launcher's helper loads the module at every start, before Sony brings USB DAC mode back. |
 | r40 Direct switch, format line and level meter on Sony's USB DAC screen; Sony's Direct Source while Direct is on | Tested in Qt 5.15 (`tst_usbdac`, 9 tests). Installed on the player (player d0eb554b…) and checked there: the switch at the title's right in Sony's style switches the route at once; the direct route shows "PCM 96 kHz" and moves Sony's meter; with Direct on, Sony's Direct Source switches on (Sony's overlay on the sound pages, Sound Settings greyed, its switch and Settings' row locked) and the owner's setting comes back with Direct off. |
+| r41 package | Installed clean on the player (2026-11-30) over a freshly reflashed Walkman One 01.10 (WM1Z tuning, stock icons): installer SUCCESS; Patchman's player, btrx, wifid and netplayd running; Wi-Fi associated with the Cortex-A7 `wpa_supplicant` and got a DHCP address. **Not yet checked on the player for r41:** the PEQ playback trial (it needs a cable-free start), the touch and scrolling measurements, the fixed-step comparison, YouTube Music and DLNA playback with the relinked netplayd, and the USB DAC through llusbdac. On a computer: `source/tests/test-zx300-preflight.sh` (31 checks, the Qt 5.15 suites included), `check-zx300-members.py`, and the real installer and remover run on simulated players (over r40, over stock Walkman One, and with an install failing part way). |
+| r41 Cortex-A7 builds | Each compared with the build it replaces under ARM emulation (QEMU): the PEQ shim's output bit-exact in 14 scenarios, the profile reader and UI helper identical over 3,338 profile records and 37 UI states, qjs, wifid, the wrapper and the album-year builder identical (qjs's math over about 5 million log, log2 and pow inputs), netplayd's decodes of seven formats byte-identical, `wpa_supplicant`, `wpa_cli` and `iw` the same in every run (only OpenSSL's version line differs: it names the new compiler flags). See the [port notes](source/docs/ZX300-PORT.md#cortex-a7-builds-r41). |
+| r41 touch and scrolling | Tested in Qt 5.15 on a computer: list flicks (10 cases: Sony's distance, whole pixels), the Home snap (12 cases: a second swipe, taps and holds during a snap), `tst_net` (43 tests). Measured on the player with r40 only (see [Touch and scrolling](#touch-and-scrolling-r41)); **not yet measured with r41.** |
 | Bluetooth, DSD | Not tested, as on the A55 |
 | Feature behaviour | Tested by the original author on an NW-A55 with the same player build |
+
+## Open issues (r41)
+
+- While testing r40 on the player (2026-11-30), one tap on the Library button started Sony's SensMe
+  Channels: Sony's log shows a Home icon selected right after the tap. How the tap reached Sony's
+  Home grid was not found.
+- Latent, not fixed: the network player's check for Sony's play controls never matches them (see the
+  [port notes](source/docs/ZX300-PORT.md#not-covered)).
 
 ## Build the package yourself
 
@@ -863,10 +1033,20 @@ firmware key, which is not part of this repository. Keep both `zx500-dsee` and t
 out of the repository. The prebuilt helpers are
 `source/targets/nw-zx300/bin/btrx` and `bin/listsearch`;
 `source/targets/nw-zx300/native/build.sh` rebuilds both byte for byte from
-their sources (see the port notes). Add `--zx300-player HgrmMediaPlayerApp_n` to also
-rebuild the player from the ZX300 firmware. See
+their sources (see the port notes). Add `--zx300-player HgrmMediaPlayerApp_n` to the
+build command to also rebuild the player from the ZX300 firmware. See
 [ZX300 port notes](source/docs/ZX300-PORT.md) for how to extract that file and
 for the full evidence.
+
+The other programs under `source/targets/nw-zx300/bin/` have their own build scripts and are
+Cortex-A7 builds since r41; the kernel modules there are built for the player's own kernel (see the
+port notes' [Cortex-A7 builds](source/docs/ZX300-PORT.md#cortex-a7-builds-r41)).
+After changing anything under `ui/`, `bin/` or `patches/` there, regenerate every hash pin (r41;
+`--check` only reports stale ones):
+
+```bash
+python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee
+```
 
 ## Unicode data
 
