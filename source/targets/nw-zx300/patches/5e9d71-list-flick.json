@@ -1,0 +1,381 @@
+{
+  "description": "NW-ZX300 r41: Sony's list base glides on Flickable's own timeline (one flick() per flick with the deceleration that keeps Sony's distance, v0*T/4) instead of restarting flick() from JavaScript on every frame; lists with no stop duration of their own glide like the album list (2500 ms); content on whole pixels (pixelAligned); whole-line comments removed.",
+  "before_sha256": "14f6172d93ee224e7a56cfb0da00befee218d8b496a062b7e1fc7eaf45e6c24a",
+  "after_sha256": "41a6d6694d497b7e6e6fe079b50441e38a5208b23107f80405e6194f79f825ff",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 7,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 10,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 15,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 35,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 45,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 49,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 55,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 74,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 77,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 82,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 87,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 92,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 103,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 112,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 119,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 133,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 135,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 138,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 142,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 146,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 150,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 154,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 158,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 163,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 168,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 172,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 176,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 178,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 180,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 184,
+      "delete": 0,
+      "insert": [
+        "  pixelAligned: true\n"
+      ]
+    },
+    {
+      "start": 187,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 191,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 201,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 207,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 213,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 223,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 226,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 232,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 238,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 244,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 254,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 257,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 263,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 269,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 275,
+      "delete": 189,
+      "insert": []
+    },
+    {
+      "start": 494,
+      "delete": 51,
+      "insert": []
+    },
+    {
+      "start": 549,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 551,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 564,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 573,
+      "delete": 7,
+      "insert": []
+    },
+    {
+      "start": 593,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 599,
+      "delete": 5,
+      "insert": []
+    },
+    {
+      "start": 615,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 625,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 651,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 656,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 663,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 670,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 677,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 702,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 707,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 714,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 721,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 728,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 739,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 750,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 755,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 763,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 768,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 776,
+      "delete": 0,
+      "insert": [
+        "  property bool pm_reflick: false\n",
+        "  onFlickStarted: {\n",
+        "    if (pm_reflick || !base.flickingVertically) return\n",
+        "    var v = Math.min(Math.abs(base.verticalVelocity), base.maximumFlickVelocity)\n",
+        "    if (!(v >= 1)) return\n",
+        "    var T = base.stop_animation_duration > 100 ? base.stop_animation_duration : 2500\n",
+        "    pm_reflick = true\n",
+        "    base.flickDeceleration = 2000 * v / T\n",
+        "    base.flick(0, base.verticalVelocity > 0 ? -v : v)\n",
+        "    pm_reflick = false\n",
+        "  }\n"
+      ]
+    }
+  ]
+}
