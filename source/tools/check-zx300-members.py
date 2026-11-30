@@ -193,8 +193,12 @@ def main():
         bad = [l.strip() for l in echoes if f'NW-ZX300 port {rev})' not in l]
         if not echoes or bad:
             err(f'{script}: echo lines must name {rev}: {bad or "none found"}')
-    if rev not in target['build'] or any(rev not in p for p in target['products'].values()):
-        err(f'target.json: build and products must name {rev}')
+    # r41: the build names the internal revision; the products people see name the dated version
+    # (build-zx300.py fills {version} from ui/info/InfoVersion.js), never the revision.
+    if rev not in target['build']:
+        err(f'target.json: build must name {rev}')
+    if any('{version}' not in p or rev in p for p in target['products'].values()):
+        err(f'target.json: products must carry {{version}} and not {rev}')
 
     for e in errors:
         print('FAIL: ' + e)

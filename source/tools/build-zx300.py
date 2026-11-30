@@ -1,4 +1,4 @@
-"""Build Patchman_NW-ZX300.zip from the official Patchman_NW-A55.zip release.
+"""Build the NW-ZX300 package (Nextman_NW-ZX300.zip, target.json package_name) from the official Patchman_NW-A55.zip release.
 
     python3 source/tools/build-zx300.py Patchman_NW-A55.zip OUTPUT_DIR --zx500-dsee DIR [--zx300-player HgrmMediaPlayerApp_n]
 
@@ -26,7 +26,7 @@ is the folder tools/zx500-dsee.py writes from your own NW-ZX500 firmware: Sony's
 DSEE AI engine and model, which the overlay names as $ZX500/... and which are
 never kept in this tree. Nothing here touches a device.
 """
-import argparse, hashlib, importlib.util, io, json, pathlib, struct, subprocess, sys, tarfile, tempfile, zipfile, zlib
+import argparse, hashlib, importlib.util, io, json, pathlib, re, struct, subprocess, sys, tarfile, tempfile, zipfile, zlib
 
 sys.dont_write_bytecode = True  # keep the source tree free of __pycache__
 HERE = pathlib.Path(__file__).resolve().parent.parent
@@ -238,16 +238,32 @@ def main():
     new = dict(files)
     new['Install/Data/Device/NW_WM_FW.UPG'] = write_upg([exec_file, zx_install, zx_bundle])
     new['Remove/Data/Device/NW_WM_FW.UPG'] = write_upg([exec_file, zx_remove])
+    # r41: the version people see is the build's date and time (YYYY.MM.DD.HHMM), the one the Device
+    # information page shows (ui/info/InfoVersion.js); rNN stays the port's internal revision.
+    vm = re.search(r'^var version = "(\d{4}\.\d{2}\.\d{2}\.\d{4})"$', (HERE / target['version_source']).read_text(), re.M)
+    check(vm is not None, f'{target["version_source"]}: no YYYY.MM.DD.HHMM version')
+    version = vm.group(1)
     for folder_name in ('Install', 'Remove'):
         key = f'{folder_name}/Data/Device/SWUpdate.xml'
         old = files[key].decode('iso-8859-1')
         a55 = f'<Product>Patchman v1.5.1 - {folder_name}</Product>'
         check(a55 in old, f'{key}: unexpected product line')
-        new[key] = old.replace(a55, f'<Product>{target["products"][folder_name]}</Product>').encode('iso-8859-1')
+        product = target['products'][folder_name].format(version=version)
+        new[key] = old.replace(a55, f'<Product>{product}</Product>').encode('iso-8859-1')
+        # the updater's disclaimer box: UTF-16 with a BOM and CRLF, as upstream's; Traditional Chinese
+        # has its own text, every other language the English
+        texts = [k for k in files if k.startswith(f'{folder_name}/Data/Device/disclaimer_') and k.endswith('.txt')]
+        check(len(texts) == 12, f'{folder_name}: {len(texts)} disclaimer files')
+        notices = target['disclaimers'][folder_name]
+        for k in texts:
+            lang = k.rsplit('disclaimer_', 1)[1][:-4]
+            text = notices.get(lang, notices['*']).replace('{product}', product).replace('{version}', version)
+            new[k] = b'\xff\xfe' + (text.replace('\n', '\r\n') + '\r\n').encode('utf-16-le')
     new['README.md'] = (REPO / 'README-ZX300.md').read_bytes()
     del new['manifest.json'], new['SHA256SUMS.txt']
     pkg_manifest = {
-        'name': target['name'], 'version': target['version'], 'build': target['build'],
+        'name': target['name'], 'version': version, 'revision': target['revision'],
+        'patchman_version': target['version'], 'build': target['build'],
         'target': target['target'], 'port_of': up['release'],
         'upstream_zip_sha256': up['zip_sha256'],
         'upg_sha256': {k: SHA(new[k]) for k in ('Install/Data/Device/NW_WM_FW.UPG', 'Remove/Data/Device/NW_WM_FW.UPG')},
@@ -262,7 +278,7 @@ def main():
                          + [m.get('patch') or m['source'] for m in overlay['members'].values()]
                          + [n['source'] for n in overlay.get('new_members', [])],
         'device_evidence': target['device_evidence'],
-        'device_verification': 'Not yet installed on a physical NW-ZX300. Package and scripts host-checked only.',
+        'device_verification': 'Installed and checked on the owner\'s NW-ZX300 with Walkman One for ZX300 01.10 (see README).',
     }
     new['manifest.json'] = (json.dumps(pkg_manifest, indent=2) + '\n').encode()
     new['SHA256SUMS.txt'] = ''.join(f'{SHA(new[n])}  {n}\n' for n in sorted(new)).encode()
