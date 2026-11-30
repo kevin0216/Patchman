@@ -312,7 +312,8 @@ Item {
     // "" | "prep" (to Sony's player screen under Now Playing) | "ready" (there) | "unprep" (Now
     // Playing gone: back under the page) | "drag" (Now Playing dragged up: the grid with the finger)
     // | "effect" (Sony's slide up, the picture in the player screen) | "shown" (the effect on screen) |
-    // "back" (Back on it: SwipeDown) | "up" (Home swiped up: the picture coming up)
+    // "back" (Back on it: SwipeDown) | "up" (Home swiped up: the picture coming up) | r41: "sony"
+    // (Now Playing fading out over Sony's player screen: toSonyPlayer)
     property string soundStage: ""
     property string soundKey: ""        // the page (music, dlna)
     property string soundFrom: ""       // the screen the page is on, for Sony (where it goes back to)
@@ -554,6 +555,7 @@ Item {
             soundStage = "ready"
             if (wantSettings) soundLater(screen, "settings")
             else if (wantSound) soundLater(screen, "go")
+            else if (wantSony) soundLater(screen, "sony")      // r41
             else if (!nowShown) unprepLater.restart()
         } else if (soundStage === "library" && !player && !effect) {
             // (Library: Sony's slide down done) the page goes
@@ -629,6 +631,7 @@ Item {
         soundStage = ""
         wantSound = false
         wantSettings = false
+        wantSony = false
         soundGuard.stop()
         unprepLater.stop()
         if (panel && isOpen) panel.enabled = true
@@ -686,6 +689,7 @@ Item {
             if (!home.sc || String(home.sc.screenID) !== home.soundNextOn) return
             if (home.soundNextAction === "go") home.soundGo()
             else if (home.soundNextAction === "settings") home.settingsGo()
+            else if (home.soundNextAction === "sony") home.sonyGo()     // r41
             else home.screenAction(home.soundNextAction)
         }
     }
@@ -893,7 +897,14 @@ Item {
         onHome = id === "MusicPlayerTop" || id === ""
         return onHome
     }
-    readonly property bool takesPlayerButton: netOwns && !dialogUp
+    // r41: the go-to-player button opens the owner's player, and on a player that is not the owner's
+    // it is enabled: on Sony's player screen with the network player's turn (as on any screen of
+    // Sony's: its Now Playing slides up), and on the network player's Now Playing with Sony's turn
+    // (Sony's player screen: toSonyPlayer). On the owner's own player it is greyed: Sony's own on its
+    // player screen (no catcher), the catcher's disabled image on Now Playing.
+    readonly property bool takesPlayerButton: (netOwns || nowShown) && !dialogUp
+    readonly property bool playerButtonActive: !(nowShown && netOwns)
+    onPlayerButtonActiveChanged: if (playerCatcher && playerCatcher.visible) playerCatcher.active = playerButtonActive
     // the network player has the output (it plays, or played last and Sony's player has not since)
     // r41: whose turn it is follows netplayd's `owner` (NetState.owner: "sony" once Sony's player took
     // over, "net" once the network player started, pauses change neither), and with it the mini bar
@@ -959,7 +970,7 @@ Item {
         if (playerImage && playerImage !== placed) { restoreSonyImages(playerImage); playerImage = null }
         if (placed !== undefined) {
             if (placed) { hideSonyImage(placed); playerImage = placed }
-            playerCatcher.active = !nowShown
+            playerCatcher.active = playerButtonActive
             playerCatcher.visible = true
         } else {
             playerCatcher.visible = false
@@ -1121,6 +1132,7 @@ Item {
     // back to its player screen under it.
     function goToNowPlaying() {
         if (soundStage === "shown") { soundBack(); return }   // on Sony's sound effect: back from it
+        if (nowShown && !netOwns) { toSonyPlayer(); return }   // r41: Sony's turn: Sony's player
         var key = net.src === "url" ? "dlna" : "music"
         if (isOpen && panelKey === key) { if (panel.showNow !== undefined) panel.showNow = true }
         else nowFromSony(key)
@@ -1133,6 +1145,62 @@ Item {
         openPanel(key, true)                    // (quiet: not the page's entrance)
         if (typeof panel.nowUp === "function") panel.nowUp()
         else if (panel.showNow !== undefined) panel.showNow = true
+    }
+    // r41: the go-to-player button on the network player's Now Playing while it is Sony's turn: Sony's
+    // player screen, with the transition Sony gives its go-to-player button (its NowPlaying action from
+    // its screens: ScreenSettings.json's default effect, "fade", in one window: TransitFaderAnimation's
+    // faderScreenAnim, Sony's own component driven as FrameWork drives it). Now Playing is the screen
+    // leaving: the whole page fades out (nothing of the page under Now Playing shows, it does not slide
+    // down) over Sony's player screen, held at 0 and then shown whole. Sony waits on its player screen
+    // under Now Playing (soundPrep, "ready"); not there yet, it is sent first. It stays there: the
+    // hand-off ends without its slide back.
+    property bool wantSony: false
+    property string faderUrl: "qrc:/framework/TransitFaderAnimation.qml"   // (tests: a stand-in)
+    property var fader: null             // Sony's TransitFaderAnimation (false: not loadable)
+    function sonyFader() {
+        if (fader !== null) return fader || null
+        var c = Qt.createComponent(faderUrl)
+        fader = c.status === Component.Ready ? c.createObject(home) : null
+        if (!fader) { diag("Sony's transition unavailable: " + c.errorString(), true); fader = false; return null }
+        fader.effect = "fade"
+        fader.isSameWindow = true
+        fader.runningChanged.connect(function () { if (!home.fader.running) home.sonyThere() })
+        return fader
+    }
+    function toSonyPlayer() {
+        if (soundStage === "") { prepGaveUp = false; soundPrep() }
+        if (soundStage === "ready") sonyGo()
+        else if (soundStage === "prep") wantSony = true
+    }
+    function sonyGo() {
+        wantSony = false
+        readHome()
+        if (soundStage !== "ready" || !panel || !isPlayerScreen(screenNow)) return
+        var cell = currentCell(), f = sonyFader()
+        soundStage = "sony"                  // (Sony's player screen drawn again: hideWaiting)
+        panel.enabled = false
+        hideCatchers()                       // (Sony's buttons for its player screen)
+        if (openAnim.running) { openAnim.stop(); panel.x = 0; panel.opacity = 1 }   // (still coming in)
+        diag("to Sony's player from Now Playing")
+        if (!f || !cell) { sonyThere(); return }
+        f.beforeScreen = panel
+        f.afterScreen = cell
+        f.start()
+        if (!f.running) sonyThere()
+    }
+    // as FrameWork when Sony's transition ends: both whole again; the page goes, Sony stays
+    function sonyThere() {
+        if (fader) {
+            if (fader.beforeScreen) fader.beforeScreen.opacity = 1
+            if (fader.afterScreen) fader.afterScreen.opacity = 1
+            fader.beforeScreen = null
+            fader.afterScreen = null
+        }
+        if (soundStage !== "sony") return
+        if (panel) { panel.visible = false; panel.enabled = true }
+        closePanel()
+        readHome()
+        soundDone(screenNow)
     }
 
     // ---- r39: Sony's mini player, the network player's ------------------------------------------
