@@ -181,6 +181,21 @@ if [ -n "$QMLTEST" ]; then
         python3 -I -B "$HERE/tests/zx300-qml/prepare-screens.py" "$1" "$WORK/screens" >/dev/null
         QT_QPA_PLATFORM=offscreen "$QMLTEST" -input "$WORK/screens/tst_screens.qml" > "$WORK/screens.log" 2>&1 || { cat "$WORK/screens.log"; die "tst_screens"; }
         ok "tst_screens: $(grep '^Totals' "$WORK/screens.log" | cut -d, -f1-2)"
+        # r41: the cover cache (ui/covers): a second visit to a list loads none of its covers.
+        python3 -I -B "$HERE/tests/zx300-qml/prepare-covers.py" "$1" "$WORK/covers" >/dev/null
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$WORK/covers/tst_covers.qml" > "$WORK/covers.log" 2>&1 || { cat "$WORK/covers.log"; die "tst_covers"; }
+        ok "tst_covers: $(grep '^Totals' "$WORK/covers.log" | cut -d, -f1-2)"
+        # r41: the DSEE logo in the status bar (ui/topbar/DseeBadge.qml, player resource 0x5fefd6).
+        python3 -I -B "$HERE/tests/zx300-qml/prepare-dsee-badge.py" "$1" "$WORK/dsee-badge" >/dev/null
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$WORK/dsee-badge/tst_dsee_badge.qml" > "$WORK/dsee-badge.log" 2>&1 || { cat "$WORK/dsee-badge.log"; die "tst_dsee_badge"; }
+        ok "tst_dsee_badge: $(grep '^Totals' "$WORK/dsee-badge.log" | cut -d, -f1-2)"
+        # r41: the status bar follows the source that started playing last (netplayd's owner).
+        python3 -I -B "$HERE/tests/zx300-qml/prepare-topbar-source.py" "$WORK/topbar-source" >/dev/null
+        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+            "$QMLTEST" -input "$WORK/topbar-source/tst_topbar_source.qml" > "$WORK/topbar-source.log" 2>&1 || { cat "$WORK/topbar-source.log"; die "tst_topbar_source"; }
+        ok "tst_topbar_source: $(grep '^Totals' "$WORK/topbar-source.log" | cut -d, -f1-2)"
     fi
 else
     echo "skip - Qt 5 qmltestrunner not found; QML tests not run"

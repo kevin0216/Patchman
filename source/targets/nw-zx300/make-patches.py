@@ -177,6 +177,20 @@ def one_cover(text):
                 'main_contents_id: contents.is_coverart_visible ? "" : contents.main_contents_id_text\n')
 
 
+COVERS_HOOK = 'Loader{id:pmCovers;source:"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml"}\n'
+
+
+def with_covers(text):
+    """r41: a library screen whose rows show Sony's covers loads Patchman's cover cache
+    (ui/covers/CoverCache.qml) as `pmCovers`. Sony's CoverArt and CoverArtAll (patched in main())
+    find it by name from inside the rows, the way Sony's components find viewstyle, and hand it
+    each cover Image once it is shown. The cache keeps the covers at the top of this screen's list
+    (where a list opens when it is entered) and the covers shown most recently. Its Loader is a
+    child of the screen's root item, the list a Flickable under it. Sony keeps every screen it has
+    made (FrameWork never unloads a screen's Loader), so the cache lives as long as the player."""
+    return with_line(text, COVERS_HOOK)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -210,8 +224,18 @@ def main():
     t = once(t, 'id: outputTypeLabel\nwidth: 114\n', 'id: outputTypeLabel\nx: volumeRect.qualityText.length ? 3 : 0\ny: volumeRect.qualityText.length ? -7 : 0\nscale: volumeRect.qualityText.length ? 0.75 : 1\ntransformOrigin: Item.TopLeft\nsmooth: true\nwidth: 114\n')
     t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon ? 8 : 0\n',
              'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n')
+    # r41: Sony's DSEE logo while DSEE processes the playback (ui/topbar/DseeBadge.qml, which reads
+    # libpm_dsee.so's /tmp/pm-dsee-active and places itself): on row 1 after the badge or the label,
+    # or in the badge's place without either, centred on the badge's pill (or where it would be),
+    # the format text then on row 2 at the left as under it.
+    # It also gets the cluster's Loader (extras): Sony's status icons (Source Direct on: no logo) and
+    # the play glyph of the source the bar shows (the logo is held for the track while it is paused).
+    t = once(t, 'fillMode: Image.Pad\n}\nSCmnLabel {\n',
+             'fillMode: Image.Pad\n}\nLoader {\nid: dsee\nsource: "file:///system/vendor/sony-peq/ui/topbar/DseeBadge.qml"\nonLoaded: item.attach(volumeRect, balanceIcon, outputTypeLabel, extras)\n}\nSCmnLabel {\n')
+    t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n',
+             'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 8 : 0\n')
     write('5fefd6-status-bar.json', before, t,
-          'NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony\'s position and size. r40: Sony\'s BLUETOOTH and USB AUDIO labels the same way.')
+          'NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony\'s position and size. r40: Sony\'s BLUETOOTH and USB AUDIO labels the same way. r41: Sony\'s DSEE HX / DSEE Ultimate logo (ui/topbar/DseeBadge.qml) while DSEE processes the playback (held for the track through a pause), on row 1 after the badge or label or in the badge\'s place, centred on the badge\'s pill.')
 
     # r39: Sony's navigation bar at Sony's own height (player 0x5ef44c, on top of the v1.5.1 edit,
     # which made it 40 px): 72 px, as asked on the player (56 was tried: worse). Sony's windows size
@@ -288,9 +312,11 @@ def main():
     t = once(t, '        inkHeight: Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n',
              '        inkHeight: playback.nativeSize ? inkRect.height : Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n')
     # r16: the network player's own play/pause state replaces Sony's while it plays or is paused.
-    t = once(t, '    property string nativeName: ""\n', '    property string nativeName: ""\n    property string overrideName: ""\n    onOverrideNameChanged: playbackRefresh.restart()\n')
-    t = once(t, '        nativeName = selected\n', '        nativeName = overrideName.length ? overrideName : selected\n')
-    write('PlaybackGlyph.json', before, t, 'NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player\'s play/pause state while it is active (overrideName).')
+    # r41: while the bar shows the network player, it is the source shown (RightCluster's owner);
+    # Sony's own icon stays known (sonyName: RightCluster sees Sony's player start).
+    t = once(t, '    property string nativeName: ""\n', '    property string nativeName: ""\n    property string overrideName: ""\n    property string sonyName: ""\n    onOverrideNameChanged: playbackRefresh.restart()\n')
+    t = once(t, '        nativeName = selected\n', '        sonyName = selected\n        nativeName = overrideName.length ? overrideName : selected\n')
+    write('PlaybackGlyph.json', before, t, 'NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player\'s play/pause state while the bar shows it (overrideName); r41: Sony\'s own icon kept as sonyName.')
     # r9: the battery indicator is Patchman v1.5's own file (ui/topbar/BatteryIndicator.qml), not a patch.
     # r11 (high-gain mark) and r14 (Wi-Fi icon): RightCluster.json is written with the r14 edits below.
 
@@ -299,10 +325,11 @@ def main():
     for off, name, what in ((6539201, '63c7c1-album-search.json', 'Album list'), (6561520, '641ef0-folder-search.json', 'Folder list (all eight levels)')):
         before = sony(off)
         album = off == 6539201      # r41: the Album list's rows ask for their cover once
-        t = with_hook(drop_comment_lines(before))
+        t = with_hook(with_covers(drop_comment_lines(before)))      # r41: and both keep their covers
         write(name, before, one_cover(t) if album else t,
               f'NW-ZX300: {what} loads the search bar ({SEARCH_URL}); whole-line comments removed to fit the resource slot.'
-              + (' r41: album rows ask for their cover once (CoverArtAll only on the All row).' if album else ''))
+              + (' r41: album rows ask for their cover once (CoverArtAll only on the All row).' if album else '')
+              + ' r41: loads the cover cache (ui/covers/CoverCache.qml), so its covers are not read again at the next visit.')
     # All Songs (qrc:/framework/AllTrackView.qml, 91 bytes) imports the external AllTracks.qml.
     before = sony(6571755, False)
     assert before.endswith('\nTrackView {\n  is_exist_initial_char: true\n}\n'), before
@@ -311,12 +338,49 @@ def main():
     # Artist list: Patchman's external Artists.qml (photo view) gets the same Loader line.
     ext = {e['output']: e for e in spec_json['external']}['Artists.qml']
     before = ap.edited(sony(ext['resource_offset']), json.loads((SRC / ext['patch']).read_text()))
-    write('Artists-search.json', before, with_hook(before), 'NW-ZX300: the Artist list (photo view) loads the search bar.')
+    write('Artists-search.json', before, with_hook(with_covers(before)),       # r41: with the cover cache
+          'NW-ZX300: the Artist list (photo view) loads the search bar. r41: and the cover cache (ui/covers/CoverCache.qml).')
     # r41: Patchman's Artist > Albums (external ArtistAlbums.qml, the year view) has Sony's album rows.
     ext = {e['output']: e for e in spec_json['external']}['ArtistAlbums.qml']
     before = ap.edited(sony(ext['resource_offset']), json.loads((SRC / ext['patch']).read_text()))
-    write('ArtistAlbums-covers.json', before, one_cover(before),
-          'NW-ZX300 r41: Artist > Albums rows ask for their cover once (CoverArtAll only on the All row).')
+    write('ArtistAlbums-covers.json', before, one_cover(with_covers(before)),
+          'NW-ZX300 r41: Artist > Albums rows ask for their cover once (CoverArtAll only on the All row) and the screen loads the cover cache (ui/covers/CoverCache.qml).')
+
+    # r41: Sony's list covers stay decoded between visits. A row's cover (qrc:/components/CoverArt.qml,
+    # 0x5f9c05, stored uncompressed; the All row's triple cover CoverArtAll.qml, 0x5e632b) comes from
+    # the player's cover provider, on Qt's image reader thread. The provider has its own cache of 20
+    # pictures keyed by content id, shared with the player's 400 px jackets: a hit copies the stored
+    # picture and scales it to the row; a miss reads the picture embedded in the music file through
+    # the media store and decodes it, up to 400 px. The URL is the same at every visit (content id,
+    # size, database counter), but Sony rebuilds the rows each time and Qt 5.3 keeps a picture no Image
+    # uses only in its 2 MB pool of unused pictures, which loses a quarter every 30 s and also takes the
+    # player's 400 px jackets (625 KB each): a few minutes away, entering a library list asked the
+    # provider for every cover again, and once more than 20 other ids had been through it (other
+    # lists' covers, track changes' jackets) each was a file read and a decode. Now a cover that is
+    # shown is handed to the screen's cover cache (pmCovers, with_covers(); ui/covers/CoverPins.js),
+    # which keeps the covers at the top of the 4 lists that showed theirs last (where a list opens
+    # when it is entered) and the 32 others shown last, so a row made again for one gets it at once
+    # from Qt's cache, with no request to the provider. Where no screen has a cache (the player's
+    # jacket) nothing changes: `typeof` finds no pmCovers there. (Sony's Bookmark list, 0x83c118, is
+    # v1.5.1's Audio Path screen: no covers.) The row hands over its Image (coverImage), whose place
+    # in the list tells the cache whether it is a top cover. Whole-line comments removed to make room
+    # (CoverArt's slot is exactly its own size).
+    before = sony(0x5f9c05, False)
+    src = '    source:(base.height == 0 || contents_id == "") ? "" : "image://coverart/" + contents_id + "?" + base.height + "?" + base.update_db_counter\n'
+    t = once(drop_comment_lines(before), src, src +
+             '    onStatusChanged: if (status === Image.Ready && typeof pmCovers !== "undefined" && pmCovers.item) pmCovers.item.pin(coverImage)\n')
+    write('5f9c05-covers.json', before, t,
+          'NW-ZX300 r41: a list cover that is shown is handed to the screen\'s cover cache (pmCovers, ui/covers/CoverCache.qml) when the screen has one, so a later visit that shows it again gets it from Qt\'s cache instead of asking Sony\'s cover provider (which reads and decodes the music file\'s picture once it has left the provider\'s own 20 entries); whole-line comments removed to fit the slot.')
+    before = sony(0x5e632b)
+    t = drop_comment_lines(before)
+    for part in ('sub2', 'sub1', 'main'):
+        src = ('      source:(base.height == 0 || %s_contents_id == "") ? "" : "image://coverart-triple/" + %s_contents_id'
+               ' + "?" + p.image_width + "?" + base.update_db_counter\n' % (part, part))
+        t = once(t, src, src + '      onStatusChanged: base.pmPin(cover_image_%s)\n' % part)
+    t = with_line(t, '  function pmPin(i) { if (i.status === Image.Ready && typeof pmCovers !== "undefined" && pmCovers.item) '
+                     'pmCovers.item.pin(i) }\n')
+    write('5e632b-covers.json', before, t,
+          'NW-ZX300 r41: the All row\'s three covers are handed to the screen\'s cover cache (pmCovers, ui/covers/CoverCache.qml) once shown, like the other rows\' covers; whole-line comments removed.')
 
     # r41: Sony's list base (qrc:/components/EdgeDetectListView.qml, 0x5e9d71, under every library
     # list) glided by itself: on every frame of a flick, JavaScript restarted flick() with Sony's
@@ -488,8 +552,26 @@ def main():
     t = with_line(t, 'property bool pmLlOn:pmLl.item?pmLl.item.on:false\n'
                      'Loader{id:pmLl;source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml"}\n')
     t = fit_settings_list(t)       # r40: the list fits above the 72 px navigation bar
+    # r41: Patchman's pages here (Wi-Fi, Sorting Options, Parametric EQ) open and close with Sony's
+    # transition between its Settings screens instead of at once: ui/settings/PanelFade.qml drives
+    # Sony's own TransitFaderAnimation as FrameWork does for them (the table's default effect, "fade",
+    # in one window: the screen leaving fades out over 100 ms OutCirc, the one arriving shown at the
+    # end), and on Back Settings' blind fades its list in, as when Sony shows Settings again. Every
+    # open and close of the three goes through pmOpen / pmClose; without that file, at once as before.
+    t = once(t, 'function openWifiPanel(){wifiPanelLoader.active=true}\n',
+             'function openWifiPanel(){pmOpen(wifiPanelLoader)}\n'
+             'function pmOpen(l){if(pmFade.item)pmFade.item.open(l);else l.active=true}\n'
+             'function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n')
+    t = once(t, 'wifiPanelLoader.item.close())wifiPanelLoader.active=false\n', 'wifiPanelLoader.item.close())pmClose(wifiPanelLoader)\n')
+    t = once(t, '!sortPanelLoader.item.saving)sortPanelLoader.active=false\n', '!sortPanelLoader.item.saving)pmClose(sortPanelLoader)\n')
+    t = once(t, 'peqPanelLoader.active=false\nreturn true\n}\n', 'pmClose(peqPanelLoader)\nreturn true\n}\n')
+    t = once(t, 'onClicked:sortPanelLoader.active = true\n', 'onClicked:pmOpen(sortPanelLoader)\n')
+    t = once(t, 'onClicked:peqPanelLoader.active = true\n', 'onClicked:pmOpen(peqPanelLoader)\n')
+    for close in ('peqPanelLoader.active = false', 'sortPanelLoader.active=false', 'wifiPanelLoader.active=false'):
+        t = once(t, 'item.closed.connect(function(){%s})' % close, 'item.closed.connect(function(){pmClose(%s)})' % close.split('.')[0])
+    t = with_line(t, 'Loader{id:pmFade;source:"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml";onLoaded:item.attach(rootSetting,blindState,controller)}\n')
     write('649c14-wifi-settings.json', before, t,
-          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40).')
+          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back).')
 
     # r14: the top bar's wireless group shows Sony's Wi-Fi strength icon while Wi-Fi is connected
     # (ui/topbar/WifiGlyph.qml), beside Sony's Bluetooth and NFC icons.
@@ -531,11 +613,24 @@ def main():
     t = once(t, '    BatteryState { id: batteryState; visible: false }\n',
              '    BatteryState { id: batteryState; visible: false }\n'
              '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n'
-             '    readonly property string netFormat: netTop.active ? netTop.format : ""\n'
-             '    readonly property bool netHiRes: netTop.active && netTop.hiRes\n')
+             '    // r41: the bar shows the source that last started playing, paused or not, until the other one\n'
+             '    // starts: netplayd\'s "owner" ("net" from the moment the network player starts, "sony" from\n'
+             '    // the moment Sony\'s player takes over); without it (an older netplayd), the network player\n'
+             '    // starting to play (or a new track while it plays) or Sony\'s own play icon coming on.\n'
+             '    // "sony" at start-up unless the network player plays. Its glyph, the status bar\'s format\n'
+             '    // text and hi-res colour (netFormat, netHiRes) and the DSEE logo\'s pause hold follow it.\n'
+             '    property string lastStarted: "sony"\n'
+             '    readonly property string owner: netTop.s.owner === "net" || netTop.s.owner === "sony" ? netTop.s.owner : lastStarted\n'
+             '    readonly property bool netShown: owner === "net" && netTop.active\n'
+             '    readonly property string netStart: netTop.playing ? "seq " + netTop.s.seq : ""\n'
+             '    onNetStartChanged: if (netStart !== "") lastStarted = "net"\n'
+             '    readonly property bool sonyPlaying: playback.sonyName === "stat_notify_audio_track_play.png"\n'
+             '    onSonyPlayingChanged: if (sonyPlaying) lastStarted = "sony"\n'
+             '    readonly property string netFormat: netShown ? netTop.format : ""\n'
+             '    readonly property bool netHiRes: netShown && netTop.hiRes\n')
     t = once(t, '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n    }\n',
              '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n'
-             '        overrideName: netTop.active ? (netTop.playing ? "stat_notify_audio_track_play.png" : "stat_notify_audio_track_pause.png") : ""\n    }\n')
+             '        overrideName: cluster.netShown ? (netTop.playing ? "stat_notify_audio_track_play.png" : "stat_notify_audio_track_pause.png") : ""\n    }\n')
     t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n',
              '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n'
              '        // NW-ZX300 port: Sony\'s Wi-Fi strength icon while Wi-Fi is connected.\n'
@@ -545,7 +640,7 @@ def main():
              '            pollActive: cluster.visible\n'
              '            onEnabledIconChanged: wirelessRefresh.restart()\n'
              '        }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state.')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not.')
 
     # r16: the network player on Home. The library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91,
     # on top of the v1.5.1 edit) counts two more tiles in its pages and loads ui/net/LibraryTiles.qml,

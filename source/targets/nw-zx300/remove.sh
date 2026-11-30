@@ -97,6 +97,8 @@ require_space() {
 }
 
 known_dsee() {
+  hash_is "$1" "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1" && return 0
+  hash_is "$1" "37ddf30c036ae5c29a16ea04fc2e0e37039aa9f4f3b85a5f06382b2789901ce8" && return 0
   hash_is "$1" "0248912bdddbdd1653f3709d290f2df882e26cc0c4e791eaeac5fa5d935b2b5d" && return 0
   hash_is "$1" "6fe3ecd578fe598c8995ec150e894a8cbc2e7b726ba29c21ee8b19143275e05a" && return 0
   hash_is "$1" "c1104023432a825e18d4e1270cd03ed35ad633a606e914fc6af5b5b34e2a32af" && return 0
@@ -114,6 +116,7 @@ known_wrapper() {
 }
 
 known_player() {
+  hash_is "$1" "11efffd69c4e741ca098741b230057b6fa087fab1f58235f978220ffe1f15e01" && return 0
   hash_is "$1" "456deb916657f413e58c69a923d53820917312eedcd255f7830f54796ac8d0d9" && return 0
   hash_is "$1" "e690178755fd7a5dd1c51160cc66f3c19b62e4bb7bcf8eb7786a2259cb20c7f5" && return 0
   hash_is "$1" "3f5c6bbdf867f4cf0d1ac3a2b1b71d9fb3475e28edd30c06d8bd1153f69ed19c" && return 0
@@ -184,6 +187,16 @@ exec >>/contents/Patchman-remove.log 2>&1
 echo "Patchman remover - restore Walkman One (NW-ZX300 port r41)"
 PM=/system/vendor/patchman
 CFG=$BIN/HgrmMediaPlayerApp.appcfg
+# r41: Sony's update screen, as in install.sh: fwpchk fills the bar to 10% while it checks this
+# package, and progress N moves it on to N% with the updater's own fwfb -p FROM TO, in the
+# background and silently; without fwfb it does nothing. A failed removal leaves the bar.
+PB=/bin/fwfb
+PB_AT=10
+progress() {
+    [ -x "$PB" ] && [ "$1" -gt "$PB_AT" ] 2>/dev/null && [ "$1" -le 100 ] || return 0
+    { ("$PB" -p "$PB_AT" "$1" </dev/null >/dev/null 2>&1 &) ; } 2>/dev/null
+    PB_AT=$1
+}
 mount -t ext4 -o rw /emmc@android /system 2>/dev/null || :
 mount -o remount,rw /emmc@android /system 2>/dev/null || :
 album_mount_data || fail "Data partition unavailable"
@@ -202,11 +215,15 @@ INSTALLED_HASH="$("$BB" cat "$PM/installed-config.sha256" 2>/dev/null)"
 { hash_is "$CFG" "$INSTALLED_HASH" || hash_is "$CFG" "$CFG_HASH"; } || fail "Player config changed externally"
 { known_wrapper "$BIN/hagodaemon" || hash_is "$BIN/hagodaemon" "$ORIGINAL_HAGO"; } || fail "Audio dispatcher changed externally"
 { hash_is "$BOOT" "$BOOT_SHA" || hash_is "$BOOT" "$ORIGINAL_BOOT"; } || fail "Boot script changed externally"
+progress 20
 require_space /system 1024
 require_space /data 64
 put "$PM/backup/appcfg" "$CFG" 644 || fail "Restore native config"
+progress 45
 put "$PM/backup/hagodaemon" "$BIN/hagodaemon" 755 0:2000 || fail "Restore native daemon"
+progress 70
 put "$PM/backup/bootswitcher.sh" "$BOOT" 755 || fail "Restore native boot"
+progress 95
 # r36: Sony's daemon preloads nothing; DSEE Ultimate's preload file goes too (its engine files stay, inert).
 if known_dsee "$ROOT/preload/SoundServiceFw.so"; then "$BB" rm -f "$ROOT/preload/SoundServiceFw.so"; fi
 # r41: Sony's screen table as it was, only when it is Patchman's edit of Sony's own table.
@@ -228,3 +245,4 @@ echo "Patchman removed; native Walkman One active" > "$STATE/status"
 "$BB" rm -f "$PM/version.txt"
 sync
 echo "SUCCESS: Patchman removed; Walkman One, music, profiles and cassette preference preserved"
+progress 100
