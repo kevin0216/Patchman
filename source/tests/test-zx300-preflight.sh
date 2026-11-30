@@ -145,6 +145,11 @@ for text in (install, remove):
 PY
 ok "overlay: patches and sources rebuild their pinned files; installer and remover pin the overlay player, bundle and files"
 
+# r41: every file under ui/ and bin/ ships once, staged as overlay.json says, and every pin matches its file.
+python3 -I -B "$HERE/tools/check-zx300-members.py" ${ZX500_DSEE:+--zx500-dsee "$ZX500_DSEE"} > "$WORK/members.log" 2>&1 ||
+    { cat "$WORK/members.log"; die "check-zx300-members"; }
+ok "$(tail -1 "$WORK/members.log")"
+
 # The ZX300 QML (search, battery filter, patched list screens) in Qt 5, when
 # qmltestrunner is available. Screen tests need the Walkman One player ($1).
 QMLTEST=""

@@ -14,7 +14,8 @@ So the A55 release payloads are the starting point. This tool:
   * rebuilds the payload bundle with the release's own tar/gzip layout, after
     proving that layout reproduces the upstream bundle exactly;
   * replaces the on-device Install/Remove scripts with targets/nw-zx300/*.sh,
-    whose pinned hashes must match the rebuilt bundle;
+    whose pinned hashes must match the rebuilt bundle (tools/pin-zx300.py
+    regenerates them; tools/check-zx300-members.py checks every file ships);
   * re-signs both UPGs with the Walkman One key and renames the products;
   * writes README, manifest and checksums, then re-reads its own output.
 
@@ -73,8 +74,10 @@ def source_bytes(source, zx500):
     return (HERE / source).read_bytes()
 
 
-def apply_overlay(members, overlay, zx500=None):
-    """Return the payload members with the ZX300 edits applied; every step is hash-checked."""
+def apply_overlay(members, overlay, zx500=None, verify=True):
+    """Return the payload members with the ZX300 edits applied; every step is hash-checked.
+
+    verify=False skips only the output pins: tools/pin-zx300.py computes them here and rewrites them."""
     out = dict(members)
     spec = overlay['player']
     player = members['player']
@@ -88,7 +91,7 @@ def apply_overlay(members, overlay, zx500=None):
         check(len(packed) <= r['slot'], f"overlay: {r['patch']} exceeds its {r['slot']}-byte slot")
         patched[r['offset']:r['offset'] + r['slot']] = packed + b'\0' * (r['slot'] - len(packed))
     out['player'] = bytes(patched)
-    check(SHA(out['player']) == spec['output_sha256'], 'overlay: ZX300 player hash differs from overlay.json')
+    check(not verify or SHA(out['player']) == spec['output_sha256'], 'overlay: ZX300 player hash differs from overlay.json')
     for name, m in overlay['members'].items():
         check(SHA(members[name]) == m['input_sha256'], f'overlay: {name} input')
         if 'patch' in m:
@@ -96,11 +99,11 @@ def apply_overlay(members, overlay, zx500=None):
             out[name] = qml.edited(members[name].decode('utf-8'), edit).encode()
         else:
             out[name] = (HERE / m['source']).read_bytes()
-        check(SHA(out[name]) == m['output_sha256'], f'overlay: {name} output')
+        check(not verify or SHA(out[name]) == m['output_sha256'], f'overlay: {name} output')
     for n in overlay.get('new_members', []):
         check(n['name'] not in members, f'overlay: new member {n["name"]} already exists')
         out[n['name']] = source_bytes(n['source'], zx500)
-        check(SHA(out[n['name']]) == n['sha256'], f'overlay: new member {n["name"]}')
+        check(not verify or SHA(out[n['name']]) == n['sha256'], f'overlay: new member {n["name"]}')
     return out
 
 
@@ -204,6 +207,10 @@ def main():
     # 5. ZX300 layout overlay and rebuilt bundle.
     check(write_bundle(infos, members) == bundle[:size], 'bundle writer does not reproduce the upstream bundle on this host')
     overlay = json.loads((HERE / 'targets/nw-zx300/overlay.json').read_text())
+    # r41: every file under ui/ and bin/ ships, staged and pinned as overlay.json says (prints its own PASS).
+    members_check = [sys.executable, '-I', str(HERE / 'tools/check-zx300-members.py')]
+    members_check += ['--zx500-dsee', a.zx500_dsee] if a.zx500_dsee else []
+    check(subprocess.run(members_check).returncode == 0, 'tools/check-zx300-members.py')
     zx_members = apply_overlay(members, overlay, a.zx500_dsee)
     changed = sorted(n for n in members if zx_members[n] != members[n])
     check(changed == sorted(['player', *overlay['members']]), f'unexpected changed payloads: {changed}')
