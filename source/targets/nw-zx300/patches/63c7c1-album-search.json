@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot. r41: album rows ask for their cover once (CoverArtAll only on the All row).",
+  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot. r41: album rows ask for their cover once (CoverArtAll only on the All row). r41: loads the cover cache (ui/covers/CoverCache.qml), so its covers are not read again at the next visit.",
   "before_sha256": "73e996cf76c64cb9954931201b23f42cc36b007a7950a4ad00092426c2bf5f9b",
-  "after_sha256": "34409edb854c3fa838109121ac7d925265793f84f2c52bc7a8e6c5b2d1a5dd06",
+  "after_sha256": "6218076cab1f4bedfcc8204e7d04a5432ee6b746ae615371c826e2f103a93bab",
   "edits": [
     {
       "start": 0,
@@ -146,6 +146,7 @@
       "start": 397,
       "delete": 0,
       "insert": [
+        "Loader{id:pmCovers;source:\"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml\"}\n",
         "Loader{anchors.fill:parent;source:\"file:///system/vendor/sony-peq/ui/search/ListSearch.qml\";onLoaded:item.attach(screen,listView,title_text)}\n"
       ]
     }

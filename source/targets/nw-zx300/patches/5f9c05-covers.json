@@ -1,0 +1,49 @@
+{
+  "description": "NW-ZX300 r41: a list cover that is shown is handed to the screen's cover cache (pmCovers, ui/covers/CoverCache.qml) when the screen has one, so a later visit that shows it again gets it from Qt's cache instead of asking Sony's cover provider (which reads and decodes the music file's picture once it has left the provider's own 20 entries); whole-line comments removed to fit the slot.",
+  "before_sha256": "0f2cf273ef241b7402c75dc42f5cc34188e517ab2acc942d3dee73e81b6c56b4",
+  "after_sha256": "d6d69fc7399541435865c60ff76e6fe1ce0157ac75de0b93ffc8210f210bcf97",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 6,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 12,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 16,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 26,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 37,
+      "delete": 0,
+      "insert": [
+        "    onStatusChanged: if (status === Image.Ready && typeof pmCovers !== \"undefined\" && pmCovers.item) pmCovers.item.pin(coverImage)\n"
+      ]
+    }
+  ]
+}
