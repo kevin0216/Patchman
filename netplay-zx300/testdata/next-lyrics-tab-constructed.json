@@ -1,0 +1,59 @@
+{
+  "responseContext": { "visitorData": "VISITOR_FIXTURE" },
+  "contents": {
+    "singleColumnMusicWatchNextResultsRenderer": {
+      "tabbedRenderer": {
+        "watchNextTabbedResultsRenderer": {
+          "tabs": [
+            { "tabRenderer": {
+                "title": "Up next",
+                "content": { "musicQueueRenderer": {
+                    "content": { "playlistPanelRenderer": {
+                        "contents": [
+                          { "playlistPanelVideoRenderer": {
+                              "title": { "runs": [{ "text": "Fixture Song" }] },
+                              "longBylineText": { "runs": [{ "text": "Fixture Artist" }, { "text": " • " }, { "text": "Fixture Album" }] },
+                              "lengthText": { "runs": [{ "text": "3:21" }] },
+                              "videoId": "fixtureVid01",
+                              "navigationEndpoint": { "watchEndpoint": { "videoId": "fixtureVid01",
+                                "watchEndpointMusicSupportedConfigs": { "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" } } } }
+                          } }
+                        ],
+                        "isInfinite": false,
+                        "trackingParams": "TRACKING"
+                    } },
+                    "hack": true
+                } },
+                "trackingParams": "TRACKING"
+            } },
+            { "tabRenderer": {
+                "endpoint": {
+                  "clickTrackingParams": "TRACKING",
+                  "browseEndpoint": {
+                    "browseId": "MPLYt_fixtureLyrics-1",
+                    "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_TRACK_LYRICS" } }
+                  }
+                },
+                "title": "Lyrics",
+                "trackingParams": "TRACKING"
+            } },
+            { "tabRenderer": { "title": "Comments", "trackingParams": "TRACKING" } },
+            { "tabRenderer": {
+                "endpoint": {
+                  "clickTrackingParams": "TRACKING",
+                  "browseEndpoint": {
+                    "browseId": "MPTRt_fixtureLyrics-1",
+                    "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_TRACK_RELATED" } }
+                  }
+                },
+                "title": "Related",
+                "trackingParams": "TRACKING"
+            } }
+          ]
+        }
+      }
+    }
+  },
+  "currentVideoEndpoint": { "watchEndpoint": { "videoId": "fixtureVid01" } },
+  "trackingParams": "TRACKING"
+}

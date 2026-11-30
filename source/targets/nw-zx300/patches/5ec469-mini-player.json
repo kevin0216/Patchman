@@ -1,0 +1,22 @@
+{
+  "description": "NW-ZX300 r39: on Sony's sound effect screens the mini player shows only its buttons (Sony's dispMode 1), so their content fits above it with the 72 px navigation bar.",
+  "before_sha256": "3765e7f37ba2dda749835d0e3489edaa61b224b8fcaafcbf6d58338a4c44b67a",
+  "after_sha256": "e4b35814a0adc5a8f2622cdc2e712fbf6dcaedd1f98d07df5e9a1ef79b69a598",
+  "edits": [
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": [
+        "property int dispMode: properties[\"dispMode\"] === 0 && basicPlayerControls.pmEffect ? 1 : properties[\"dispMode\"]\n"
+      ]
+    },
+    {
+      "start": 258,
+      "delete": 0,
+      "insert": [
+        "property bool pmEffect: false\n",
+        "Connections{target:screenController;ignoreUnknownSignals:true;onScreenIDChanged:basicPlayerControls.pmEffect=/FromPlayer$/.test(String(screenController.screenID));onUpdateScreen:basicPlayerControls.pmEffect=/FromPlayer$/.test(String(screenController.screenID))}\n"
+      ]
+    }
+  ]
+}

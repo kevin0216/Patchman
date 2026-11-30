@@ -1,0 +1,19 @@
+{
+  "responseContext": { "visitorData": "VISITOR_FIXTURE" },
+  "contents": {
+    "sectionListRenderer": {
+      "contents": [
+        { "musicDescriptionShelfRenderer": {
+            "description": { "runs": [{ "text": "Paper lanterns on the water\nCounting ferries till the morning\n\nHum the tune the harbour taught us\nLeave the porch light on, keep humming\n\nPaper lanterns on the water" }] },
+            "trackingParams": "TRACKING",
+            "maxCollapsedLines": 0,
+            "maxExpandedLines": 0,
+            "onShowCommands": [{ "clickTrackingParams": "TRACKING", "logLyricEventCommand": { "serializedLyricInfo": "FIXTURE" } }],
+            "footer": { "runs": [{ "text": "Source: Musixmatch" }] }
+        } }
+      ],
+      "trackingParams": "TRACKING"
+    }
+  },
+  "trackingParams": "TRACKING"
+}

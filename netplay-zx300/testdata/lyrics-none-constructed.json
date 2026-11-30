@@ -1,0 +1,11 @@
+{
+  "responseContext": { "visitorData": "VISITOR_FIXTURE" },
+  "contents": {
+    "messageRenderer": {
+      "text": { "runs": [{ "text": "Lyrics not available" }] },
+      "trackingParams": "TRACKING",
+      "subtext": { "messageSubtextRenderer": { "text": { "runs": [{ "text": "If the song has lyrics, they'll show up here when they become available" }] } } }
+    }
+  },
+  "trackingParams": "TRACKING"
+}
