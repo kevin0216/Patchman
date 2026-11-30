@@ -1,0 +1,128 @@
+{
+  "description": "NW-ZX300: v1.5.1's Audio Path title in Sony's language (ui/i18n/PatchmanText.js, r36); comments removed to fit the slot.",
+  "before_sha256": "e209cc85541d4bf9b57f7f321c688afb9b0e098799f89f4bc57cc2ceec9acf37",
+  "after_sha256": "f456595793223b0bee84a7c67a4fe8914a3a57d1c587c049642e6826fa398d2f",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 7,
+      "delete": 1,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 11,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 25,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 30,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 41,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"020002\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 55,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"020001\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 58,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 69,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"020244\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 72,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 83,
+      "delete": 1,
+      "insert": [
+        "            text: PmText.t(\"Audio Path\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 86,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 97,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"020129\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 100,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 111,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"000110\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 114,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 125,
+      "delete": 1,
+      "insert": [
+        "            text: qsTr(\"000128\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 129,
+      "delete": 1,
+      "insert": []
+    }
+  ]
+}

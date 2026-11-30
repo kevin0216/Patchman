@@ -1,0 +1,50 @@
+{
+  "description": "NW-ZX300: AudioPath.qml in Sony's language, following a change of language (ui/i18n/PatchmanText.js, r36, r37).",
+  "before_sha256": "8e8c5a32a04d398048455395c645bdf8120ccfafbf9365546205b001436f2135",
+  "after_sha256": "209a35f8d30a4a6e8843db67621de23bab650eaac48c9e7fe97ea3e6e999eb46",
+  "edits": [
+    {
+      "start": 1,
+      "delete": 0,
+      "insert": [
+        "import \"i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 4,
+      "delete": 0,
+      "insert": [
+        "    readonly property string pmLang: typeof viewstyle !== \"undefined\" && viewstyle ? viewstyle.empty_string : \"\"\n"
+      ]
+    },
+    {
+      "start": 21,
+      "delete": 1,
+      "insert": [
+        "    property string trackTitle: (liveTitle || PmText.t(\"No track information\")) + pmLang\n"
+      ]
+    },
+    {
+      "start": 100,
+      "delete": 1,
+      "insert": [
+        "        text: PmText.t(\"Audio Path\") + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 28; font.weight: Font.Light\n"
+      ]
+    },
+    {
+      "start": 123,
+      "delete": 2,
+      "insert": [
+        "                    Text { y: 0; width: parent.width; height: 23; text: PmText.t(modelData.label) + pmLang; textFormat: Text.PlainText; color: \"#aaaaaa\"; font.family: panel.fontFamily; font.pixelSize: 16 }\n",
+        "                    Text { y: 24; width: parent.width; height: 34; text: PmText.value(modelData.value) + pmLang; textFormat: Text.PlainText; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 24; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }\n"
+      ]
+    },
+    {
+      "start": 130,
+      "delete": 1,
+      "insert": [
+        "                text: PmText.t(\"Format text is reported by Sony. Output stream format is not verified. PEQ status shows configuration, not proof of live processing.\") + pmLang\n"
+      ]
+    }
+  ]
+}

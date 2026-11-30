@@ -1,0 +1,49 @@
+{
+  "description": "NW-ZX300: GoToNavigator_v11.qml in Sony's language, following a change of language (ui/i18n/PatchmanText.js, r36, r37).",
+  "before_sha256": "a0f8559b39b863b159ebe5031c92ba1e8a8f01451c96f146a85efd4b4ebb4469",
+  "after_sha256": "6a00eb657b65bef78302d33f4eb62be31ccf29be60a965d5c843889f1849b147",
+  "edits": [
+    {
+      "start": 3,
+      "delete": 0,
+      "insert": [
+        "import \"i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 5,
+      "delete": 0,
+      "insert": [
+        "    readonly property string pmLang: typeof viewstyle !== \"undefined\" && viewstyle ? viewstyle.empty_string : \"\"\n"
+      ]
+    },
+    {
+      "start": 171,
+      "delete": 1,
+      "insert": [
+        "            Text {text:PmText.t(\"Go to\")+nav.pmLang;color:\"white\";font.family:nav.fontFamily;font.pixelSize:25}\n"
+      ]
+    },
+    {
+      "start": 176,
+      "delete": 1,
+      "insert": [
+        "                    Text {anchors.centerIn:parent;text:PmText.t(modelData)+nav.pmLang;color:\"white\";font.family:nav.fontFamily;font.pixelSize:23}\n"
+      ]
+    },
+    {
+      "start": 180,
+      "delete": 1,
+      "insert": [
+        "            Text {visible:nav.stage!==\"menu\";width:content.width;text:PmText.t(nav.message || \"Opening library...\")+nav.pmLang;color:\"white\";font.family:nav.fontFamily;font.pixelSize:20;wrapMode:Text.Wrap}\n"
+      ]
+    },
+    {
+      "start": 184,
+      "delete": 1,
+      "insert": [
+        "                Text {anchors.centerIn:parent;text:PmText.t(\"Cancel\")+nav.pmLang;color:\"white\";font.family:nav.fontFamily;font.pixelSize:21}\n"
+      ]
+    }
+  ]
+}

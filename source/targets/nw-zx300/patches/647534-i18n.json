@@ -1,0 +1,21 @@
+{
+  "description": "NW-ZX300: v1.5.1's cassette Remaining label in Sony's language (ui/i18n/PatchmanText.js, r36).",
+  "before_sha256": "851f385f8a75ec4737da939c10f10d02af5bd5818fb497501cedb27d7b842338",
+  "after_sha256": "e1f1e3efb1100ef3e18ece593fa3a2405ca6a123d593f1082fdc5f02cb3554e3",
+  "edits": [
+    {
+      "start": 7,
+      "delete": 0,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 449,
+      "delete": 1,
+      "insert": [
+        "text:PmText.t(\"Remaining · \") + viewstyle.empty_string + screen.modRemaining\n"
+      ]
+    }
+  ]
+}

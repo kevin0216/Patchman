@@ -1,0 +1,77 @@
+{
+  "description": "NW-ZX300: PeqPanel.qml in Sony's language, following a change of language (ui/i18n/PatchmanText.js, r36, r37).",
+  "before_sha256": "bf7f0e5915dbbdc08ef5c1117c516b9764bf014865b98d8a8631310b54c70039",
+  "after_sha256": "193f65160f1be89a7dce0026ff6153bd0cd5d51a6b2af2bc76aefe8e57e7efdf",
+  "edits": [
+    {
+      "start": 1,
+      "delete": 0,
+      "insert": [
+        "import \"i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 4,
+      "delete": 0,
+      "insert": [
+        "    readonly property string pmLang: typeof viewstyle !== \"undefined\" && viewstyle ? viewstyle.empty_string : \"\"\n"
+      ]
+    },
+    {
+      "start": 95,
+      "delete": 1,
+      "insert": [
+        "        text: PmText.t(\"Parametric EQ\") + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 25\n"
+      ]
+    },
+    {
+      "start": 101,
+      "delete": 1,
+      "insert": [
+        "        Text { anchors.centerIn: parent; text: PmText.t(\"Back\") + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 21 }\n"
+      ]
+    },
+    {
+      "start": 110,
+      "delete": 1,
+      "insert": [
+        "        Text { anchors.centerIn: parent; text: (panel.eqEnabled ? PmText.t(\"PEQ On\") : PmText.t(\"PEQ Off\")) + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 23 }\n"
+      ]
+    },
+    {
+      "start": 115,
+      "delete": 1,
+      "insert": [
+        "        text: (panel.selected.length ? panel.selected : PmText.t(\"No profile selected\")) + pmLang\n"
+      ]
+    },
+    {
+      "start": 119,
+      "delete": 1,
+      "insert": [
+        "    Text { x: 20; y: 180; width: parent.width - 150; height: 40; text: PmText.t(\"Load profile (.txt)\") + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 22; verticalAlignment: Text.AlignVCenter }\n"
+      ]
+    },
+    {
+      "start": 123,
+      "delete": 1,
+      "insert": [
+        "        Text { anchors.centerIn: parent; text: PmText.t(\"Refresh\") + pmLang; color: \"white\"; font.family: panel.fontFamily; font.pixelSize: 18 }\n"
+      ]
+    },
+    {
+      "start": 138,
+      "delete": 1,
+      "insert": [
+        "        Text { anchors.centerIn: parent; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: PmText.t(\"No .txt profiles in PEQ\") + pmLang; color: \"#aaaaaa\"; font.family: panel.fontFamily; font.pixelSize: 20; visible: !panel.busy && panel.profiles.length === 0 }\n"
+      ]
+    },
+    {
+      "start": 142,
+      "delete": 1,
+      "insert": [
+        "        text: (panel.message.length ? PmText.t(panel.message) : PmText.t(\"Tap a profile to load and enable it.\")) + pmLang\n"
+      ]
+    }
+  ]
+}
