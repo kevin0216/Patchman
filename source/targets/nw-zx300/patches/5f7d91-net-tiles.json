@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony's and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag.",
+  "description": "NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony's and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag. r42: the network tiles move like Sony's (long press, drag, drop): Sony's touch handling works in the cells on screen and asks LibraryTiles.qml what is in each; Sony's tiles are shifted to the cells the network tiles leave them, and Sony's own move, save and tap signals carry Sony's row numbers.",
   "before_sha256": "f68061e52ff0f873dc6a127f260dcef20c2962f0201cc3e2253eb5128f231374",
-  "after_sha256": "cc976ef778f6dd0f454213b07dc22b7e4e9563872646bc561163c96e209ea706",
+  "after_sha256": "240b23347db77d7262cf49d0b54d87ac383a595ed86ab7bf1c37f84d098234c1",
   "edits": [
     {
       "start": 11,
@@ -75,10 +75,31 @@
       ]
     },
     {
+      "start": 122,
+      "delete": 0,
+      "insert": [
+        "property int pmS: pmTiles.item ? pmTiles.item.slotOf(index) : index\n",
+        "transform: Translate {\n",
+        "x: (main.pmS % 2 - index % 2) * base.cellWidth\n",
+        "y: (Math.floor(main.pmS / 2) - Math.floor(index / 2)) * base.cellHeight\n",
+        "Behavior on x { enabled: base.iconAnimation; NumberAnimation { duration: base.icon_move_duration } }\n",
+        "Behavior on y { enabled: base.iconAnimation; NumberAnimation { duration: base.icon_move_duration } }\n",
+        "}\n"
+      ]
+    },
+    {
+      "start": 135,
+      "delete": 1,
+      "insert": [
+        "leftMargin: ((main.pmS % 2) == 0) ? base.icon_leftside_left_margin : base.icon_rightside_left_margin\n"
+      ]
+    },
+    {
       "start": 355,
       "delete": 0,
       "insert": [
-        "property bool resnap: false\n"
+        "property bool resnap: false\n",
+        "property QtObject list: QtObject { function get(i) { return pmTiles.item ? pmTiles.item.get(i) : base.list.get(i) } }\n"
       ]
     },
     {
@@ -111,10 +132,38 @@
       ]
     },
     {
+      "start": 384,
+      "delete": 1,
+      "insert": [
+        "pmTiles.item ? pmTiles.item.touch(index) : touchAt(index)\n"
+      ]
+    },
+    {
+      "start": 389,
+      "delete": 1,
+      "insert": [
+        "pmTiles.item ? pmTiles.item.moveEnd() : iconMoveEnd()\n"
+      ]
+    },
+    {
+      "start": 401,
+      "delete": 1,
+      "insert": [
+        "pmTiles.item ? pmTiles.item.move(newIndex, newIndex = index) : iconMove(newIndex, newIndex = index)\n"
+      ]
+    },
+    {
+      "start": 426,
+      "delete": 1,
+      "insert": [
+        "return pmTiles.item ? pmTiles.item.at(x - base.width * pageIndex, y) : items.children[pageIndex].indexAt(x - base.width * pageIndex, y + base.height * pageIndex)\n"
+      ]
+    },
+    {
       "start": 464,
       "delete": 0,
       "insert": [
-        "Loader{source:\"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml\";onLoaded:item.attach(base)}\n"
+        "Loader{id:pmTiles;z:-1;source:\"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml\";onLoaded:item.attach(base)}\n"
       ]
     }
   ]
