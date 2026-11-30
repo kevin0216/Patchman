@@ -1,0 +1,21 @@
+{
+  "description": "NW-ZX300: v1.5.1's Audio Path screen title in Sony's language (ui/i18n/PatchmanText.js, r36).",
+  "before_sha256": "c138cc3517d334ab6b94d549d8b26fb8a4a588402995767d3dbe249fb1b6f812",
+  "after_sha256": "cc539266dfb6396b223b945f246c936053e50c9cbd21885bd86473a913db1f46",
+  "edits": [
+    {
+      "start": 5,
+      "delete": 0,
+      "insert": [
+        "import \"file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js\" as PmText\n"
+      ]
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": [
+        "property string screen_title: PmText.t(\"Audio Path\") + viewstyle.empty_string\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300: v1.5.1's menu item Audio Path in Sony's language (AudioPathLabels.js tr(), ui/i18n, r36).",
+  "before_sha256": "7fa863ce57bc68a1a33fb069cb87265705142d6cf92d9560c9af3d210853d7b4",
+  "after_sha256": "a6bb851aa5deaf3c8d12d183ef51be5081766d4fd98f5fdb336ed6fad3b067c3",
+  "edits": [
+    {
+      "start": 144,
+      "delete": 1,
+      "insert": [
+        "if(kind !== 2)filtered.append({menu_text:kind === 1 ? PathLabels.tr(\"Audio Path\") : row.label,menu_id:row.menuId})\n"
+      ]
+    }
+  ]
+}

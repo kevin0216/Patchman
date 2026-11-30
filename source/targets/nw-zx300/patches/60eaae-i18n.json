@@ -1,0 +1,34 @@
+{
+  "description": "NW-ZX300: v1.5.1's menu items Go to and Audio Path in Sony's language (AudioPathLabels.js tr(), ui/i18n, r36). r50: Look up lyrics after Display Lyrics in the player's options (ui/lyrics/LyricsLookup.qml, through the main window's pmPower); v1.5.1's Go to icon is ui/common/goto_icon.png and the menu's log line is gone, to make room.",
+  "before_sha256": "fd2010942b8c52820e6ed77a249ad2f48fc2752b5488aa1738ef28bccb58cd9b",
+  "after_sha256": "89d1aa4492523747ac0ad63bc13c684d355678ffad3e57f0469040322691f867",
+  "edits": [
+    {
+      "start": 27,
+      "delete": 0,
+      "insert": [
+        "if(row.originalIndex<0){base.closed();pmPower.item.lookUpLyrics();return}\n"
+      ]
+    },
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": [
+        "tempModel.append({goTo:go,list_data: go ? PathLabels.tr(\"Go to\") : nav ? PathLabels.tr(\"Audio Path\") : label, originalIndex: base.model.listIndex(i),\n"
+      ]
+    },
+    {
+      "start": 48,
+      "delete": 1,
+      "insert": [
+        "coverIcon:go?\"file:///system/vendor/sony-peq/ui/common/goto_icon.png\":base.model.coverIcon(i)})\n",
+        "if(/show_lyrics/.test(base.model.coverIcon(i)))tempModel.append({goTo:false,list_data:PathLabels.tr(\"Look up lyrics\"),originalIndex:-1,level:1,groupL1:base.model.parentIndex(i),type:base.model.type(i),coverIcon:\"file:///system/vendor/sony-peq/ui/lyrics/lookup.png\"})\n"
+      ]
+    },
+    {
+      "start": 61,
+      "delete": 1,
+      "insert": []
+    }
+  ]
+}

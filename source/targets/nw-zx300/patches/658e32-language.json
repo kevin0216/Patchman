@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300 r40: Language Settings fits above the 72 px navigation bar (its list 489 px, was 501, so Cancel and OK end above the bar).",
+  "before_sha256": "ecb87cdd4eea26b875c7696508e3a6b36ec3975e00aafa1618a0e6da8589cccc",
+  "after_sha256": "462b02575ca7b8270c6ed4474f38b15811b29f053760a17bffbc79e30196f2f1",
+  "edits": [
+    {
+      "start": 164,
+      "delete": 1,
+      "insert": [
+        "        height: 489\n"
+      ]
+    }
+  ]
+}
