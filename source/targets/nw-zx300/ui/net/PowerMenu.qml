@@ -8,8 +8,10 @@ import "NetText.js" as Tn
 // (qml-dump 0x60d024: popup_area_center_4r.png, btn_popup_2button_left/right): Restart and Power
 // off, each done at once. Power off is Sony's own OK (the dialog host's accepted(), which Sony's
 // DialogManager takes as OK); Restart asks Sony's power manager through Patchman's hook in Sony's
-// app (its "reboot" command). Sony's Back closes it, as it closes Sony's dialog. NetHome puts it in
-// Sony's dialog host (qrc:/framework/Dialog.qml) as soon as that host is there.
+// app (its "reboot" command). Sony's Back closes it, as it closes Sony's dialog.
+// r42 (owner: system wide): Sony's main window (0x611889) loads it over its dialog layer
+// (qrc:/framework/Dialog.qml, its `dialog`) once at start, so it works on every screen and in every mode
+// (USB DAC, Bluetooth receiver); NetHome made it before, only once Home had been laid out.
 Item {
     id: menu
     objectName: "patchmanPowerMenu"
@@ -18,7 +20,8 @@ Item {
     anchors.fill: parent
     z: 100
     // the dialog's text in Sony's language, as Sony's app gives it (QObject::tr("010096"))
-    property string powerText: qsTranslate("QObject", "010096")   // (tests set it)
+    // (r42: made at start, perhaps before Sony's translation is loaded, so it follows the language)
+    property string powerText: qsTranslate("QObject", "010096") + viewstyle.empty_string   // (tests set it)
     readonly property bool shown: !!dialog && dialog.state === "OkCancelDialog"
                                   && powerText !== "010096" && powerText.length > 0
                                   && (dialog.top_message === powerText || dialog.bottom_message === powerText)

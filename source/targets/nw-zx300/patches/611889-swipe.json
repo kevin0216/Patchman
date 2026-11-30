@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300 r41: Sony's screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once.",
+  "description": "NW-ZX300 r41: Sony's screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony's main window loads the power menu (ui/net/PowerMenu.qml) over its dialog layer, so it works on every screen.",
   "before_sha256": "0f649ec5530b5dc058d1e7f2c9c2df470e540fb2767d3afc11c1d7bf1d134838",
-  "after_sha256": "47a5fa99c41ac343e46fc3bcf648b03c2ad11898d07a2d449bda2c9e5be2e194",
+  "after_sha256": "349b3a847c8fd23e0da80e5f650e058b6130498fcccb4c5d65760da6b63e8d82",
   "edits": [
     {
       "start": 514,
@@ -29,6 +29,17 @@
       "delete": 1,
       "insert": [
         "var d = Math.abs(gridArea.y - targetY); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.5))\n"
+      ]
+    },
+    {
+      "start": 1203,
+      "delete": 0,
+      "insert": [
+        "source:\"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml\"\n",
+        "onLoaded:item.dialog=Qt.binding(function(){return loader.item})\n",
+        "}\n",
+        "Loader{\n",
+        "anchors.fill:parent\n"
       ]
     }
   ]
