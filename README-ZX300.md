@@ -1,6 +1,9 @@
-# Patchman 1.5.1 for NW-ZX300 (port r41)
+# Nextman for NW-ZX300
 
-**Patchman v1.5.1 for the Sony NW-ZX300 / NW-ZX300A with Walkman One for ZX300.**
+**Nextman for the Sony NW-ZX300 / NW-ZX300A with Walkman One for ZX300**, based on Patchman v1.5.1.
+Its version is the build's date and time (YYYY.MM.DD.HHMM), shown by the installer and in
+Settings ▸ Device information. The rNN numbers below are the port's internal revisions (this
+package is r41).
 
 This is a port of [Patchman v1.5.1-stable](https://github.com/farukuruc/Patchman/releases/tag/v1.5.1)
 from the NW-A55. You get the same features: album total time and Play button,
@@ -233,14 +236,10 @@ connected), the receiver screen now has two halves:
 | **Upper half** | Sony's own content: the Walkman and wireless picture (cropped to what it draws, so the Walkman is almost full size), codec and the phone's name |
 | **Lower half** | The phone's **track title**, **artist · album**, Sony's **seek bar** with elapsed and total time, **previous / play-pause / next**, and **Phone volume − / +** (with a level bar when the phone reports its level) |
 
-**Seeking (r11):** drag along the seek bar and let go. Bluetooth remote
-control has no "go to position" command, so the Walkman presses the phone's
-fast-forward or rewind until the phone reports the chosen position (players
-that support it typically move 10–15 s per press, so the result lands within a
-step of where you let go). If presses do nothing it holds the key instead.
-Whether any of this works is up to the app playing on the phone: the one
-tested on a Galaxy Z Fold7 ignored both, and the panel then says "This app
-can't seek" and the song plays on.
+**No seeking (r41).** The bar and times show the phone's position only. Bluetooth
+remote control has no "go to position" command; r11 to r40 pressed the phone's
+fast-forward or rewind until the position was reached, which most phone apps
+ignore (the one tested on a Galaxy Z Fold7 did), so the bar no longer takes a drag.
 
 The lower half looks like Sony's Now Playing: the playback buttons are the
 player's own (the same images, so they follow a Walkman One theme), the seek
@@ -266,9 +265,9 @@ Sony's own components do, and passes the information to the screen.
   title, artist and album; some send only a title or nothing ("No track
   information"). Playback buttons work with nearly every phone.
 
-If the lower half never appears, restart the player once (cable or not) and
-send `sony_btrx.log` from the internal storage: it lists the bridge's start-up
-and the first events it received.
+If the lower half never appears, put an empty file named `Nextman-debug` on the internal storage,
+restart the player twice (cable or not) and send `sony_btrx.log` from the internal storage: it
+lists the bridge's start-up and the first events it received.
 
 **r4 users:** the r4 helper could not receive anything from Sony's Bluetooth
 service (it did not start Sony's service framework), so the lower half never
@@ -312,8 +311,8 @@ Settings ▸ Wi-Fi (r40).
 How it works: Patchman's **wifid** (a small root helper, started with the
 player) loads the Wi-Fi driver the first time Wi-Fi is turned on, powers the
 radio on and off, runs `wpa_supplicant` and DHCP, and keeps the saved networks in
-`/data/sony-peq/wifi` (readable by root only). Its log is exported as
-`sony_wifid.log`.
+`/data/sony-peq/wifi` (readable by root only). With `Nextman-debug` on the internal storage its log
+is exported as `sony_wifid.log`.
 
 **r15: off and on again.** In r14, Wi-Fi could join but get no address after
 being turned off and on. The cause was the DHCP client, not the driver: Off
@@ -660,13 +659,19 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
   driver needed on Windows 10 1703 or later, macOS or Linux). It plays PCM at 44.1, 48, 88.2,
   96, 176.4, 192, 352.8 and 384 kHz, 16, 24 or 32 bit. DSD is not supported.
 - **On the Walkman**, Sony's USB DAC screen shows the format under "USB DAC" (for example
-  "PCM 96 kHz") and moves its level meter, as with Sony's own USB DAC.
+  "PCM 96 kHz") and moves its level meter, as with Sony's own USB DAC. (r41: the meter no longer
+  flickers with Direct on; Sony's idle USB DAC service blanked it between Patchman's updates.)
 - **Direct switch.** At the right of the screen's title is a **Direct** switch, Sony's own as on
   its sound settings pages. On (the default): the low-latency path. Off: Sony's own USB DAC, which
   plays the computer's audio through Sony's sound processing (DSEE HX or DSEE Ultimate, EQ and
   the other effects), **about 0.2 s later**. The switch applies at once (the computer sees the
   Walkman go away and come back, as another device: Sony's "WALKMAN"), and is kept for the next
   start. Sony's own USB DAC no longer ignores the first song after you open USB DAC on a Mac.
+- **Settings ▸ Function Settings ▸ USB DAC Settings ▸ Direct Mode** (r41), under Sony's "Charge
+  from connected device": the same setting as the Direct switch, as a checkbox row with a
+  description. Change it in either place and the other follows; it applies at once (also while
+  USB DAC is on) and is kept for the next start. The row is greyed and says Sony's own USB DAC is
+  in use when the low-latency path is not loaded (see *Sony's own USB DAC only* below).
 - **Sound settings while Direct is on:** none of Sony's sound processing applies, so Sony's own
   **Direct Source is switched on** for that time, with everything Sony shows for it (the overlay
   on the sound settings pages, Settings' Sound Settings entry greyed), and its switch and its row
@@ -680,7 +685,7 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
 - **Sony's own USB DAC only:** create the file `sony-peq/runtime/llusbdac-off` on the data
   partition (adb: `touch /data/sony-peq/runtime/llusbdac-off`) and restart; or start with the HOLD
   switch on (Sony's own player). Delete the file to get the low-latency path back.
-- **Logs:** `sony_llusbdac.log` on the internal storage after a cable-free start.
+- **Logs:** with `Nextman-debug` on the internal storage, `sony_llusbdac.log` there after a cable-free start.
 
 ## Touch and scrolling (r41)
 
@@ -703,8 +708,13 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
 - **Logs off by default.** The network pages' diagnostics (`net-diag.txt`) are written only when
   `/data/sony-peq/runtime/net-debug` (mode 644) exists as the player starts; errors are always
   written. The player's own console log
-  (`sony_album_player.log`) is captured only when a file named `Patchman-debug` is on the internal
-  storage at start-up.
+  (`sony_album_player.log`) is captured only when a file named `Nextman-debug` (or `Patchman-debug`)
+  is on the internal storage at start-up. In the final build the helpers (network player, Wi-Fi,
+  Bluetooth receiver bridge, list search, USB DAC loader) log to memory only (`/tmp/patchman-log`,
+  gone at a restart), the network player only what matters (start, errors, whose turn it is) and at
+  most 256 KiB, and nothing is copied to the internal storage. With that file their logs are kept
+  on the data partition, the network player's in full, and copied to the internal storage as
+  `sony_*.log` at the next start.
 - **Fixed animation step: off, not yet tested on the player.** With the file `/data/sony-peq/runtime/fixed-step-on`,
   Patchman's player advances Qt's animations in fixed 16 ms steps (`QSG_FIXED_ANIMATION_STEP`) from
   the next start. It has **not** been compared with the default on the player, so it is off unless
@@ -747,6 +757,12 @@ track's start, at once when Sony refuses a track or closes the DSEE filter, and 
 stops going through it. The status bar reads it once a second; while the source it shows is paused
 the logo stays for that track, and Sony's Direct Source icon hides it at once.
 
+**USB DAC and the Bluetooth receiver (r41).** Sony shows no format text in these two, so the logo
+used never to appear there. Now it shows whenever DSEE processes the computer's or the phone's sound:
+in USB DAC with **Direct** off (Sony's route), and in the Bluetooth receiver. With Direct on (no Sony
+sound processing, Direct Source on) there is none, and DSEE Ultimate leaves hi-res input alone (a
+computer playing above 48 kHz or 16 bit), as for tracks.
+
 ## Status bar and mini player follow the last source played (r41)
 
 The status bar's play glyph, format text and hi-res colour, the mini player over Sony's screens, the
@@ -755,7 +771,36 @@ Sony's player or the network player (YouTube Music, DLNA). Pausing either one ke
 paused YouTube Music song took them back from Sony's player. netplayd publishes this as `owner` in its
 state; Sony's player starting tells it at once.
 
+- **Side buttons** follow the same turn: after Sony's player starts, play/pause and next/previous
+  control Sony's player at once, even with a song paused in the network player (before, play/pause
+  could resume YouTube under Sony's player screen).
+- **USB DAC** has a turn of its own. Opening USB DAC (from Home, a computer connecting, or USB DAC
+  restored at start-up) pauses the network player where it is (song, position and queue kept); the
+  side buttons, mini player, go-to-player button and status bar are Sony's while it is on, and only
+  the YouTube Music page itself starts the network player again (a DLNA controller is refused).
+  Leaving USB DAC gives Sony's player the turn and resumes nothing.
+- **The Bluetooth receiver** has a turn of its own the same way: opening it pauses the network player,
+  the side buttons go to Sony (and on to the phone), the status bar and mini player are Sony's, and
+  leaving it gives Sony's player the turn and resumes nothing.
+- **Go-to-player on a player screen** opens the other player when it is that player's turn: on
+  Sony's player screen while the network player has the turn, Now Playing slides up; on the network
+  player's Now Playing while Sony's player (or USB DAC) has the turn, Now Playing fades out to
+  Sony's player screen with Sony's own fade. On the player whose turn it is, the button is greyed.
+
+## Device information (r41)
+
+Settings ▸ Device information opens with a drawing of the ZX300, the model, and "Nextman by
+Kevinowo" with the build's date and time; Sony's copyright is under it, and the System software row
+shows Walkman One's lines without empty lines. Credits for Patchman, Wampy, Cinder and Rockbox
+nwztools are at the end.
+
 ## Network player fixes (r41)
+
+- **Change Playback Screen**: Options ▸ Change Playback Screen chooses what Now Playing shows in the
+  artwork's place, as on Sony's player: Standard, **Spectrum Analyzer** (Sony's own, 50 Hz to 16 kHz
+  and HIGH, with Sony's peak hold) or Digital Peak Meter. The choice is kept. Through Sony's sound
+  service the bands are Sony's analyzer's (after DSEE and the EQs); otherwise the network player
+  measures them itself, in step with the sound, and only while the spectrum is shown.
 
 - **Search**: the first row of the results shows the query; tapping it opens the keyboard with the
   query in it, to change it and search again. Search still opens on the history.
@@ -808,7 +853,7 @@ external tuning do not matter. Patchman does not change them.
 ## Install
 
 1. Back up `PEQ`, `ARTIST-PHOTOS`, `CFW` and anything else important from the internal storage.
-2. Extract the **whole** `Patchman_NW-ZX300.zip` to a new folder.
+2. Extract the **whole** `Nextman_NW-ZX300.zip` to a new folder.
 3. Keep the microSD card in if your music is on it, and connect the player by USB (Mass Storage).
 4. Run `Install/FirmwareUpdateTool.exe` and follow the instructions.
    The tool may call the player **NW-WM1A** or **NW-WM1Z**. That is normal:
@@ -841,7 +886,7 @@ Unit Information shows **Patchman v1.5.1**. That label is part of the shared
 player, so it does not mention the ZX300. The log and
 `/system/vendor/patchman/version.txt` say `Patchman v1.5.1 (NW-ZX300 port r41)`.
 
-**Updating from an earlier ZX300 build (r1 to r40):** run the r41 Install package directly; you
+**Updating from an earlier ZX300 build (r1 to r40):** run this Install package directly; you
 do not need to remove the old one first. PEQ profiles, settings and artist photos are kept. Then
 restart without USB.
 **r41:** the PEQ backend (the PEQ shim, the profile reader and the audio-daemon wrapper) is now
@@ -866,8 +911,9 @@ through Patchman's audio-daemon wrapper); installing r41 again gives it another 
   10% for the whole install. A failed install leaves the bar where it stopped.
 - The package is unpacked in one pass. Before, the installer decompressed the whole bundle again
   for each of its 128 files, which took about three quarters of the install (about 6½ minutes in all
-  on the player); under emulation that step went from 106 s to 1 s. The new install time has not yet
-  been measured on the player.
+  on the player); under emulation that step went from 106 s to 1 s. On the player (2026-11-30) the
+  whole install, from the restart into the updater to Patchman running again, now takes about a
+  minute.
 
 ### Install from macOS or Linux (adb)
 
