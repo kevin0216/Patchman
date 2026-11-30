@@ -134,11 +134,21 @@ Rectangle {
         return true
     }
 
+    // r41: the room the artwork has: from its top down to the buttons at the bottom (less 8 px),
+    // less the lines, the seek bar, the transport buttons and a playback error under it. Sony's player
+    // screen keeps room for three lines; r40 kept the artwork's size, and the album's line (a third
+    // line) pushed the seek bar and the transport buttons down onto Add to favorites and Up next.
+    readonly property real jacketRoom: (actions.visible ? actions.y : height) - 8
+        - (jacket.y + meta.anchors.topMargin + meta.height + seek.anchors.topMargin + seek.height + transport.anchors.topMargin + transport.height
+           + (message.visible ? message.anchors.topMargin + message.height : 0))
     Item {
         id: jacket
+        objectName: "patchmanNetNowJacket"
         // r39: bigger (300 before), as the format line under the buttons is gone; with the level
         // meter above it, smaller by the meter's height (what is under it stays where it is)
-        width: np.net && np.net.meter ? 252 : 330
+        // r41: no bigger than its room: with the album's line it is 300 (222 under the meter), and
+        // the seek bar and the buttons stay where they are with one, two or three lines
+        width: Math.max(120, Math.min(np.net && np.net.meter ? 252 : 330, np.jacketRoom))
         height: width
         anchors.horizontalCenter: parent.horizontalCenter
         y: np.net && np.net.meter ? 86 : 8
@@ -196,7 +206,11 @@ Rectangle {
             font.pixelSize: viewstyle.textsize.L
             font.weight: Font.Light
         }
+        // r41: a music video has no album: netplayd took its like count for one in Chinese and
+        // Japanese ("1161萬 人表示喜歡", "高評価 1161万 件"; player.rs is_count) and this line showed it;
+        // now it is empty and the line takes no room (the artwork has it, np.jacketRoom)
         SCmnLabel {
+            objectName: "patchmanNetNowAlbum"
             width: parent.width
             height: 30
             visible: !!np.net && np.net.album !== ""
@@ -211,6 +225,7 @@ Rectangle {
     }
     Item {
         id: seek
+        objectName: "patchmanNetNowSeekBar"
         anchors.top: meta.bottom
         anchors.topMargin: 6
         width: parent.width
@@ -291,7 +306,9 @@ Rectangle {
     Row {
         id: transport
         anchors.top: seek.bottom
-        anchors.topMargin: 4
+        // r41: 6 (4 before): shuffle and repeat (110 px high, centred on these) reached 1 px into the
+        // seek bar's times
+        anchors.topMargin: 6
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 10
         TransportButton {
@@ -345,6 +362,7 @@ Rectangle {
         net: np.net
     }
     SCmnLabel {
+        id: message
         anchors.top: transport.bottom
         anchors.topMargin: 6
         x: 20
@@ -363,6 +381,7 @@ Rectangle {
         font.weight: Font.Light
     }
     Row {
+        id: actions
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter

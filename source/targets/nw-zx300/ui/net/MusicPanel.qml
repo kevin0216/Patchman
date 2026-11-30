@@ -32,7 +32,15 @@ Rectangle {
     readonly property bool soundMenuOpen: showNow && nowPlaying.soundMenuOpen
     // r39: Now Playing in front at once, without its own slide (Sony's swipe up from Home moves it)
     function showNowAtOnce() { nowPlaying.animate = false; showNow = true; settleNow.restart() }
-    color: viewstyle.bgcolor.D1
+    // r41: Now Playing alone over Sony's screen (NetHome.nowFromSony: Sony's go-to-player button with
+    // the page closed). nowBelow(), before the page shows: Now Playing at the page's bottom edge, the
+    // page see-through and its own parts hidden; nowUp(), once it shows: Now Playing slides up with
+    // its own Behavior (240 ms OutCubic) over Sony's screen, and the page's parts are back under it
+    // once it is up (or as soon as it goes down)
+    property bool nowAlone: false
+    function nowBelow() { settleNow.stop(); nowPlaying.animate = false; showNow = false; nowAlone = true }
+    function nowUp() { nowPlaying.animate = true; showNow = true; if (nowPlaying.y <= 0) nowAlone = false }
+    color: nowAlone ? "transparent" : viewstyle.bgcolor.D1
     // r39: nothing of the page over Sony's navigation bar under it (Now Playing slides up from the
     // page's bottom edge and is pulled down past it), as Sony's grid clips its own screens
     clip: true
@@ -95,6 +103,14 @@ Rectangle {
     }
     function openSearch() { load("library", "searches", "Search", true) }
     function openLibrary(which, title) { load("library", which, title) }
+    // r41: a shelf's whole list (netplayd's "more" page: the artist's discography), titled as the shelf
+    function showAll(si) {
+        var sec = page && page.sections ? page.sections[si] : null
+        if (sec && sec.more) load("more", sec.more, sec.title)
+    }
+    // r41: the search field over a search's results: the keyboard with that search in it, to change
+    // it and search again (the new search takes the place of this one)
+    function editSearch() { if (page && page.kind === "search") openKeyboard(page.arg, true) }
     // r40: Try again. The failed page is read before it leaves the stack (taken off first, `page` was
     // the page under it, or nothing on Home: the button did nothing there)
     function reload() {
@@ -127,12 +143,16 @@ Rectangle {
         }
         var searches = page.kind === "library" && page.arg === "searches"
         if (searches) r.push({ type: "newsearch" })
+        // r41: a search's results start with the search itself, as a search field: a tap edits it
+        if (page.kind === "search") r.push({ type: "query" })
         if (page.kind === "browse" && (page.art || page.subtitle)) r.push({ type: "top" })
         var secs = page.sections || []
         for (var s = 0; s < secs.length; s++) {
             if (secs[s].title) r.push({ type: "h", title: secs[s].title })
             var items = secs[s].items || []
             for (var i = 0; i < items.length; i++) r.push({ type: "i", si: s, ii: i, item: items[i] })
+            // r41: an artist's Albums and Singles & EPs show YouTube's latest 10: Show all after them
+            if (secs[s].more) r.push({ type: "more", si: s })
         }
         if (searches && itemCount(page) > 0) r.push({ type: "clearsearch" })
         return r
@@ -223,6 +243,7 @@ Rectangle {
         // r39: no back button in the title (Sony's own Back, at the bottom, goes back)
         visibleMusicLibraryTopicon: false
         fontWeight: Font.Light
+        visible: !panel.nowAlone        // r41
     }
 
     ListView {
@@ -236,7 +257,7 @@ Rectangle {
         maximumFlickVelocity: 8000
         pixelAligned: true      // r41: rows on whole pixels as they move (no text shimmer)
         model: panel.rows
-        visible: panel.page && !panel.page.loading && !panel.page.error
+        visible: !panel.nowAlone && panel.page && !panel.page.loading && !panel.page.error
         // a new page starts at its top; a row changed in place (favourite, removed) keeps the place
         onModelChanged: {
             if (panel.keepY >= 0) { contentY = Math.min(panel.keepY, Math.max(0, contentHeight - height)); panel.keepY = -1 }
@@ -244,8 +265,9 @@ Rectangle {
         }
         delegate: Loader {
             width: 480
-            sourceComponent: modelData.type === "top" ? topRow : modelData.type === "search" || modelData.type === "newsearch" ? searchRow
-                : modelData.type === "account" ? accountRow : modelData.type === "lib" ? libRow : modelData.type === "clearsearch" ? clearRow : itemRow
+            sourceComponent: modelData.type === "top" ? topRow : modelData.type === "search" || modelData.type === "newsearch" || modelData.type === "query" ? searchRow
+                : modelData.type === "account" ? accountRow : modelData.type === "lib" ? libRow : modelData.type === "clearsearch" ? clearRow
+                : modelData.type === "more" ? moreRow : itemRow
             property var row: modelData
         }
     }
@@ -341,6 +363,27 @@ Rectangle {
             MouseArea { id: clearArea; objectName: "patchmanNetClearSearches"; anchors.fill: parent; onClicked: panel.clearSearchHistory() }
         }
     }
+    // r41: Show all, after an artist shelf's rows (as Clear search history after the searches): its
+    // whole list on a page of its own, in the same rows
+    Component {
+        id: moreRow
+        Item {
+            width: 480
+            height: 85
+            Image { anchors.fill: parent; visible: moreArea.pressed; source: "qrc:/list_full_pressed.png" }
+            SCmnLabel {
+                x: 104
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: Tn.t("Show all") + viewstyle.empty_string
+                color: viewstyle.textcolor.L2
+                font.pixelSize: viewstyle.textsize.M
+                font.weight: Font.Light
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
+            MouseArea { id: moreArea; objectName: "patchmanNetShowAll_" + row.si; anchors.fill: parent; onClicked: panel.showAll(row.si) }
+        }
+    }
     Component {
         id: searchRow
         Item {
@@ -363,9 +406,13 @@ Rectangle {
             }
             SCmnLabel {
                 x: 104
+                width: 356
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
-                text: Tn.t(row.type === "newsearch" ? "New search" : "Search") + viewstyle.empty_string
+                elide: Text.ElideRight
+                // r41: on a search's results, the search itself (YouTube's search field shows it)
+                text: row.type === "query" ? (panel.page ? panel.page.arg : "")
+                    : Tn.t(row.type === "newsearch" ? "New search" : "Search") + viewstyle.empty_string
                 color: viewstyle.textcolor.L1
                 font.pixelSize: viewstyle.textsize.L
                 font.weight: Font.Light
@@ -373,9 +420,9 @@ Rectangle {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
             MouseArea {
                 id: searchArea
-                objectName: row.type === "newsearch" ? "patchmanNetNewSearch" : "patchmanNetSearch"
+                objectName: row.type === "newsearch" ? "patchmanNetNewSearch" : row.type === "query" ? "patchmanNetEditSearch" : "patchmanNetSearch"
                 anchors.fill: parent
-                onClicked: if (row.type === "newsearch") panel.openKeyboard(); else panel.openSearch()
+                onClicked: if (row.type === "newsearch") panel.openKeyboard(); else if (row.type === "query") panel.editSearch(); else panel.openSearch()
             }
         }
     }
@@ -485,7 +532,7 @@ Rectangle {
     Column {
         anchors.centerIn: list
         spacing: 24
-        visible: panel.page !== null && (panel.page.loading || !!panel.page.error || panel.rows.length === 0)
+        visible: !panel.nowAlone && panel.page !== null && (panel.page.loading || !!panel.page.error || panel.rows.length === 0)
         SCmnLabel {
             width: 440
             horizontalAlignment: Text.AlignHCenter
@@ -525,6 +572,7 @@ Rectangle {
         anchors.left: parent.left
         z: 16
         source: "qrc:/assets/images/separator_main.png"
+        visible: !panel.nowAlone        // r41
     }
     SignInView {
         id: signIn
@@ -533,7 +581,7 @@ Rectangle {
         width: parent.width
         z: 15
         net: panel.net
-        visible: panel.showSignIn
+        visible: panel.showSignIn && !panel.nowAlone
     }
     NowPlaying {
         id: nowPlaying
@@ -552,10 +600,12 @@ Rectangle {
         // r39: a Favorites row's options (its context button): read the list again after a change
         onRowOptions: panel.showOptionsFor(page, si, ii, function (action) { if (action === "fav") nowPlaying.refreshFavorites() })
         // opened again (even before the last dismissal finished sliding): from the top
-        Connections { target: panel; onShowNowChanged: if (panel.showNow) nowPlaying.pull = 0 }
+        // (r41: going down, the page's parts are under it again)
+        Connections { target: panel; onShowNowChanged: if (panel.showNow) nowPlaying.pull = 0; else panel.nowAlone = false }
         // slides up from the bottom, as Sony's player screen comes in
         y: panel.showNow ? 0 : height
         visible: y < height
+        onYChanged: if (y <= 0 && panel.nowAlone) panel.nowAlone = false    // r41: up: the page under it
         // r39: placed at once when it gets its size (the page is made at height 0, then sized: the slide
         // showed it shrinking away as the page opened); it slides only after that
         property bool animate: false
@@ -567,6 +617,7 @@ Rectangle {
     // that failed meanwhile is read again once Wi-Fi is back
     NetNoWifi {
         id: noWifi
+        visible: shown && !panel.nowAlone   // r41
         onOpenWifi: panel.openWifi()
         onConnectedAgain: if (panel.page && panel.page.error) panel.reload()
     }
@@ -591,6 +642,9 @@ Rectangle {
         while (root.parent) root = root.parent
         return root
     }
+    // r41: the keyboards go beside the page (NetHome puts it on Sony's main window, the window's root;
+    // keyboardZ places them among the page's neighbours)
+    function keyboardHost() { return panel.parent || windowRoot() }
     function readKeyboardMode() {
         var x = new XMLHttpRequest()
         x.onreadystatechange = function () {
@@ -617,14 +671,34 @@ Rectangle {
         keyComponent = k
         return true
     }
-    function search(text) {
+    // r41: `replace`: an edited search (editSearch) takes the place of the results it edits, so Back
+    // goes to the page before them, not to the old results
+    function search(text, replace) {
         var q = String(text).replace(/^\s+|\s+$/g, "")
-        if (q.length) load("search", q, q)
+        if (!q.length) return
+        if (replace && page && page.kind === "search") pages = pages.slice(0, pages.length - 1)
+        load("search", q, q)
     }
-    function openKeyboard() {
+    // r41: the keyboard's OK, either keyboard (whether it edits a search is read before it closes)
+    function accept(value) {
+        var replace = editing
+        closeKeyboard()
+        search(value, replace)
+    }
+    // r41: the keyboard opens with `text` in it (an executed search to change: editSearch), the
+    // cursor after it; empty for a new search
+    property bool editing: false
+    property string editText: ""
+    // r41: the keyboards go on the window just above the page and its touch areas over Sony's
+    // buttons (z + 0.5, NetHome), under Sony's popup, dialog and overlay layers (z 2, NetHome's
+    // pageHost), so Sony's volume popup opens over them as over the page (z 1000 before)
+    readonly property real keyboardZ: z + 0.9
+    function openKeyboard(text, replace) {
         if (ime || zhuyin) return
-        if (keyboardMode === "zhuyin" && prepareZhuyin()) openZhuyin("")
-        else openSony("")
+        editText = text || ""
+        editing = !!replace
+        if (keyboardMode === "zhuyin" && prepareZhuyin()) openZhuyin(editText)
+        else openSony(editText)
     }
     function openSony(text) {
         if (!imeComponent) {
@@ -632,15 +706,18 @@ Rectangle {
             if (c.status !== Component.Ready) { console.log("[PatchmanNet] keyboard unavailable: " + c.errorString()); return }
             imeComponent = c
         }
-        var root = windowRoot()
+        var root = keyboardHost()
         var popup = imeComponent.createObject(root, { imeType: "", initInputContent: text, inputMaxLength: 64, hasVolumeBar: true })
         if (!popup) return
         ime = popup
-        popup.z = 1000
+        popup.z = keyboardZ
         for (var i = 0; i < popup.children.length; i++)
             if ("properties" in popup.children[i]) popup.children[i].visible = false
         popup.inputTitle = Tn.t("Search YouTube Music")
-        popup.okButtonClicked.connect(function (value) { panel.closeKeyboard(); panel.search(value) })
+        // r41: Sony's input field (its TextInput, bound to initInputContent) with the cursor after the
+        // search being edited (setting the title above starts Sony's input panel on that field)
+        if (text) cursorToEnd(popup, 0)
+        popup.okButtonClicked.connect(function (value) { panel.accept(value) })
         popup.cancelButtonClicked.connect(function () { panel.closeKeyboard() })
         if (prepareZhuyin()) {
             var origin = popup.mapToItem(null, 0, 0)
@@ -649,34 +726,50 @@ Rectangle {
             if (toggle) {
                 toggle.z = 1001
                 toggle.tapped.connect(function () {
+                    // (r41: an edited search goes along to the other keyboard)
+                    var text = panel.editText, replace = panel.editing
                     panel.closeKeyboard()
                     panel.setKeyboardMode("zhuyin")
-                    panel.openZhuyin("")
+                    panel.editText = text
+                    panel.editing = replace
+                    panel.openZhuyin(text)
                 })
                 imeToggle = toggle
             }
         }
     }
     function openZhuyin(text) {
-        var root = windowRoot()
+        var root = keyboardHost()
         var top = 54
         var z = zhuyinComponent.createObject(root, { text: text, x: 0, y: top, width: root.width, height: root.height - top })
         if (!z) { openSony(text); return }
-        z.z = 1000
+        z.z = keyboardZ
         zhuyin = z
-        z.accepted.connect(function (value) { panel.closeKeyboard(); panel.search(value) })
+        z.accepted.connect(function (value) { panel.accept(value) })
         z.canceled.connect(function () { panel.closeKeyboard() })
         z.sonyKeyboard.connect(function (value) {
+            var replace = panel.editing
             panel.closeKeyboard()
             panel.setKeyboardMode("sony")
+            panel.editText = value
+            panel.editing = replace
             panel.openSony(value)
         })
+    }
+    // r41: the cursor of the first text field under `item` after its text
+    function cursorToEnd(item, depth) {
+        if (!item || depth > 6) return false
+        if (item.cursorPosition !== undefined && typeof item.text === "string") { item.cursorPosition = item.text.length; return true }
+        for (var i = 0; i < item.children.length; i++) if (cursorToEnd(item.children[i], depth + 1)) return true
+        return false
     }
     function closeKeyboard() {
         var popup = ime, toggle = imeToggle, z = zhuyin
         ime = null
         imeToggle = null
         zhuyin = null
+        editing = false
+        editText = ""
         if (toggle) toggle.destroy()
         if (popup) popup.destroy()
         if (z) z.destroy()

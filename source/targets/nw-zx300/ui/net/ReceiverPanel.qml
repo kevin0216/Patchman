@@ -27,7 +27,11 @@ Rectangle {
     // r39: Now Playing in front at once, without its own slide (Sony's swipe up from Home moves it)
     function showNowAtOnce() { nowPlaying.animate = false; showNow = true; settleNow.restart() }
     property bool showNow: false
-    color: viewstyle.bgcolor.D1
+    // r41: Now Playing alone over Sony's screen, as on the YouTube Music page (MusicPanel.qml)
+    property bool nowAlone: false
+    function nowBelow() { settleNow.stop(); nowPlaying.animate = false; showNow = false; nowAlone = true }
+    function nowUp() { nowPlaying.animate = true; showNow = true; if (nowPlaying.y <= 0) nowAlone = false }
+    color: nowAlone ? "transparent" : viewstyle.bgcolor.D1
     // r39: nothing of the page over Sony's navigation bar under it (Now Playing slides up from the
     // page's bottom edge and is pulled down past it), as Sony's grid clips its own screens
     clip: true
@@ -41,15 +45,18 @@ Rectangle {
 
     ScreenTitleArea {
         id: titleArea
+        objectName: "patchmanNetReceiverTitle"
         z: 11
         titleText: Tn.t("DLNA") + viewstyle.empty_string
         visibleMusicLibraryTopicon: true
         fontWeight: Font.Light
         onMusicLibraryTopiconClicked: panel.closed()
+        visible: !panel.nowAlone        // r41
     }
 
     Flickable {
         id: flick
+        visible: !panel.nowAlone        // r41
         anchors.top: titleArea.bottom
         anchors.bottom: nowBar.visible ? nowBar.top : parent.bottom
         width: 480
@@ -102,7 +109,7 @@ Rectangle {
         anchors { top: flick.top; bottom: flick.bottom; right: flick.right; rightMargin: 4 }
         z: 10
         flickable: flick
-        visible: flick.height < flick.contentHeight
+        visible: flick.visible && flick.height < flick.contentHeight
     }
     NowBar {
         id: nowBar
@@ -123,10 +130,12 @@ Rectangle {
         dialogs: panel.dialogs
         onSystemSettings: panel.systemSettings()
         onSoundDragEnd: panel.soundDragEnd(lift, speed)
-        Connections { target: panel; onShowNowChanged: if (panel.showNow) nowPlaying.pull = 0 }
+        // (r41: going down, the page's parts are under it again)
+        Connections { target: panel; onShowNowChanged: if (panel.showNow) nowPlaying.pull = 0; else panel.nowAlone = false }
         // slides up from the bottom (r25, as on the YouTube Music page)
         y: panel.showNow ? 0 : height
         visible: y < height
+        onYChanged: if (y <= 0 && panel.nowAlone) panel.nowAlone = false    // r41: up: the page under it
         // r39: placed at once when it gets its size (the page is made at height 0, then sized: the slide
         // showed it shrinking away as the page opened); it slides only after that
         property bool animate: false
@@ -135,5 +144,5 @@ Rectangle {
         Behavior on y { enabled: nowPlaying.animate; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     }
     // r40: Wi-Fi off or not connected: the page says so, with a button to the Wi-Fi page
-    NetNoWifi { onOpenWifi: panel.openWifi() }
+    NetNoWifi { visible: shown && !panel.nowAlone; onOpenWifi: panel.openWifi() }   // (r41: not under Now Playing alone)
 }

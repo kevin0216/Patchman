@@ -6,7 +6,9 @@ Applies the v1.5.1 and ZX300 patches to the Walkman One for ZX300 player
 (HgrmMediaPlayerApp_n), then points Sony's qrc: imports at the stand-ins in
 stubs/ and the on-device search path at this checkout. OUT then holds:
 framework/ (screens + stand-ins), search/ and btrx/ (the ZX300 QML files) and
-tst_screens.qml. Run: qmltestrunner -input OUT/tst_screens.qml
+tst_screens.qml. r41: also Settings (0x649c14) with Sony's transition component
+read from the player and Patchman's Settings pages, for the page transitions.
+Run: qmltestrunner -input OUT/tst_screens.qml
 """
 import hashlib, importlib.util, json, pathlib, shutil, sys
 
@@ -26,8 +28,14 @@ def fixture(text, base='.'):
                      ('"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml"', '"../btrx/BtReceiverPanel.qml"'),
                      ('"file:///system/vendor/sony-peq/ui/search/ListSearch.qml"', '"../search/ListSearch.qml"'),
                      ('"file:///system/vendor/sony-peq/ui/search"', '"../search"'),
+                     ('"file:///system/vendor/sony-peq/ui/covers/CoverCache.qml"', '"../covers/CoverCache.qml"'),   # r41
                      ('"file:///system/vendor/sony-peq/ui/net/images/"', '"../net/images/"'),
-                     ('"file:///system/vendor/sony-peq/ui/net/"', '"../net/"')):
+                     ('"file:///system/vendor/sony-peq/ui/net/"', '"../net/"'),
+                     # r41: Settings (0x649c14) and its pages: Sony's transition component, the import
+                     # Sony's Settings has, and Patchman's files under sony-peq/ui (the fixture's root)
+                     ('"qrc:/framework/TransitFaderAnimation.qml"', f'"{base}/TransitFaderAnimation.qml"'),
+                     ('"qrc:/sid_0520_usb_audio_connecting"', f'"{base}"'),
+                     ('"file:///system/vendor/sony-peq/ui/', '"../')):
         text = text.replace(old, new)
     assert 'import "qrc:' not in text and 'file:///system' not in text, 'unmapped import'
     return text
@@ -44,9 +52,11 @@ def main():
     fw = out / 'framework'
     shutil.rmtree(out, ignore_errors=True)
     fw.mkdir(parents=True)
-    for f in (HERE / 'stubs').iterdir():
-        shutil.copy(f, fw / f.name)
-    names = {6539201: 'AlbumList.qml', 6561520: 'FolderListView.qml', 6571755: 'AllTrackView.qml', 6899457: 'BtReceiver.qml'}
+    for d in ('stubs', 'wifi-stubs', 'settings-stubs'):     # r41: Settings' rows and parts too
+        for f in (HERE / d).iterdir():
+            shutil.copy(f, fw / f.name)
+    names = {6539201: 'AlbumList.qml', 6561520: 'FolderListView.qml', 6571755: 'AllTrackView.qml', 6899457: 'BtReceiver.qml',
+             6593556: 'SettingTop.qml'}
     for r in overlay['player']['resources']:
         if r['offset'] not in names:
             continue
@@ -65,6 +75,23 @@ def main():
             continue
         (out / src.parent.name).mkdir(exist_ok=True)
         (out / src.parent.name / src.name).write_text(fixture((SRC / src).read_text(), '../framework'))
+    # r41: the cover cache the list screens load (ui/covers), also before overlay.json lists it.
+    (out / 'covers').mkdir(exist_ok=True)
+    for f in (SRC / 'targets/nw-zx300/ui/covers').iterdir():
+        if f.suffix in ('.qml', '.js'):
+            (out / 'covers' / f.name).write_text(fixture(f.read_text(), '../framework'))
+    # r41: Sony's own transition component (qrc:/framework/TransitFaderAnimation.qml, 0x613474, and
+    # the FaderAnimation it holds, 0x5fc45d), read from the player as it is; Patchman's Settings pages
+    # (ui/settings, the PEQ and sorting panels with their ZX300 edits) for Settings to open
+    (fw / 'TransitFaderAnimation.qml').write_text(fixture(ap.read(data, 0x613474)))
+    (fw / 'FaderAnimation.qml').write_text(fixture(ap.read(data, 0x5fc45d)))
+    (out / 'settings').mkdir(exist_ok=True)
+    for f in (SRC / 'targets/nw-zx300/ui/settings').iterdir():
+        if f.suffix in ('.qml', '.js'):
+            (out / 'settings' / f.name).write_text(fixture(f.read_text(), '../framework'))
+    for name, member in (('PeqPanel.qml', 'panel'), ('SortingOptions.qml', 'sort-panel')):
+        text = ap.edited((SRC / 'src/ui' / name).read_text(encoding='utf-8'), patch(overlay['members'][member]['patch']))
+        (out / name).write_text(fixture(text, 'framework'), encoding='utf-8')
     shutil.copy(HERE / 'tst_screens.qml', out / 'tst_screens.qml')
     print(f'fixture written to {out}')
 

@@ -19,6 +19,12 @@ Item {
     readonly property bool active: st === "playing" || st === "loading" || st === "paused"
     readonly property bool playing: st === "playing" || st === "loading"
     readonly property string src: s.src || ""
+    // r41: whose player played last, netplayd's `owner` in state.json: "sony" from when Sony's player
+    // takes over (its yield, the side buttons going back to Sony), "net" from when the network player
+    // starts playing; a pause changes neither, so a track paused here is not the network player's
+    // turn once Sony's has played. "" from an older netplayd without the field (NetHome then guesses
+    // as before r41)
+    readonly property string owner: s.owner === "net" || s.owner === "sony" ? s.owner : ""
     readonly property string title: s.t || ""
     readonly property string artist: s.a || ""
     readonly property string album: s.al || ""
@@ -126,7 +132,8 @@ Item {
     // ---- commands ---------------------------------------------------------------------------
     function toggle() {
         if (st === "playing") patch({ st: "paused" }, true)
-        else if (st === "paused") patch({ st: "playing" }, true)
+        // (r41: playing again, the network player's turn at once, as netplayd will say)
+        else if (st === "paused") patch(owner !== "" ? { st: "playing", owner: "net" } : { st: "playing" }, true)
         send("toggle")
     }
     function pause() { send("pause") }
@@ -136,6 +143,17 @@ Item {
     function stop() { send("stop") }
     function seek(secs) { send("seek\n" + Math.max(0, Math.round(secs))) }
     function yieldOutput() { send("yield") }
+    // r41: Sony's player started. Playing here: the output let go ("yield", as before), which makes
+    // it Sony's turn too. Paused here (past the hook's 1.5 s hold) nothing told netplayd, and `owner`
+    // stayed "net": "sony" says it is Sony's turn without stopping anything (a paused song stays
+    // paused). Not when netplayd already says "sony", nor to an older netplayd (no `owner`), which
+    // has no such command. The UI follows at once (held until netplayd says the same, or 2 s).
+    function sonyTookOver() {
+        if (playing) yieldOutput()
+        else if (owner === "net") send("sony")
+        else return
+        if (owner !== "") patch({ owner: "sony" }, true)
+    }
     function setDlna(on) { send("dlna\n" + (on ? "on" : "off")); patch({ dlna: on }, false) }
     function play(pageId, section, item) { send("play\n" + pageId + "\n" + section + "\n" + item) }
     function signIn() { send("signin") }

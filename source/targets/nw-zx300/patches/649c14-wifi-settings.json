@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony's back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40).",
+  "description": "NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony's back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony's transition between its Settings screens (ui/settings/PanelFade.qml drives Sony's TransitFaderAnimation; Settings' blind on Back).",
   "before_sha256": "2559baa02eb6beb852ba5c1be7bf326436c183e7e58e989c84a131036d000181",
-  "after_sha256": "9ec409987a723302f77a4fac8162748d4934f9ece0f24231d3d61f8653117d73",
+  "after_sha256": "e25e2073e23243cf5da8edfb4aa2e5d142375664f681373ab38e9233c857be70",
   "edits": [
     {
       "start": 7,
@@ -14,7 +14,9 @@
       "start": 13,
       "delete": 0,
       "insert": [
-        "function openWifiPanel(){wifiPanelLoader.active=true}\n"
+        "function openWifiPanel(){pmOpen(wifiPanelLoader)}\n",
+        "function pmOpen(l){if(pmFade.item)pmFade.item.open(l);else l.active=true}\n",
+        "function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n"
       ]
     },
     {
@@ -22,9 +24,23 @@
       "delete": 0,
       "insert": [
         "if(wifiPanelLoader.active){\n",
-        "if(!wifiPanelLoader.item||wifiPanelLoader.item.close())wifiPanelLoader.active=false\n",
+        "if(!wifiPanelLoader.item||wifiPanelLoader.item.close())pmClose(wifiPanelLoader)\n",
         "return true\n",
         "}\n"
+      ]
+    },
+    {
+      "start": 15,
+      "delete": 1,
+      "insert": [
+        "if(!sortPanelLoader.item || !sortPanelLoader.item.saving)pmClose(sortPanelLoader)\n"
+      ]
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": [
+        "pmClose(peqPanelLoader)\n"
       ]
     },
     {
@@ -36,10 +52,11 @@
     },
     {
       "start": 315,
-      "delete": 2,
+      "delete": 3,
       "insert": [
         "title:PmText.t(\"Sorting Options\")+viewstyle.empty_string\n",
-        "description:PmText.t(\"Album order inside an artist\")+viewstyle.empty_string\n"
+        "description:PmText.t(\"Album order inside an artist\")+viewstyle.empty_string\n",
+        "onClicked:pmOpen(sortPanelLoader)\n"
       ]
     },
     {
@@ -56,6 +73,13 @@
       "insert": [
         "title:PmText.t(\"Parametric EQ\")+viewstyle.empty_string\n",
         "description:PmText.t(\"On / Off and .txt profiles\")+viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 345,
+      "delete": 1,
+      "insert": [
+        "onClicked:pmOpen(peqPanelLoader)\n"
       ]
     },
     {
@@ -83,6 +107,20 @@
       ]
     },
     {
+      "start": 678,
+      "delete": 1,
+      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(peqPanelLoader)})\n"
+      ]
+    },
+    {
+      "start": 686,
+      "delete": 1,
+      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(sortPanelLoader)})\n"
+      ]
+    },
+    {
       "start": 688,
       "delete": 0,
       "insert": [
@@ -92,7 +130,7 @@
         "z:1002\n",
         "active:false\n",
         "source:\"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml\"\n",
-        "onLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n"
+        "onLoaded:item.closed.connect(function(){pmClose(wifiPanelLoader)})\n"
       ]
     },
     {
@@ -101,6 +139,7 @@
       "insert": [
         "property bool pmLlOn:pmLl.item?pmLl.item.on:false\n",
         "Loader{id:pmLl;source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml\"}\n",
+        "Loader{id:pmFade;source:\"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml\";onLoaded:item.attach(rootSetting,blindState,controller)}\n",
         "}\n"
       ]
     }

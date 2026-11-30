@@ -89,6 +89,9 @@ Item {
         if (navPassDepth > 0 && navMemoSet) return navMemo
         var best = null, bestY = -1, items = 0
         var p0 = panel, p1 = backCatcher, p2 = playerCatcher, p3 = libraryCatcher, p4 = optionCatcher
+        // r41: Sony's popups are drawn over the catchers (pageHost): a popup's own bar (the volume
+        // popup's) is never a catcher's to take
+        var root = sonyMain() || windowRoot(), p5 = popupLayer(root)
         var grid = findGrid(), cell = currentCell()
         if (cell && cell.children === undefined) cell = null            // (not a screen: all of the grid, as before)
         var walk = function (item, depth) {
@@ -103,13 +106,13 @@ Item {
             var k = item.children           // (read once: each read makes a new list)
             for (var i = 0, n = k.length; i < n; i++) {
                 var c = k[i]
-                if (c === p0 || c === p1 || c === p2 || c === p3 || c === p4) continue
+                if (c === p0 || c === p1 || c === p2 || c === p3 || c === p4 || c === p5) continue
                 walk(c, depth + 1)
             }
         }
         navWalks++
         var t0 = Date.now()
-        walk(sonyMain() || windowRoot(), 0)
+        walk(root, 0)
         navWalkMs = Date.now() - t0
         navWalkItems = items
         var nav = best || navigationBar()
@@ -175,13 +178,15 @@ Item {
     }
 
     // Which player played last, Sony's or the network player ("sony" / "net"): Sony's
-    // go-to-player button goes to the one that did (r25).
+    // go-to-player button goes to the one that did (r25). r41: netplayd's own `owner` when it
+    // publishes one (NetState.owner); lastSource is the guess for an older netplayd
     property string lastSource: ""
+    readonly property string playedLast: net.owner !== "" ? net.owner : lastSource
     // Sony's player started: the network player lets the output go (it would otherwise hold it).
     onSonyPlayingChanged: {
         if (sonyPlaying) {
             lastSource = "sony"
-            if (net.playing) net.yieldOutput()
+            net.sonyTookOver()              // (r41: "yield" if it plays, as before; else "sony")
         }
         placePlayerCatcher()
     }
@@ -218,14 +223,35 @@ Item {
         }
         return null
     }
+    // r41: Sony's popup layer (FrameWork's popupParent: a Repeater of the popups in ScreenSettings.json's
+    // "view" list, VolumePopup among them), before the dialog layer in Sony's main window `m`; null
+    // if there is none
+    function isPopupLayer(c) {
+        var k = c ? c.children : []
+        for (var i = 0; i < k.length; i++) if (typeof k[i].itemAt === "function" && typeof k[i].doAction === "function") return true
+        return false
+    }
+    function popupLayer(m) {
+        var k = m ? m.children : [], at = -1
+        for (var i = 0; i < k.length; i++) if (isDialogLayer(k[i])) { at = i; break }
+        for (var j = at - 1; j >= 0; j--) if (isPopupLayer(k[j])) return k[j]
+        return null
+    }
     // The page and the catchers go on Sony's main window at z 1; Sony's popup, dialog and overlay
     // layers (z 0, stacked by order) are put at z 2, keeping their order, so they stay above.
+    // r41: from the popup layer on. r25 began at the item before the dialog layer, which is Sony's
+    // TransitFaderAnimation (FrameWork 0x611889: popupParent, faderAnim, Dialog, Overlay, touchMask),
+    // so the popups stayed at z 0 under the page: Sony's volume popup (the volume keys) was drawn
+    // under the YouTube Music and DLNA pages and Now Playing.
     function pageHost() {
         var m = sonyMain()
         if (!m) return windowRoot()
-        var k = m.children, at = -1
+        var k = m.children, at = -1, from = -1
         for (var i = 0; i < k.length; i++) if (isDialogLayer(k[i])) { at = i; break }
-        for (var j = Math.max(0, at - 1); at >= 0 && j < k.length; j++) {
+        var popups = popupLayer(m)
+        for (var p = 0; popups && p < k.length; p++) if (k[p] === popups) { from = p; break }
+        if (from < 0) from = Math.max(0, at - 1)
+        for (var j = from; at >= 0 && j < k.length; j++) {
             var c = k[j]
             if (c === panel || c === backCatcher || c === playerCatcher || c === libraryCatcher || c === optionCatcher) continue
             if (c.z < 2) c.z = 2
@@ -869,7 +895,14 @@ Item {
     }
     readonly property bool takesPlayerButton: netOwns && !dialogUp
     // the network player has the output (it plays, or played last and Sony's player has not since)
-    readonly property bool netOwns: (lastSource === "net" || net.active) && net.src !== "" && !sonyPlaying
+    // r41: whose turn it is follows netplayd's `owner` (NetState.owner: "sony" once Sony's player took
+    // over, "net" once the network player started, pauses change neither), and with it the mini bar
+    // over Sony's, the swipe up from Home, the go-to-player button and its slide-up: with "sony" all
+    // are Sony's own. The guess before counted any track paused here (net.active), so with Sony's
+    // player paused everything went back to YouTube. Sony's player playing now is Sony's turn even
+    // before netplayd says so. Without the field (an older netplayd), the guess as before.
+    readonly property bool netOwns: net.src !== "" && !sonyPlaying
+        && (net.owner !== "" ? net.owner === "net" : lastSource === "net" || net.active)
     onTakesPlayerButtonChanged: placePlayerCatcher()
     // the network player's own Now Playing is in front (the page it would open, showing it)
     readonly property bool nowShown: isOpen && panel.showNow === true && panelKey === (net.src === "url" ? "dlna" : "music")
@@ -1077,12 +1110,29 @@ Item {
     }
     Timer { id: sonySettingsGuard; interval: 2500; onTriggered: home.sonySettingsWanted = false }
     property string diagLib: ""
+    // r41: with the page not open (Library: Home's tiles or one of Sony's lists, and any other screen
+    // of Sony's the button is caught on), Now Playing slides up alone over Sony's screen, with the
+    // page's own slide (its Behavior: 240 ms OutCubic, as when it opens inside the page); the page's
+    // parts come under it once it is up, so Back still slides it down onto the page and Back again
+    // closes the page to the screen it was opened on. Before, the page came in from the right
+    // (openAnim) with Now Playing already up: a page just made places Now Playing at once (it slides
+    // only once it has its size), and a page made before was often still showing it. On Sony's sound
+    // effect it stays Sony's slide down: Now Playing is above the effect in Sony's grid, and Sony goes
+    // back to its player screen under it.
     function goToNowPlaying() {
         if (soundStage === "shown") { soundBack(); return }   // on Sony's sound effect: back from it
         var key = net.src === "url" ? "dlna" : "music"
-        if (!isOpen || panelKey !== key) openPanel(key)
-        if (panel && panel.showNow !== undefined) panel.showNow = true
+        if (isOpen && panelKey === key) { if (panel.showNow !== undefined) panel.showNow = true }
+        else nowFromSony(key)
         diag("go to now playing " + key)
+    }
+    function nowFromSony(key) {
+        stopFade()                              // (a page fading away to Home goes at once first)
+        if (!makePanel(key)) return
+        if (typeof panel.nowBelow === "function") panel.nowBelow()   // (before the page shows)
+        openPanel(key, true)                    // (quiet: not the page's entrance)
+        if (typeof panel.nowUp === "function") panel.nowUp()
+        else if (panel.showNow !== undefined) panel.showNow = true
     }
 
     // ---- r39: Sony's mini player, the network player's ------------------------------------------
@@ -1217,7 +1267,7 @@ Item {
                    + " (walk " + navWalks + ": " + navWalkItems + " items, " + navWalkMs + " ms); " + diagNav
                    + "; player catcher " + (playerCatcher && playerCatcher.visible ? "at " + playerCatcher.x + (playerImage ? " over Sony's image" : " (slot)") : "hidden")
                    + "; dialogManager " + (dm ? "found" : "none") + "; host " + (sonyMain() ? "Sony's main window" : "window root")
-                   + "; last " + lastSource)
+                   + "; last " + playedLast)
         // r39: the screen and the Library and Options catchers
         lines.push("screen " + (sc ? String(sc.screenID) : "none") + " onHome " + onHome + " open " + isOpen + " nowShown " + nowShown
                    + " sound " + (soundStage || "-") + (standing ? " standing" : "")

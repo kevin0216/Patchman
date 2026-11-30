@@ -14,8 +14,15 @@ Item {
     property var viewstyle: ({
         textsize: {LL: 36, L: 26, M: 24, S: 22, SS: 20, SSS: 18},
         textcolor: {L1: "#ffffff", L2: "#989898", L3: "#666666", D1: "#212121", Y1: "#c0a565"},
-        bgcolor: {L1: "#ffffff", D1: "#000000"},
+        bgcolor: {L1: "#ffffff", D1: "#000000", V1: "#000000"},
         empty_string: "", font_family: ""})
+    // r41: Sony's controller of the Settings screen: Sony tells it it is available (shown) and not
+    QtObject {
+        id: settingsController
+        property string screenID: "SettingTop"
+        signal available()
+        signal unavailable()
+    }
 
     ListModel {
         id: rowsModel
@@ -120,6 +127,157 @@ Item {
             var s = load("FolderListView.qml", "StorageTopList", "Storage")
             verify(!s.ready)
             verify(!findChild(s, "patchmanSearchBar").visible)
+        }
+
+        // r41: Patchman's pages in Settings open and close with Sony's transition between its Settings
+        // screens. The patched Settings screen (0x649c14) and Sony's own TransitFaderAnimation (0x613474)
+        // come from the player: open, Settings fades out over 100 ms with OutCirc, the page held at 0,
+        // then the page whole; Back (Sony's back key, or the page's own Back), the page fades out the
+        // same way over Settings held black, then Settings is shown and its blind fades the list in, as
+        // when Sony shows Settings again
+        function walk(item, test) {
+            if (!item) return null
+            if (test(item)) return item
+            var k = item.children || []
+            for (var i = 0; i < k.length; i++) { var r = walk(k[i], test); if (r) return r }
+            return null
+        }
+        function loaderOf(s, file) {
+            return walk(s, function (c) { return c.sourceComponent !== undefined && String(c.source).indexOf(file) >= 0 })
+        }
+        function loadSettings() {
+            root.controller = settingsController
+            screenLoader.source = ""
+            screenLoader.source = "framework/SettingTop.qml"
+            compare(screenLoader.status, Loader.Ready, "SettingTop.qml loads")
+            var s = screenLoader.item
+            s.width = 480
+            s.height = 692
+            settingsController.available()        // (Sony: Settings shown, its list fades in)
+            tryVerify(function () { return findChild(s, "patchmanSettingsFade") !== null }, 3000, "PanelFade loads")
+            return s
+        }
+        // the fade Sony's component runs (its same-window one: held at 0, then the fade out)
+        function running(fader) {
+            var r = fader.resources
+            for (var i = 0; i < r.length; i++)
+                if (r[i].running === true && r[i].animations !== undefined) return r[i].animations[1]
+            return null
+        }
+        // Settings' blind (Sony's: a full-size Rectangle after its list, above it)
+        function blindOf(s) {
+            var k = s.children, n = 0
+            for (var i = 0; i < k.length; i++) {
+                if (k[i].objectName === "patchmanSettingsCover" || k[i].color === undefined || k[i].width !== s.width) continue
+                if (++n === 2) return k[i]          // (the first is Settings' background)
+            }
+            return null
+        }
+        // the page opened by `row`: Sony's component as FrameWork runs it for Settings screens
+        function opens(s, row, file) {
+            var fade = findChild(s, "patchmanSettingsFade"), l = loaderOf(s, file)
+            verify(l !== null, file)
+            verify(!l.active)
+            var t0 = Date.now(), samples = []
+            row.clicked()
+            verify(l.active && l.item !== null, file + " opens")
+            verify(fade.moving && !fade.closing)
+            verify(fade.fader !== null, "Sony's TransitFaderAnimation")
+            compare(fade.fader.durationOfFade, 100)
+            compare(fade.fader.effect, "fade")
+            verify(fade.fader.isSameWindow)
+            verify(fade.fader.beforeScreen === s && fade.fader.afterScreen === l.item)
+            compare(l.item.opacity, 0, "the page held at 0")
+            var a = running(fade.fader)
+            verify(a.target === s, "Settings fades out")
+            compare(a.duration, 100)
+            compare(a.easing.type, Easing.OutCirc)
+            tryVerify(function () { samples.push(s.opacity); return !fade.moving }, 1000)
+            var took = Date.now() - t0
+            verify(took >= 60 && took < 600, file + ": open after " + took + " ms")
+            verify(samples.filter(function (o) { return o > 0 && o < 1 }).length > 0, file + ": Settings fades out")
+            compare(s.opacity, 1)
+            compare(l.item.opacity, 1)
+            verify(l.item.visible)
+            return l
+        }
+        // `back` closes the page: it fades out over Settings held black; then Settings and its blind
+        function closes(s, l, back) {
+            var fade = findChild(s, "patchmanSettingsFade"), cover = findChild(s, "patchmanSettingsCover")
+            var blind = blindOf(s), page = l.item
+            verify(blind !== null)
+            compare(blind.opacity, 0)
+            var t0 = Date.now(), mid = false
+            back()
+            verify(fade.moving && fade.closing)
+            verify(l.active, "the page fades out first")
+            verify(fade.fader.beforeScreen === page)
+            var a = running(fade.fader)
+            verify(a.target === page, "the page fades out")
+            compare(a.duration, 100)
+            compare(a.easing.type, Easing.OutCirc)
+            compare(page.opacity, 1)
+            compare(s.opacity, 1)
+            // Settings held black: the cover over Settings' own parts (its title at z 11), under the page
+            verify(cover.visible && cover.parent === s)
+            compare(cover.opacity, 1)
+            verify(cover.z > 11 && cover.z < l.z)
+            verify(s.closePeqPanel(), "Back again meanwhile: taken")
+            verify(fade.closing && l.active)
+            tryVerify(function () { if (page && page.opacity > 0 && page.opacity < 1) mid = true; return !fade.moving }, 1000)
+            var took = Date.now() - t0
+            verify(mid, "the page fades out")
+            verify(took >= 60 && took < 600, "close after " + took + " ms")
+            verify(!l.active)
+            verify(!cover.visible)
+            compare(s.opacity, 1)
+            // Settings shown again: its blind from black, Sony's FadeIn (200 ms OutCubic)
+            compare(fade.blind.state, "FadeIn")
+            var t1 = Date.now()
+            verify(blind.opacity > 0, "the list fades in")
+            tryCompare(blind, "opacity", 0, 1000)
+            verify(Date.now() - t1 >= 80, "Sony's blind fade-in")
+            verify(!s.closePeqPanel(), "nothing left: Sony's Back goes on")
+        }
+        function test_settings_pages_use_sony_transition() {
+            var s = loadSettings()
+            var blind = blindOf(s)
+            tryCompare(blind, "opacity", 0, 1000)
+            function row(title) { return walk(s, function (c) { return c.title === title && typeof c.clicked === "function" }) }
+            // Sorting Options: Sony's back key (closePeqPanel)
+            var l = opens(s, row("Sorting Options"), "SortingOptions.qml")
+            closes(s, l, function () { verify(s.closePeqPanel()) })
+            // Parametric EQ: the page's own Back
+            l = opens(s, row("Parametric EQ"), "PeqPanel.qml")
+            closes(s, l, function () { l.item.closed() })
+            // Wi-Fi (ui/wifi/WifiRows.qml): Sony's back key, after the page's own layers
+            var wifiRow = null
+            tryVerify(function () { wifiRow = findChild(s, "patchmanWifiRow"); return wifiRow !== null }, 3000)
+            l = opens(s, wifiRow, "WifiPanel.qml")
+            closes(s, l, function () { verify(s.closePeqPanel()) })
+            // Sony leaving Settings while a page opens: at once whole, Sony's own handler closes it
+            var fade = findChild(s, "patchmanSettingsFade")
+            l = loaderOf(s, "SortingOptions.qml")
+            row("Sorting Options").clicked()
+            verify(fade.moving)
+            settingsController.unavailable()
+            verify(!fade.moving)
+            compare(s.opacity, 1)
+            verify(!l.active)
+            compare(fade.blind.state, "Invisible")    // (Sony's: it fades in when Sony shows Settings)
+            settingsController.available()
+            tryCompare(blind, "opacity", 0, 1000)
+            // without PanelFade.qml: at once, as before
+            loaderOf(s, "PanelFade.qml").source = ""
+            row("Parametric EQ").clicked()
+            l = loaderOf(s, "PeqPanel.qml")
+            verify(l.active)
+            compare(l.item.opacity, 1)
+            compare(s.opacity, 1)
+            verify(s.closePeqPanel())
+            verify(!l.active)
+            screenLoader.source = ""
+            root.controller = {screenID: ""}
         }
     }
 }

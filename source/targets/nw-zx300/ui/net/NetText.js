@@ -26,6 +26,8 @@ var T = {
     "Playlists": ["播放清單", "プレイリスト"],
     "Artists": ["演出者", "アーティスト"],
     "Other": ["其他", "その他"],
+    // r41: after an artist's Albums and Singles & EPs (YouTube Music's own wording)
+    "Show all": ["顯示全部", "すべて表示"],
     "Loading…": ["正在載入…", "読み込み中…"],
     "YouTube Music did not answer.": ["YouTube Music 沒有回應。", "YouTube Music から応答がありません。"],
     // r40: the pages while Wi-Fi is off or not connected (NetNoWifi.qml)
