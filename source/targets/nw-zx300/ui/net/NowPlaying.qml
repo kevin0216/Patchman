@@ -13,6 +13,9 @@ import "Swipe.js" as Swipe
 // r33: shuffle and repeat; the controls answer a tap at once (NetState.patch).
 // r39: swipe right for Up next (from the left), left for Favorites (from the right), as on Sony's
 // player screen; the buttons stay.
+// r41: Options ▸ Change Playback Screen, as on Sony's player: Standard (the artwork), Spectrum
+// Analyzer (Sony's own, in the artwork's place: SpectrumView.qml) or Digital Peak Meter (above a
+// smaller artwork: DigitalMeter.qml); netplayd keeps the choice.
 Rectangle {
     id: np
     objectName: "patchmanNetNowPlaying"
@@ -54,6 +57,7 @@ Rectangle {
     signal soundDragEnd(real lift, real speed)
     function refreshFavorites() { favorites.refresh() }
     MouseArea {
+        id: dragArea
         objectName: "patchmanNetNowPlayingDrag"
         anchors.fill: parent
         property real x0: 0
@@ -141,6 +145,10 @@ Rectangle {
     readonly property real jacketRoom: (actions.visible ? actions.y : height) - 8
         - (jacket.y + meta.anchors.topMargin + meta.height + seek.anchors.topMargin + seek.height + transport.anchors.topMargin + transport.height
            + (message.visible ? message.anchors.topMargin + message.height : 0))
+    // r41: what shows in the artwork's place (Options ▸ Change Playback Screen)
+    readonly property string display: net ? net.display : "cover"
+    readonly property bool meterShown: display === "meter"
+    readonly property bool spectrumShown: display === "spectrum"
     Item {
         id: jacket
         objectName: "patchmanNetNowJacket"
@@ -148,10 +156,13 @@ Rectangle {
         // meter above it, smaller by the meter's height (what is under it stays where it is)
         // r41: no bigger than its room: with the album's line it is 300 (222 under the meter), and
         // the seek bar and the buttons stay where they are with one, two or three lines
-        width: Math.max(120, Math.min(np.net && np.net.meter ? 252 : 330, np.jacketRoom))
-        height: width
+        // r41: with the spectrum analyzer, its place from the top (338 high where the artwork is 330
+        // from 8 px down): the lines under it stay where they are
+        width: np.spectrumShown ? np.width : Math.max(120, Math.min(np.meterShown ? 252 : 330, np.jacketRoom))
+        height: np.spectrumShown ? Math.max(120, Math.min(338, np.jacketRoom)) : width
         anchors.horizontalCenter: parent.horizontalCenter
-        y: np.net && np.net.meter ? 86 : 8
+        y: np.meterShown ? 86 : np.spectrumShown ? 0 : 8
+        visible: !np.spectrumShown
         Image {
             anchors.fill: parent
             source: "qrc:/ic_audio_play_substitute_jacket_picture.png"
@@ -172,8 +183,24 @@ Rectangle {
     DigitalMeter {
         y: 8
         net: np.net
-        visible: !!np.net && np.net.meter
+        visible: !!np.net && np.meterShown
     }
+    // r41: Sony's spectrum analyzer in the artwork's place
+    SpectrumView {
+        id: spectrum
+        x: 0
+        y: jacket.y
+        room: jacket.height
+        net: np.net
+        visible: !!np.net && np.spectrumShown
+        frozen: np.moving
+    }
+    // r41: something here moving or over the spectrum: Up next or Favorites (coming, over it, going),
+    // a finger dragging Now Playing (down, up or sideways) and its slide back or away, Now Playing
+    // sliding in or out, the page disabled (its picture in Sony's grid, its fade to Sony's player).
+    // The spectrum stays still meanwhile (drawn on every frame of a slide it made the slides stutter).
+    readonly property bool moving: queue.visible || favorites.visible || dragArea.axis !== 0 || pull !== 0
+                                   || pullBack.running || pullAway.running || y !== 0 || !enabled
     // r39: the title in Sony's largest size, the artist and the album on lines of their own (as
     // Sony's player screen has them)
     Column {
@@ -435,9 +462,10 @@ Rectangle {
     function showPlayerOptions() {
         if (!net) return
         // (Sony's option menu is narrow, one line a row: short labels)
+        // (r41: Sony's own row and icon for the choice of what shows, "Change Playback Screen")
         var rows = [
             { label: Tn.t("Sound settings"), action: "sound", icon: soundIcon },
-            { label: Tn.t(net.meter ? "Hide level meter" : "Show level meter"), action: "meter",
+            { label: Tn.sony(playerText, "020255", "Change Playback Screen"), action: "display",
               icon: "qrc:/ic_option_select_player_style.png" },
             { label: Tn.t("Settings"), action: "settings", icon: "qrc:/ic_option_settings.png" }
         ]
@@ -445,8 +473,32 @@ Rectangle {
         playerMenu = true
         playerOptions.show(Tn.t("Options"), rows)
     }
+    // r41: the choices of Sony's "Change Playback Screen" the network player has, in Sony's words
+    // (its player's text, dmpapp::MusicPlayerViewModelBase), the one shown with a radio mark on.
+    // The marks are Patchman's, drawn as Sony's radio buttons are (a grey ring, a white dot) at the
+    // size of Sony's option icons (66 x 88): Sony's option menu stretches an icon to that, and its
+    // 84 x 84 radio buttons came out oval.
+    readonly property string playerText: "dmpapp::MusicPlayerViewModelBase"
+    readonly property string radioOn: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABaklEQVR42u3XQYqDMBgFYClkN7j0BN24EEovIl2L4MIbzMatVyiFIh6nh/A4b14HDM5gFZm0/RlesjAmf/AziRojRO/PkRBCCCGEEEIIIYQQQgghhBBCCLElO2TIUeOTuWYpY81LEQkKnNHhivYb0bLUsaZgy0sQO5x4yQtKpJN7dzwrWXtl6+7ZiBgN77nicb61YmvzoDUQIubAn3FcjDkyot3G2DYRDS+wX43bM6rZMilbECcO9XQUDugx4J4Glg4/RqNj9BMQCRdd5c8+eNnfqWft2F4xOgmPKLj2Y0+4YS7dPCNmdBEa4TjPpT/r8Sj1PqZkDxcWkXGWU78WltK4NlL2yMIics6xWx2H6Vg49sjDImo++2N5WEQMPq5lr6CI+xdiLK+luT7/B2FiOkwsTBOPqImXlYnXtpEPmIlPuZFNjYntnZGNrpEtv5GfHzO/gforF0IIIYQQQgghhBBCCCGEEEKIv+cvZRispmIR3vAAAAAASUVORK5CYII="
+    readonly property string radioOff: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABOElEQVR42u3XuwqDMBQGYBGyOvoELg5Z8iLiLAEH36CLq68ggvi0p387dejFQ6M9hZ8Mtck5+GliLplkvy8ZEUQQQQQRRBBBBBFEEEEEEUQQoSlOvDQyyAVlwJVHzamIUjqZZZNVpjtiwtWGmg4tpyByaXHLRaLUD8/u8C+idkVrfjSikBHP3OP3eWuP1vFFayJEgRc/S3gbExAx6Ri6jhhxg+pjXIWoUdMpGkSLVx12RQZEtkcgSgy6fnd0j+gyPaLD2C8Uo2dBRmKEQz9H1SCOyHBpER69XKsQNTJ8WkSDPnbKaX1FVlLEgG9fO7FNyEqKuK0QWsTunL9CmOgOEwPTxCdqYrIyMW0bWcBMLOVGNjUmtndGNrpGtvxGDj9mjoE8lRNBBBFEEEEEEUQQQQQRRBBBxPflCpMj4/fu8ru/AAAAAElFTkSuQmCC"
+    function showDisplayOptions() {
+        if (!net) return
+        var d = net.display
+        var radio = function (k) { return d === k ? radioOn : radioOff }
+        var rows = [
+            { label: Tn.sony(playerText, "020027", "Standard"), action: "display-cover", icon: radio("cover") },
+            { label: Tn.sony(playerText, "020028", "Spectrum Analyzer"), action: "display-spectrum", icon: radio("spectrum") },
+            { label: Tn.sony(playerText, "020333", "Digital Peak Meter"), action: "display-meter", icon: radio("meter") }
+        ]
+        if (openSonyMenu(rows)) return
+        playerMenu = true
+        playerOptions.show(Tn.sony(playerText, "020255", "Change Playback Screen"), rows)
+    }
+    // (Sony's option menu closes after its choice: the next opens once it has gone)
+    Timer { id: displayMenuLater; interval: 250; onTriggered: np.showDisplayOptions() }
     function playerOption(action) {
-        if (action === "meter") np.net.setMeter(!np.net.meter)
+        if (action === "display") showDisplayOptions()
+        else if (action.indexOf("display-") === 0) np.net.setDisplay(action.substring(8))
         else if (action === "sound") np.soundSettings()
         else if (action === "settings") np.systemSettings()
     }
@@ -487,7 +539,8 @@ Rectangle {
     function sonySelected(id) {
         var row = sonyMenuModel.rows[parseInt(id) - 100]
         sonyClosed()
-        if (row) playerOption(row.action)
+        if (row && row.action === "display") displayMenuLater.restart()
+        else if (row) playerOption(row.action)
     }
     function sonyClosed() {
         if (!sonyMenuOpen) return
@@ -503,7 +556,7 @@ Rectangle {
         anchors.fill: parent
         z: 40
         onChosen: {
-            if (action === "meter" || action === "sound" || action === "settings") np.playerOption(action)
+            if (action === "display" || action.indexOf("display-") === 0 || action === "sound" || action === "settings") np.playerOption(action)
             else if (action.indexOf("q-") === 0) {
                 queue.choose(np.queueRow, np.queueItem, action.substring(2))
                 if (action === "q-fav") favorites.refresh()

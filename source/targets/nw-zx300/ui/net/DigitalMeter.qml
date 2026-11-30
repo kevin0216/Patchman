@@ -103,6 +103,11 @@ Item {
             var v = (x.responseText || "").split(" ")
             var l = parseFloat(v[0]), r = parseFloat(v[1])
             if (isNaN(l) || isNaN(r)) { if (orElse) meter.readFile("level", false); return }
+            // r41: YouTube's loudness normalisation taken off (netplayd's meterGain, 0 or less): the
+            // level YouTube's players play it at; silence stays silence
+            var g = meter.net ? Math.min(0, meter.net.meterGain || 0) : 0
+            l = l <= -100 ? -100 : Math.max(-100, l + g)
+            r = r <= -100 ? -100 : Math.max(-100, r + g)
             meter.source = name
             var now = Date.now(), ms = meter.lastRead ? now - meter.lastRead : 60
             meter.lastRead = now

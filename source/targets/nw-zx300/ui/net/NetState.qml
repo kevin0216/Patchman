@@ -23,8 +23,13 @@ Item {
     // takes over (its yield, the side buttons going back to Sony), "net" from when the network player
     // starts playing; a pause changes neither, so a track paused here is not the network player's
     // turn once Sony's has played. "" from an older netplayd without the field (NetHome then guesses
-    // as before r41)
+    // as before r41). netplayd's "usbdac" (Sony's USB DAC mode has the output, the network player
+    // paused) and "btrx" (Sony's Bluetooth receiver, the same way) read as "sony" here and in `s` (see
+    // poll), so every reader, the top bar's RightCluster included, gives Sony's player the turn;
+    // usbDac and btReceiver tell them apart
     readonly property string owner: s.owner === "net" || s.owner === "sony" ? s.owner : ""
+    readonly property bool usbDac: !!s.usbdac && owner === "sony"
+    readonly property bool btReceiver: !!s.btrx && owner === "sony"
     readonly property string title: s.t || ""
     readonly property string artist: s.a || ""
     readonly property string album: s.al || ""
@@ -52,6 +57,14 @@ Item {
     // r24: Autoplay (suggestions after a queue ends) and whether the current track is a favourite
     readonly property bool autoplay: s.autoplay === undefined ? true : !!s.autoplay
     readonly property bool meter: !!s.meter   // r39: the digital level meter on Now Playing
+    // r41: what Now Playing shows in the artwork's place (Options ▸ Change Playback Screen): "cover",
+    // "spectrum" (the spectrum analyzer) or "meter" (the digital level meter); an older netplayd has
+    // only meter
+    readonly property string display: s.display === "cover" || s.display === "spectrum" || s.display === "meter"
+                                      ? s.display : (s.meter ? "meter" : "cover")
+    // r41: dB (0 or less) the meter and the spectrum take off: YouTube's loudness normalisation for
+    // the track, so they show what YouTube's players play (netplayd's meterGain; 0 for DLNA)
+    readonly property real meterGain: Math.min(0, s.meterGain || 0)
     readonly property bool favNow: !!s.favNow
     // r33: shuffle (the songs after the current one) and repeat (0 off, 1 the song, 2 all)
     readonly property bool shuffle: !!s.shuffle
@@ -112,6 +125,10 @@ Item {
                 // (unchanged: netplayd is still told the language if it did not take it)
                 if (text === net.lastText && !net.pending) { net.tellLanguage(); return }
                 var o = JSON.parse(text)
+                // r41: Sony's USB DAC mode or Bluetooth receiver as the owner: Sony's turn for every
+                // reader (see owner)
+                if (o.owner === "usbdac") { o.owner = "sony"; o.usbdac = true }
+                else if (o.owner === "btrx") { o.owner = "sony"; o.btrx = true }
                 var p = net.pending
                 if (p) {
                     var same = true
@@ -164,6 +181,10 @@ Item {
     function forgetSearch(q) { send("search-forget\n" + q) }
     function clearSearches() { send("search-clear") }
     function setMeter(on) { patch({ meter: on }, true); send("meter\n" + (on ? "on" : "off")) }
+    // r41: the display (kept by netplayd), and whether the spectrum analyzer is shown while something
+    // plays (netplayd measures for it only then)
+    function setDisplay(d) { patch({ display: d, meter: d === "meter" }, true); send("display\n" + d) }
+    function setSpectrum(on) { send("spectrum\n" + (on ? "on" : "off")) }
     function setAutoplay(on) { send("autoplay\n" + (on ? "on" : "off")); patch({ autoplay: on }, false) }
     function playQueued(i) { patch({ st: "loading", idx: i, pos: 0 }, false); send("playq\n" + i) }
     // r39: Up next's row options (KEY: the song's video id or address, in case the queue moved on)

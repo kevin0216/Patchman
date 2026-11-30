@@ -7,11 +7,13 @@ mod dlna;
 mod http;
 mod jsc;
 mod library;
+mod logq;
 mod output;
 mod pair;
 mod player;
 mod resample;
 mod serve;
+mod spectrum;
 mod yt;
 
 pub const NAME: &str = "Walkman NW-ZX300";
@@ -120,6 +122,9 @@ fn main() {
         usage()
     }
     if a[1] == "serve" {
+        // r41: quiet unless in debug mode, and the log kept under 256 KiB (the supervisor and the
+        // daemon both look: the supervisor outlives a daemon that ends)
+        logq::start();
         if std::env::var_os("NETPLAYD_CHILD").is_some() {
             serve::run();
         } else {

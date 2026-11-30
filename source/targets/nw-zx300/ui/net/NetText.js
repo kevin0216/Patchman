@@ -55,8 +55,12 @@ var T = {
     // r39: the player options (Sony's Options button on Now Playing); Sony's wording where its own
     // menus have the term (オプション, サウンド設定; 選項, 音效設定)
     "Options": ["選項", "オプション"],
-    "Show level meter": ["顯示電平表", "レベルメーター表示"],
-    "Hide level meter": ["隱藏電平表", "レベルメーター非表示"],
+    // r41: Sony's player's "Change Playback Screen" and its choices: Sony's own text (sony()), these
+    // only where Sony's translation is not there (Sony's zh_HK and ja_JP wording)
+    "Change Playback Screen": ["變更播放畫面", "再生画面表示切り替え"],
+    "Standard": ["標準", "基本"],
+    "Spectrum Analyzer": ["頻譜分析器", "スペクトラムアナライザー"],
+    "Digital Peak Meter": ["數位峰值表", "デジタルピークメーター"],
     "Settings": ["設定", "設定"],
     "Power off or restart?": ["要關機或重新啟動嗎？", "電源オフ、または\n再起動しますか？"],
     "Restart": ["重新啟動", "再起動"],
@@ -134,6 +138,17 @@ function tm(text) {
         if (m) return t.apply(null, [key].concat(m.slice(1)))
     }
     return text
+}
+
+// r41: sony(context, id, "English"): Sony's own text for a term of Sony's (its translation's context
+// and id, as Tr.js reads Sony's "On"), on one line; the table's when Sony's translation does not
+// have it (qsTranslate gives the id back)
+function sony(context, id, english) {
+    var s = ""
+    try { if (typeof qsTranslate === "function") s = qsTranslate(context, id) } catch (e) { }
+    if (!s || s === id) return t(english)
+    // (Sony breaks some for its two-line places: "Digital\nPeak Meter", "スペクトラム\nアナライザー")
+    return s.replace(/([A-Za-z])\n(?=[A-Za-z])/g, "$1 ").replace(/\n/g, "")
 }
 
 // YouTube's hl for Sony's language (netplayd's "lang" command)

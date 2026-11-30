@@ -722,6 +722,26 @@ pub struct Stream {
     pub th: String,
     /// the User-Agent the stream wants (the client's that asked for it)
     pub ua: String,
+    /// r41: YouTube's loudness of the track against its playback reference, in dB (its loudness
+    /// normalisation: YouTube's players turn a track that is louder down by this; 0 when not given)
+    pub loudness_db: f64,
+}
+
+/// r41: YouTube's loudnessDb for the stream picked: the format's own, else the player's
+/// (playerConfig.audioConfig).
+pub(crate) fn loudness_db(resp: &Value, format: &Value) -> f64 {
+    format["loudnessDb"].as_f64()
+        .or_else(|| resp.pointer("/playerConfig/audioConfig/loudnessDb").and_then(Value::as_f64))
+        .filter(|l| l.is_finite())
+        .unwrap_or(0.0)
+}
+
+impl Stream {
+    /// r41: how much YouTube turns this track down (dB, 0 or less), for the meter and the spectrum
+    /// analyzer: they show the sound as YouTube's own players play it, not the louder master
+    pub fn meter_gain(&self) -> f64 {
+        if self.loudness_db > 0.0 { -((self.loudness_db * 10.0).round() / 10.0) } else { 0.0 }
+    }
 }
 
 impl Client {
@@ -1057,6 +1077,7 @@ impl Client {
                 seconds: vd["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
                 th: biggest_thumb(&vd["thumbnail"]),
                 ua: ua.to_string(),
+                loudness_db: loudness_db(&resp, f),
             });
         }
         Err(if why.is_empty() { "not playable".into() } else { why })
@@ -1080,33 +1101,39 @@ impl Client {
             .send_string(&body.to_string())
             .map_err(|e| format!("player: {e}"))
             .and_then(|r| serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}")))?;
-        let status = str_at(&resp, "/playabilityStatus/status");
-        if status != "OK" {
-            let reason = str_at(&resp, "/playabilityStatus/reason");
-            return Err(if reason.is_empty() { format!("not playable ({status})") } else { reason });
-        }
-        let formats = resp.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
-        let pick = formats
-            .iter()
-            .find(|f| f["itag"] == 140 && f.get("url").is_some())
-            .or_else(|| {
-                formats.iter().filter(|f| {
-                    f["mimeType"].as_str().unwrap_or("").starts_with("audio/mp4") && f.get("url").is_some()
-                }).max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0))
-            })
-            .ok_or("no AAC stream offered")?;
-        let vd = &resp["videoDetails"];
-        Ok(Stream {
-            url: pick["url"].as_str().unwrap_or_default().to_string(),
-            length: pick["contentLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
-            mime: pick["mimeType"].as_str().unwrap_or_default().to_string(),
-            title: vd["title"].as_str().unwrap_or_default().to_string(),
-            author: vd["author"].as_str().unwrap_or_default().trim_end_matches(" - Topic").to_string(),
-            seconds: vd["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
-            th: biggest_thumb(&vd["thumbnail"]),
-            ua: VISION_UA.into(),
-        })
+        stream_from_vision(&resp)
     }
+}
+
+/// The visionOS client's answer: its AAC stream (itag 140, else the best AAC with an address).
+pub(crate) fn stream_from_vision(resp: &Value) -> Result<Stream, String> {
+    let status = str_at(resp, "/playabilityStatus/status");
+    if status != "OK" {
+        let reason = str_at(resp, "/playabilityStatus/reason");
+        return Err(if reason.is_empty() { format!("not playable ({status})") } else { reason });
+    }
+    let formats = resp.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
+    let pick = formats
+        .iter()
+        .find(|f| f["itag"] == 140 && f.get("url").is_some())
+        .or_else(|| {
+            formats.iter().filter(|f| {
+                f["mimeType"].as_str().unwrap_or("").starts_with("audio/mp4") && f.get("url").is_some()
+            }).max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0))
+        })
+        .ok_or("no AAC stream offered")?;
+    let vd = &resp["videoDetails"];
+    Ok(Stream {
+        url: pick["url"].as_str().unwrap_or_default().to_string(),
+        length: pick["contentLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+        mime: pick["mimeType"].as_str().unwrap_or_default().to_string(),
+        title: vd["title"].as_str().unwrap_or_default().to_string(),
+        author: vd["author"].as_str().unwrap_or_default().trim_end_matches(" - Topic").to_string(),
+        seconds: vd["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+        th: biggest_thumb(&vd["thumbnail"]),
+        ua: VISION_UA.into(),
+        loudness_db: loudness_db(resp, pick),
+    })
 }
 
 /// r41: parsing checked against YouTube Music's own signed-out answers (WEB_REMIX, 2026-11-30),
@@ -1116,10 +1143,37 @@ impl Client {
 /// from its video (English, Japanese, Traditional Chinese). next-mixed-constructed.json is built
 /// from rows of those two radio answers, arranged as a signed-in queue has them (a video beside
 /// its song, one playlistPanelVideoWrapperRenderer with a counterpart), which a signed-out answer
-/// never has.
+/// never has. r41: player-loudness-constructed.json is a visionOS player answer built in the shape
+/// of YouTube's (its loudnessDb per format and in playerConfig.audioConfig), with made-up ids,
+/// addresses and numbers.
 #[cfg(test)]
 mod fixture_tests {
     use super::*;
+
+    /// r41: YouTube's loudness for the meters: the picked format's, else the player's; a track
+    /// louder than YouTube's reference is turned down by it, a quieter one is not turned up
+    #[test]
+    fn loudness_for_the_meters() {
+        let resp = fixture("player-loudness-constructed.json");
+        let s = stream_from_vision(&resp).unwrap();
+        assert!(s.url.contains("itag=140"));
+        assert_eq!(s.author, "Fixture Artist");
+        assert!((s.loudness_db - 7.2499995).abs() < 1e-9, "{}", s.loudness_db);
+        assert_eq!(s.meter_gain(), -7.2);
+        // without the format's own: the player's
+        let mut r = resp.clone();
+        r["streamingData"]["adaptiveFormats"][2].as_object_mut().unwrap().remove("loudnessDb");
+        let s = stream_from_vision(&r).unwrap();
+        assert_eq!(s.loudness_db, 7.25);
+        assert_eq!(s.meter_gain(), -7.3);
+        // quieter than the reference: as it is
+        r["playerConfig"]["audioConfig"]["loudnessDb"] = json!(-3.5);
+        assert_eq!(stream_from_vision(&r).unwrap().meter_gain(), 0.0);
+        // not given at all
+        r.as_object_mut().unwrap().remove("playerConfig");
+        let s = stream_from_vision(&r).unwrap();
+        assert_eq!((s.loudness_db, s.meter_gain()), (0.0, 0.0));
+    }
 
     fn fixture(name: &str) -> Value {
         let path = format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"));

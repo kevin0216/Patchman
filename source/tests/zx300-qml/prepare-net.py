@@ -14,7 +14,9 @@ UI = HERE.parent.parent / 'targets/nw-zx300/ui'
 
 
 def fixture(text):
+    # (r41: Sony's spectrum analyzer, which Now Playing makes at run time: the stand-in in stubs/)
     for old, new in (('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
+                     ('"qrc:/components/SpectrumAnalyzer.qml"', '"../framework/SpectrumAnalyzer.qml"'),
                      ('"qrc:/components"', '"../framework"'), ('"qrc:/parts"', '"../framework"'),
                      ('"qrc:/framework"', '"../framework"'), ('import "qrc:/"', 'import "../framework"')):
         text = text.replace(old, new)

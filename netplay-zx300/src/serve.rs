@@ -4,7 +4,10 @@
 //!   app-0 … app-7   the same, from Patchman's hook in Sony's app (r28): the side buttons
 //!                   (toggle, next, prev, seekby ±5) and "yield" when Sony's player wants its track
 //!                   (r41: "yield", and "sony" from the QML, make Sony's player the one that played
-//!                   last: state.json's "owner", "sony" or "net")
+//!                   last: state.json's "owner", "sony" or "net"; r41: Sony's app changing its
+//!                   function: "away" (FM radio, the recorder, …: paused, owner "sony"), "usbdac"
+//!                   (Sony's USB DAC mode: paused, owner "usbdac"), "btrx" (Sony's Bluetooth
+//!                   receiver: paused, owner "btrx") and "usbdac-end", "btrx-end" (owner "sony"))
 //!   state.json      the player: what plays, position, state; the DLNA receiver; rewritten on change
 //!   page-N.json     a YouTube Music page the QML asked for, with its artwork already in art/
 //! Signing in to YouTube happens on a page the Walkman serves while its sign-in screen is open
@@ -38,7 +41,16 @@ fn conf_path() -> String {
 const ART_CAP: u64 = 8 * 1024 * 1024;
 
 fn log(m: &str) {
+    // r41: the routine lines (each command) only in debug mode (logq.rs)
+    if crate::logq::quiet(m) {
+        return;
+    }
     eprintln!("[netplayd {}] {m}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+}
+
+#[cfg(test)]
+pub(crate) fn log_for_test(m: &str) {
+    log(m)
 }
 
 fn write_atomic(path: &Path, data: &[u8]) {
@@ -46,6 +58,25 @@ fn write_atomic(path: &Path, data: &[u8]) {
     if std::fs::write(&tmp, data).is_ok() {
         let _ = std::fs::rename(&tmp, path);
     }
+}
+
+/// r41: Sony's FuncModes for USB DAC and the Bluetooth receiver (A2dpSink), as the hook reports the
+/// app's function ("func N")
+const USB_DAC_MODE: i32 = 1;
+const BT_RECEIVER_MODE: i32 = 7;
+
+/// r41: a command of the hook's (app-N) that would start playback here, while Sony's USB DAC mode or
+/// Bluetooth receiver has the output (State::held): refused. The page's own (cmd.N) are the owner's choice and go through.
+fn app_refused(text: &str, st: &player::State) -> bool {
+    st.held() && matches!(text.lines().next().unwrap_or("").trim(), "toggle" | "next" | "prev" | "resume")
+}
+
+/// r41: whether to tell the hook who has the side buttons: it says otherwise, and that is a change
+/// from what was told last (at once: an owner change is followed in the same round, so a button
+/// pressed right after Sony's player took over is Sony's), or the same again 2 s later (the hook had
+/// not taken it, or Sony's app restarted).
+fn keys_due(want: bool, has: bool, told: Option<(bool, Instant)>) -> bool {
+    has != want && told.map_or(true, |(w, at)| w != want || at.elapsed() >= Duration::from_secs(2))
 }
 
 fn hash(s: &str) -> String {
@@ -372,6 +403,20 @@ impl Daemon {
             // r41: Sony's player plays while this one does not (paused, stopped): it played last,
             // and nothing here stops (a paused song stays paused)
             "sony" => self.sh.state.lock().unwrap().own("sony"),
+            // r41: Sony's app left music playback for a function that takes the output (Patchman's
+            // hook saw the function change: FM radio, the recorder, …): paused where it is, as Sony's
+            // player is (never stopped: the track, its position and the queue stay), and Sony's
+            // turn. Nothing resumes when the app comes back to music.
+            "away" => player::away(&self.sh, &self.tx, "sony"),
+            // r41: Sony's USB DAC mode started: the same, with owner "usbdac" (State::held: nothing but
+            // the page starts playback here meanwhile); when it ends, Sony's player's turn (the app
+            // goes back to it), nothing resumed; a song the owner started here meanwhile keeps "net"
+            "usbdac" => player::away(&self.sh, &self.tx, "usbdac"),
+            "usbdac-end" => self.sh.state.lock().unwrap().function_ended("usbdac"),
+            // r41: Sony's Bluetooth receiver, the same way with owner "btrx" (the phone plays through
+            // Sony's one music track; the side buttons are Sony's, which passes them on to the phone)
+            "btrx" => player::away(&self.sh, &self.tx, "btrx"),
+            "btrx-end" => self.sh.state.lock().unwrap().function_ended("btrx"),
             "seek" => { if let Ok(t) = a(1).parse::<f64>() { let _ = self.tx.send(Cmd::Seek(t)); } }
             // r28: holding a side button (seconds from the current position)
             "seekby" => {
@@ -450,9 +495,31 @@ impl Daemon {
                 let on = a(1) == "on";
                 crate::output::METER.store(on, Ordering::SeqCst);
                 crate::output::analyzer_update();
+                // (r41: an older page's choice is the display's too)
+                let d = if on { "meter" } else if crate::spectrum::display() == "meter" { "cover" } else { crate::spectrum::display() };
+                crate::spectrum::set_display(d);
                 let mut c = conf_read();
                 c.insert("meter".into(), if on { "on" } else { "off" }.into());
+                c.insert("display".into(), d.into());
                 conf_write(&c);
+            }
+            // r41: what Now Playing shows in the artwork's place, as Sony's player's "Change Playback
+            // Screen": "cover", "spectrum" (the spectrum analyzer) or "meter" (the digital level
+            // meter, above a smaller artwork); kept in netplay.conf (display=, and meter= for an older
+            // netplayd)
+            "display" => {
+                let d = crate::spectrum::set_display(a(1));
+                crate::output::METER.store(d == "meter", Ordering::SeqCst);
+                crate::output::analyzer_update();
+                let mut c = conf_read();
+                c.insert("display".into(), d.into());
+                c.insert("meter".into(), if d == "meter" { "on" } else { "off" }.into());
+                conf_write(&c);
+            }
+            // r41: the spectrum analyzer is shown and something plays (on, renewed every 20 s), or not
+            "spectrum" => {
+                crate::spectrum::ask(a(1) == "on");
+                crate::output::analyzer_update();
             }
             "autoplay" => {
                 let on = a(1) != "off";
@@ -549,6 +616,7 @@ impl Daemon {
         v["autoplay"] = json!(self.sh.autoplay.load(Ordering::SeqCst));
         v["lang"] = json!(self.yt.hl());
         v["meter"] = json!(crate::output::METER.load(Ordering::SeqCst));
+        v["display"] = json!(crate::spectrum::display());   // r41
         // the current track is a favourite (Now Playing's heart)
         let cur = self.sh.queue.lock().unwrap().get(st.idx).map(|q| q.v.clone()).unwrap_or_default();
         v["favNow"] = json!(st.src == "yt" && !cur.is_empty() && self.lib.is_favorite(&format!("v:{cur}")));
@@ -636,6 +704,9 @@ pub fn run() {
     if conf.get("meter").map(String::as_str) == Some("on") {
         crate::output::METER.store(true, Ordering::SeqCst);
     }
+    // r41: the display as it was left (before r41 only meter=)
+    let shown = conf.get("display").cloned().unwrap_or_else(|| if conf.get("meter").map(String::as_str) == Some("on") { "meter".into() } else { "cover".into() });
+    crate::output::METER.store(crate::spectrum::set_display(&shown) == "meter", Ordering::SeqCst);
     // r36: YouTube's language as the QML last set it
     if let Some(l) = conf.get("lang").filter(|l| matches!(l.as_str(), "ja" | "zh-TW" | "en")) {
         *d.yt.hl.lock().unwrap() = l.clone();
@@ -652,6 +723,13 @@ pub fn run() {
         crate::output::SOUND_SERVICE.store(false, Ordering::SeqCst);
     }
     log("start");
+    // r41: Sony's app already in USB DAC mode or the Bluetooth receiver (netplayd started after the
+    // hook told it, or again): the function's owner from the start
+    match crate::output::app_func() {
+        Some(USB_DAC_MODE) => { d.sh.state.lock().unwrap().own("usbdac"); log("Sony's USB DAC mode is on"); }
+        Some(BT_RECEIVER_MODE) => { d.sh.state.lock().unwrap().own("btrx"); log("Sony's Bluetooth receiver is on"); }
+        _ => {}
+    }
     // inotify on the UI directory: commands arrive as closed or renamed files
     let dir = CString::new(ui_dir()).unwrap();
     #[cfg(target_os = "linux")]
@@ -675,8 +753,9 @@ pub fn run() {
     // Walkman still sleeps on a charger. netplay.conf usb_awake=off turns it off.
     // r28: the side buttons are the network player's while something plays or is paused here
     // (Patchman's hook in Sony's app holds them back from Sony's player); checked against what the
-    // hook reports, so a restarted app gets told again
-    let mut keys_told = Instant::now() - Duration::from_secs(10);
+    // hook reports, so a restarted app gets told again. r41: and while this player is the owner
+    // (State::keys_net); what was told last and when (keys_due)
+    let mut keys_told: Option<(bool, Instant)> = None;
     let usb_awake = conf_read().get("usb_awake").map(String::as_str) != Some("off");
     let mut usb_lock: Option<crate::output::WakeLock> = None;
     loop {
@@ -712,15 +791,23 @@ pub fn run() {
             }
             let _ = std::fs::remove_file(&path);
             if text.len() < 4096 {
-                d.handle(&text);
+                // r41: while Sony's USB DAC mode or Bluetooth receiver has the output, the hook's side
+                // buttons start nothing here
+                let from_app = path.file_name().map_or(false, |n| n.to_string_lossy().starts_with("app-"));
+                let (refused, owner) = { let st = d.sh.state.lock().unwrap(); (from_app && app_refused(&text, &st), st.owner.clone()) };
+                if refused {
+                    log(&format!("command {} refused: Sony's {} has the output", text.trim(),
+                                 if owner == "btrx" { "Bluetooth receiver" } else { "USB DAC mode" }));
+                } else {
+                    d.handle(&text);
+                }
             }
         }
         {
-            let st = d.sh.state.lock().unwrap().st.clone();
-            let want = matches!(st.as_str(), "playing" | "paused" | "loading");
+            let want = d.sh.state.lock().unwrap().keys_net();
             if let Some(has) = crate::output::app_keys() {
-                if has != want && keys_told.elapsed() >= Duration::from_secs(2) {
-                    keys_told = Instant::now();
+                if keys_due(want, has, keys_told) {
+                    keys_told = Some((want, Instant::now()));
                     if crate::output::app_send(if want { "keys net" } else { "keys sony" }) {
                         log(if want { "side buttons: network player" } else { "side buttons: Sony's player" });
                     }
@@ -768,6 +855,63 @@ pub fn run() {
             last = s;
             last_write = Instant::now();
         }
+    }
+}
+
+/// r41: who has the side buttons (State::keys_net) is told to the hook as soon as the owner changes,
+/// and repeated at most every 2 s while the hook says otherwise; while Sony's USB DAC mode has the
+/// output the hook's buttons start nothing here, the page's commands still do
+#[cfg(test)]
+mod side_button_tests {
+    use super::*;
+
+    #[test]
+    fn told_at_once_on_a_change() {
+        let now = Instant::now();
+        let long_ago = now - Duration::from_secs(10);
+        assert!(keys_due(false, true, None), "first time");
+        assert!(!keys_due(true, true, None), "the hook says the same");
+        // `keys net` told a moment ago, then Sony's player takes over (sony, yield, the hook's away)
+        assert!(keys_due(false, true, Some((true, now))), "a change: at once (it waited 2 s before)");
+        // the same again while the hook has not taken it: after 2 s
+        assert!(!keys_due(false, true, Some((false, now))));
+        assert!(keys_due(false, true, Some((false, long_ago))));
+        // the owner's state through serve's round: sony with a song paused here gives `keys sony`
+        let mut s = player::State::initial();
+        s.playing();
+        assert!(keys_due(s.keys_net(), false, Some((false, long_ago))), "keys net once it plays");
+        s.st = "paused".into();
+        s.own("sony");
+        assert!(keys_due(s.keys_net(), true, Some((true, now))), "keys sony at once after `sony`");
+        s.own("usbdac");
+        assert!(!s.keys_net());
+    }
+
+    #[test]
+    fn usb_dac_refuses_the_hooks_starts() {
+        let mut s = player::State::initial();
+        s.st = "paused".into();
+        s.own("usbdac");
+        for c in ["toggle\n", "next\n", "prev\n", "resume\n"] {
+            assert!(app_refused(c, &s), "{c:?}");
+        }
+        for c in ["seekby 5\n", "yield\n", "usbdac-end\n", "away\n", "pause\n"] {
+            assert!(!app_refused(c, &s), "{c:?}");
+        }
+        s.function_ended("usbdac");
+        assert!(!app_refused("toggle\n", &s), "Sony's turn: the hook only sends them when the buttons are the network player's");
+        s.own("net");
+        assert!(!app_refused("toggle\n", &s));
+        // the Bluetooth receiver, the same way
+        s.st = "paused".into();
+        s.own("btrx");
+        for c in ["toggle\n", "next\n", "prev\n", "resume\n"] {
+            assert!(app_refused(c, &s), "btrx {c:?}");
+        }
+        assert!(!app_refused("btrx-end\n", &s) && !app_refused("seekby -5\n", &s));
+        assert!(keys_due(s.keys_net(), true, Some((true, Instant::now()))), "keys sony at once for the receiver");
+        s.function_ended("btrx");
+        assert!(!app_refused("toggle\n", &s));
     }
 }
 

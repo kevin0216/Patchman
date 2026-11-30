@@ -5,6 +5,7 @@ import "topbar"
 import "i18n/Tr.js" as Tr
 import "net/NetText.js" as NetText
 import "net/Swipe.js" as Swipe
+import "net/Spectrum.js" as Sp
 
 // Host test for the ZX300 network player QML (r16): NetState, the YouTube Music page, the DLNA
 // page, the Home library tiles and the hand-off with Sony's player. Run from the fixture
@@ -1063,6 +1064,7 @@ Item {
 
         // r39: the player options: the digital level meter (netplayd's peaks) and Sony's sound
         // settings; the meter takes the top of Now Playing and the artwork shrinks to make room
+        // r41: the meter is one of Sony's "Change Playback Screen" choices
         function test_22_player_options_meter() {
             clearCmds()
             put("level", "-100.0 -100.0\n")
@@ -1081,11 +1083,18 @@ Item {
             verify(menu.open)
             compare(menu.options.length, 3)
             compare(menu.options[0].label, "Sound settings")
-            compare(menu.options[1].label, "Show level meter")
+            compare(menu.options[1].label, "Change Playback Screen")
             compare(menu.options[2].label, "Settings")
-            menu.chosen("meter")
+            menu.chosen("display")
+            verify(menu.open)                       // its choices
+            compare(menu.title, "Change Playback Screen")
+            compare(menu.options.length, 3)
+            compare(menu.options[2].label, "Digital Peak Meter")
+            compare(menu.options[0].icon, np.radioOn)                       // (the artwork now)
+            menu.chosen("display-meter")
             verify(net.meter)                       // at once
-            tryVerify(function () { return sent("meter\non\n") }, 3000)
+            compare(net.display, "meter")
+            tryVerify(function () { return sent("display\nmeter\n") }, 3000)
             verify(meter.visible)
             // the levels netplayd publishes light the bars (they fall back at 20 dB a second)
             put("level", "-6.0 -12.0\n")
@@ -1108,7 +1117,11 @@ Item {
             var spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "soundSettings" }', root)
             spy.target = p
             p.showPlayerOptions()
-            compare(menu.options[1].label, "Hide level meter")
+            menu.chosen("display")
+            compare(menu.options[2].icon, np.radioOn)                       // the meter now
+            compare(menu.options[0].icon, np.radioOff)
+            menu.close()
+            p.showPlayerOptions()
             menu.chosen("sound")
             compare(spy.count, 1)
             spy.destroy()
@@ -1556,7 +1569,7 @@ Item {
             compare(m.count(), 3)
             compare(m.level(0), 1)
             compare(m.listData(0), "Sound settings")
-            compare(m.listData(1), "Show level meter")
+            compare(m.listData(1), "Change Playback Screen")
             compare(m.listData(2), "Settings")
             compare(m.listIndex(0), 100)
             compare(m.parentIndex(1), -1)
@@ -1573,10 +1586,33 @@ Item {
             wait(300)
             verify(!net.meter)
             compare(spy.count, 1)
-            // the meter row
+            // r41: Change Playback Screen: its choices in Sony's menu again once Sony's has gone
             p.showPlayerOptions()
             sony.selected(101)
+            sony.accepted()
+            compare(m.listData(0), "Sound settings")       // (not at once)
+            tryVerify(function () { return m.listData(0) === "Standard" }, 2000)
+            compare(sony.lastName, "kMid9211")
+            var d = sony.lastModel
+            compare(d.count(), 3)
+            compare(d.listData(0), "Standard")
+            compare(d.listData(1), "Spectrum Analyzer")
+            compare(d.listData(2), "Digital Peak Meter")
+            // (Patchman's radio marks at the size of Sony's option icons, 66 x 88: Sony's menu
+            // stretches its icons to that)
+            var np = findChild(p, "patchmanNetNowPlaying")
+            compare(d.coverIcon(0), np.radioOn)
+            compare(d.coverIcon(1), np.radioOff)
+            verify(np.radioOn.indexOf("data:image/png;base64,") === 0)
+            var mark = Qt.createQmlObject('import QtQuick 2.3; Image { }', root)
+            leftovers.push(mark)
+            mark.source = np.radioOn
+            tryCompare(mark, "status", Image.Ready, 2000)
+            compare(mark.sourceSize.width, 66)
+            compare(mark.sourceSize.height, 88)
+            sony.selected(102)
             verify(net.meter)
+            compare(net.display, "meter")
         }
 
         // r39: Options ▸ Settings: Sony's settings (SettingTop) from its player screen under Now Playing, the
@@ -2323,12 +2359,195 @@ Item {
             putState({ st: "paused", src: "yt", t: "Net Song", owner: "sony" })
             win.basicPlayerControls = { playState: false }
             sonys("Sony's after the yield")
+            // r41: Sony's USB DAC mode (netplayd's owner "usbdac": the song here paused for it): Sony's
+            // turn for everything here, as with "sony", and nothing is sent when Sony's player plays
+            // (netplayd says "sony" itself when USB DAC mode ends); play pressed here makes it the
+            // network player's
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "usbdac" })
+            tryCompare(h.netState, "usbDac", true, 3000)
+            compare(h.netState.owner, "sony")
+            sonys("owner usbdac, a track paused here")
+            n = h.netState.sent
+            win.basicPlayerControls = { playState: true }
+            sonys("owner usbdac, Sony's playing")
+            compare(h.netState.sent, n, "nothing sent")
+            win.basicPlayerControls = { playState: false }
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "sony" })
+            tryCompare(h.netState, "usbDac", false, 3000)
+            sonys("USB DAC mode ended: owner sony")
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "usbdac" })
+            tryCompare(h.netState, "usbDac", true, 3000)
+            n = h.netState.sent
+            h.netState.toggle()
+            compare(h.netState.owner, "net")
+            verify(!h.netState.usbDac && h.netOwns)
+            tryVerify(function () { return cmdNo(n) === "toggle\n" }, 3000, "toggle sent")
+            putState({ st: "playing", src: "yt", t: "Net Song", owner: "net" })
+            nets("played here during USB DAC mode")
+            // r41: Sony's Bluetooth receiver (owner "btrx"), the same way
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "btrx" })
+            tryCompare(h.netState, "btReceiver", true, 3000)
+            compare(h.netState.owner, "sony")
+            verify(!h.netState.usbDac)
+            sonys("owner btrx, a track paused here")
+            n = h.netState.sent
+            win.basicPlayerControls = { playState: true }
+            sonys("owner btrx, Sony's playing")
+            compare(h.netState.sent, n, "nothing sent (btrx)")
+            win.basicPlayerControls = { playState: false }
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "sony" })
+            tryCompare(h.netState, "btReceiver", false, 3000)
+            sonys("the Bluetooth receiver ended: owner sony")
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "btrx" })
+            tryCompare(h.netState, "btReceiver", true, 3000)
+            n = h.netState.sent
+            h.netState.toggle()
+            compare(h.netState.owner, "net")
+            verify(!h.netState.btReceiver && h.netOwns)
+            tryVerify(function () { return cmdNo(n) === "toggle\n" }, 3000, "toggle sent (btrx)")
+            putState({ st: "playing", src: "yt", t: "Net Song", owner: "net" })
+            nets("played here during the Bluetooth receiver")
             // an older netplayd (no owner): the guess as before r41 (a track paused here counts)
             h.lastSource = "sony"
             putState({ st: "paused", src: "yt", t: "Net Song" })
             tryCompare(h.netState, "owner", "", 3000)
             tryVerify(function () { return h.netOwns }, 3000)
             compare(h.playedLast, "sony")
+            fakeScreens.screenID = "MusicPlayerTop"
+        }
+
+        // r41: on a player that is not the owner's, the go-to-player button is enabled and opens the
+        // owner's: on Sony's player screen with owner "net", the network player's Now Playing (it slides
+        // up); on the network player's Now Playing with owner "sony", Sony's player screen (Sony's fade:
+        // the page fades out over it, nothing slides down, Sony stays there). On the owner's own player
+        // it is greyed: Sony's own button, or the catcher's disabled image. It follows `owner` at once.
+        function test_46_player_button_on_player_screens() {
+            clearCmds()
+            function putState(o) { var text = stateJson(o); while (text.length < 700) text += " "; put("state.json", text) }
+            function go(screen) { fakeScreens.screenID = screen; fakeScreens.updateScreen() }
+            fakeScreens.playerFrom = "MusicPlayerTop"
+            fakeScreens.actions = []
+            var grid = makeGrid(), cell = grid.cache["MusicPlayer"]
+            // Sony's navigation bar on its player screen: the go-to-player button greyed by Sony
+            var nav = Qt.createQmlObject('import QtQuick 2.3; Item { y: 728; width: 480; height: 72; property var properties: ({});'
+                + ' function library() {} function play() {}'
+                + ' Item { x: 160; y: 16; width: 40; height: 40; property string source: "qrc:/btn_audio_navi_player_disable.png" } }', root)
+            var sonyImage = nav.children[0]
+            var win = Qt.createQmlObject('import QtQuick 2.3; Item { property var basicPlayerControls: ({ playState: false }) }', root)
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "sony" })
+            fakeScreens.screenID = "MusicPlayer"
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", windowOverride: win,
+                                                        faderUrl: Qt.resolvedUrl("framework/TransitFaderAnimation.qml"),
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, nav, win, grid.parent]
+            h.screenActionOverride = function (a) { fakeScreens.doAction(a) }
+            h.netState.dir = dir
+            tryCompare(h.netState, "owner", "sony", 3000)
+            function drawn() { return String(h.playerCatcher.children[0].source) }
+            // 1. Sony's player screen, owner "sony": Sony's own greyed button, untouched
+            h.placePlayerCatcher()
+            verify(!h.takesPlayerButton)
+            verify(!h.playerCatcher || !h.playerCatcher.visible)
+            compare(sonyImage.opacity, 1)
+            // 2. Sony's player screen, owner "net" (it changes there): enabled at once, Sony's enabled image
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "net" })
+            tryVerify(function () { return h.playerCatcher !== null && h.playerCatcher.visible && h.playerCatcher.active }, 3000, "enabled")
+            compare(sonyImage.opacity, 0)
+            compare(drawn(), "qrc:/btn_audio_navi_player_normal.png")
+            // a tap: the network player's Now Playing slides up over Sony's player screen; Sony stays
+            mouseClick(h.playerCatcher)
+            var p = h.panel, np = findChild(p, "patchmanNetNowPlaying")
+            verify(h.isOpen && p.showNow && p.nowAlone)
+            tryCompare(np, "y", 0, 2000)
+            tryCompare(h, "soundStage", "ready", 2000)
+            compare(fakeScreens.screenID, "MusicPlayer")
+            compare(fakeScreens.actions.length, 0)
+            // 3. the network player's Now Playing, owner "net": greyed, a tap does nothing
+            tryVerify(function () { return h.playerCatcher.visible && !h.playerCatcher.active }, 3000, "greyed")
+            compare(drawn(), "qrc:/btn_audio_navi_player_disable.png")
+            mouseClick(h.playerCatcher)
+            verify(h.isOpen && p.showNow)
+            compare(h.soundStage, "ready")
+            // 4. Now Playing, owner "sony" (it changes there): enabled at once
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "sony" })
+            tryVerify(function () { return h.playerCatcher.visible && h.playerCatcher.active }, 3000, "enabled on Now Playing")
+            compare(drawn(), "qrc:/btn_audio_navi_player_normal.png")
+            verify(!cell.visible)                               // (Sony's waiting player screen, not drawn)
+            // a tap: Sony's player screen, by Sony's fade (Sony's component, as FrameWork runs it)
+            var t0 = Date.now(), slid = false, faded = false
+            mouseClick(h.playerCatcher)
+            compare(h.soundStage, "sony")
+            verify(h.fader && h.fader.running)
+            compare(h.fader.effect, "fade")
+            verify(h.fader.isSameWindow)
+            compare(h.fader.durationOfFade, 100)
+            verify(h.fader.beforeScreen === p && h.fader.afterScreen === cell)
+            verify(cell.visible)
+            compare(cell.opacity, 0, "Sony's player screen held at 0")
+            verify(!p.enabled)
+            tryVerify(function () {
+                if (np.y !== 0) slid = true
+                if (p.visible && p.opacity > 0 && p.opacity < 1) faded = true
+                return !p.visible }, 1000)
+            var took = Date.now() - t0
+            verify(faded, "the page fades out")
+            verify(!slid, "Now Playing does not slide down (the page under it never shows)")
+            verify(took >= 60 && took < 600, "Sony's player after " + took + " ms")
+            verify(!h.isOpen)
+            compare(h.soundStage, "")
+            compare(p.opacity, 1)
+            verify(cell.visible)
+            compare(cell.opacity, 1)
+            // Sony stays on its player screen (no slide back), with its own greyed button
+            wait(700)
+            compare(fakeScreens.screenID, "MusicPlayer")
+            compare(fakeScreens.actions.length, 0)
+            compare(h.soundStage, "")
+            tryVerify(function () { return !h.playerCatcher.visible }, 2000)
+            compare(sonyImage.opacity, 1)
+            // 5. Now Playing just opened from Home with Sony's turn (Sony not on its player screen yet):
+            // Sony is sent there first, then the same fade
+            go("MusicPlayerTop")
+            h.openPanel("music")
+            h.panel.showNow = true
+            tryVerify(function () { return h.playerCatcher.visible && h.playerCatcher.active }, 3000)
+            compare(h.soundStage, "")
+            mouseClick(h.playerCatcher)
+            tryVerify(function () { return !h.isOpen && h.soundStage === "" }, 3000, "Sony's player")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            compare(fakeScreens.actions[fakeScreens.actions.length - 1], "SwipeUp")
+            verify(cell.visible)
+            compare(cell.opacity, 1)
+            compare(h.panel.opacity, 1)
+            // 6. r41: the same with Sony's USB DAC mode as netplayd's owner ("usbdac"): Sony's turn,
+            // enabled on Now Playing, and a tap goes to Sony's side as with "sony"
+            go("MusicPlayerTop")
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "usbdac" })
+            tryCompare(h.netState, "usbDac", true, 3000)
+            h.openPanel("music")
+            h.panel.showNow = true
+            tryVerify(function () { return h.playerCatcher.visible && h.playerCatcher.active }, 3000, "enabled with owner usbdac")
+            compare(drawn(), "qrc:/btn_audio_navi_player_normal.png")
+            var acts = fakeScreens.actions.length
+            mouseClick(h.playerCatcher)
+            tryVerify(function () { return !h.isOpen && h.soundStage === "" }, 3000, "Sony's player (usbdac)")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            verify(fakeScreens.actions.length > acts)
+            compare(fakeScreens.actions[fakeScreens.actions.length - 1], "SwipeUp")
+            // 7. r41: the same with Sony's Bluetooth receiver as the owner ("btrx")
+            go("MusicPlayerTop")
+            putState({ st: "paused", src: "yt", t: "Net Song", owner: "btrx" })
+            tryCompare(h.netState, "btReceiver", true, 3000)
+            h.openPanel("music")
+            h.panel.showNow = true
+            tryVerify(function () { return h.playerCatcher.visible && h.playerCatcher.active }, 3000, "enabled with owner btrx")
+            compare(drawn(), "qrc:/btn_audio_navi_player_normal.png")
+            acts = fakeScreens.actions.length
+            mouseClick(h.playerCatcher)
+            tryVerify(function () { return !h.isOpen && h.soundStage === "" }, 3000, "Sony's player (btrx)")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            verify(fakeScreens.actions.length > acts)
+            compare(fakeScreens.actions[fakeScreens.actions.length - 1], "SwipeUp")
             fakeScreens.screenID = "MusicPlayerTop"
         }
 
@@ -2588,7 +2807,7 @@ Item {
             p.showNow = true
             var np = findChild(p, "patchmanNetNowPlaying")
             tryCompare(np, "y", 0, 2000)
-            var names = ["patchmanNetMeter", "patchmanNetNowJacket", "patchmanNetNowTitle", "patchmanNetNowArtist", "patchmanNetNowAlbum",
+            var names = ["patchmanNetMeter", "patchmanNetSpectrum", "patchmanNetNowJacket", "patchmanNetNowTitle", "patchmanNetNowArtist", "patchmanNetNowAlbum",
                          "patchmanNetNowSeekBar", "patchmanNetPrev", "patchmanNetPlay", "patchmanNetNext", "patchmanNetShuffle",
                          "patchmanNetRepeat", "patchmanNetNowMessage", "patchmanNetFavoriteNow", "patchmanNetUpNext"]
             var shown = function (item) { for (var x = item; x && x !== np; x = x.parent) if (!x.visible) return false; return true }
@@ -2608,6 +2827,7 @@ Item {
                 put("state.json", stateJson(state))
                 tryVerify(function () {
                     return net.title === state.t && net.artist === (state.a || "") && net.album === (state.al || "") && net.meter === !!state.meter
+                        && net.display === (state.display || (state.meter ? "meter" : "cover"))
                         && net.st === state.st && (net.st !== "error" || net.message === state.msg)
                 }, 3000, what)
                 wait(50)                                // (Columns and anchors lay out before the next frame)
@@ -2653,6 +2873,21 @@ Item {
             var meter = check("the level meter", { st: "playing", src: "yt", t: "Love me forever!", a: "Ado", al: "Love me forever!", meter: true })
             compare(at(meter, "patchmanNetNowJacket").w, 222)
             compare(at(meter, "patchmanNetPlay").y, at(three, "patchmanNetPlay").y)
+            // r41: the spectrum analyzer in the artwork's place, from the top: its 334 px whole with two
+            // lines, smaller with three; the lines, the seek bar and the buttons where they are
+            var spec2 = check("the spectrum, two lines", { st: "playing", src: "yt", t: "Love me forever!", a: "Ado", al: "", display: "spectrum" })
+            verify(at(spec2, "patchmanNetNowJacket") === null)
+            compare(at(spec2, "patchmanNetSpectrum").y, 54)
+            compare(at(spec2, "patchmanNetSpectrum").h, 338)
+            compare(findChild(np, "patchmanNetSpectrum").fit, 1)
+            compare(at(spec2, "patchmanNetNowTitle").y, at(two, "patchmanNetNowTitle").y)
+            compare(at(spec2, "patchmanNetPlay").y, at(two, "patchmanNetPlay").y)
+            var spec3 = check("the spectrum, three lines", { st: "playing", src: "yt", t: "Love me forever!", a: "Ado", al: "Love me forever!", display: "spectrum" })
+            compare(at(spec3, "patchmanNetSpectrum").h, 308)
+            verify(Math.abs(findChild(np, "patchmanNetSpectrum").fit - 308 / 334) < 0.001)
+            compare(at(spec3, "patchmanNetNowAlbum").y, at(three, "patchmanNetNowAlbum").y)
+            compare(at(spec3, "patchmanNetPlay").y, at(three, "patchmanNetPlay").y)
+            check("the spectrum, DLNA", { st: "playing", src: "url", t: "Love me forever!", a: "Ado", al: "Love me forever!", display: "spectrum" })
             // a playback error under the buttons: the artwork makes room for it too
             check("a playback error", { st: "error", src: "yt", t: "Love me forever!", a: "Ado", al: "Love me forever!",
                                         msg: "YouTube is asking this Walkman to sign in to prove it is not a bot. Playback stopped; sign in from YouTube Music \u25b8 Sign in, or try again later." })
@@ -2660,6 +2895,276 @@ Item {
             var dlna = check("DLNA", { st: "playing", src: "url", t: "Love me forever!", a: "Ado", al: "Love me forever!" })
             compare(at(dlna, "patchmanNetNowJacket").w, 330)
             verify(at(dlna, "patchmanNetFavoriteNow") === null)
+        }
+
+        // r41: Options ▸ Change Playback Screen ▸ Spectrum Analyzer: Sony's SpectrumAnalyzer (here its
+        // stand-in) in the artwork's place, fed every 21 ms from Sony's levels (pmlevel's spectrum-dsp)
+        // or netplayd's (spectrum); netplayd measures while it is shown and something plays
+        function test_64_spectrum_analyzer() {
+            clearCmds()
+            put("spectrum", "")
+            put("spectrum-dsp", "")
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            compare(net.display, "cover")
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            var view = findChild(p, "patchmanNetSpectrum")
+            var jacket = findChild(p, "patchmanNetNowJacket")
+            tryVerify(function () { return np.visible }, 2000)
+            verify(!view.visible)
+            verify(jacket.visible)
+            wait(200)
+            verify(!sent("spectrum\non\n"))
+            // the choice
+            p.showPlayerOptions()
+            var menu = findChild(p, "patchmanNetPlayerOptions")
+            menu.chosen("display")
+            compare(menu.options[1].label, "Spectrum Analyzer")
+            menu.chosen("display-spectrum")
+            compare(net.display, "spectrum")                // at once
+            verify(view.visible)
+            verify(!jacket.visible)
+            tryVerify(function () { return sent("display\nspectrum\n") }, 3000)
+            tryVerify(function () { return sent("spectrum\non\n") }, 3000)
+            // Sony's component, made in its place and fed
+            verify(view.analyzer !== null && view.analyzer !== false)
+            compare(view.analyzer.width, 480)
+            var a = view.analyzer
+            // netplayd's levels (no pmlevel): 0 dB … -81 dB
+            put("spectrum", "5 -3 -10 -20 -30 -40 -50 -60 -70 -80 -81 -81 -81\n")
+            tryVerify(function () { return a.peakholdIndexList[0] === 0 }, 3000)
+            compare(view.source, "spectrum")
+            var first = null
+            for (var i = 0; i < a.history.length && !first; i++) if (a.history[i].peaks[0] === 0) first = a.history[i]
+            compare(first.peaks, [0, 2, 7, 12, 17, 22, 26, 29, 31, 31, 31, 31])
+            // each bar one segment below its peak (Sony draws that segment once)
+            compare(first.bars, [1, 3, 8, 13, 18, 23, 27, 30, 32, 32, 32, 32])
+            // no new frame: the bars fall 2 dB a frame, the peaks stay
+            tryVerify(function () { return a.spectrumIndexList[2] > 9 }, 1000)
+            compare(a.peakholdIndexList[2], 7)
+            // Sony's own levels while pmlevel gives them
+            put("spectrum-dsp", "77 -81 -81 -81 -81 -81 -81 -81 -81 -81 -81 -81 -1\n")
+            tryCompare(view, "source", "spectrum-dsp", 3000)
+            tryVerify(function () { return a.peakholdIndexList[11] === 0 }, 3000)
+            put("spectrum-dsp", "")
+            tryCompare(view, "source", "spectrum", 3000)
+            // paused: netplayd stops measuring; the bars fall away and the frames stop
+            clearCmds()
+            put("state.json", stateJson({ st: "paused", src: "yt", display: "spectrum" }))
+            tryVerify(function () { return sent("spectrum\noff\n") }, 3000)
+            tryVerify(function () { return a.peakholdIndexList[0] === 31 && a.spectrumIndexList[0] === 32 }, 3000)
+            tryCompare(view, "resting", true, 3000)
+            var frames = a.frames
+            wait(300)
+            compare(a.frames, frames)
+            // playing again; then Standard: the artwork back, netplayd told
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum" }))
+            tryVerify(function () { return sent("spectrum\non\n") }, 3000)
+            clearCmds()
+            p.showPlayerOptions()
+            menu.chosen("display")
+            compare(menu.options[1].icon, np.radioOn)
+            menu.chosen("display-cover")
+            verify(!view.visible)
+            verify(jacket.visible)
+            tryVerify(function () { return sent("spectrum\noff\n") }, 3000)
+            tryVerify(function () { return sent("display\ncover\n") }, 3000)
+            // shown, then Now Playing goes (its page closed): netplayd told too
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum" }))
+            tryCompare(net, "display", "spectrum", 5000)
+            tryVerify(function () { return view.visible && view.told }, 3000)
+            clearCmds()
+            p.destroy()
+            leftovers = [net]
+            tryVerify(function () { return sent("spectrum\noff\n") }, 3000)
+        }
+
+        // r41: Sony's frames (Spectrum.js, as Sony's player's view model): the segment scale, the
+        // rise at once and the 2 dB fall a frame, the peak held 57 frames (21 ms each) then gone,
+        // what came since the last frame taken at its lowest; and the choice's text in Sony's words
+        function test_65_spectrum_frames() {
+            // Sony's scale: 0 all 31 segments lit … 31 none (2 dB a segment from 14 to 57 dB down)
+            var expect = { 0: 0, 3: 0, 4: 1, 7: 1, 8: 2, 13: 3, 14: 4, 16: 5, 57: 25, 58: 26, 63: 27, 64: 28, 71: 29, 72: 30, 76: 30, 77: 31, 81: 31 }
+            for (var x in expect) compare(Sp.segment(parseInt(x)), expect[x], x + " dB down")
+            compare(Sp.segment(-3), 0)
+            compare(Sp.TICK_MS, 21)
+            var st = Sp.create()
+            verify(Sp.atRest(st))
+            var loud = [0, -20, -81, -81, -81, -81, -81, -81, -81, -81, -81, -81]
+            var f = Sp.step(st, [loud])
+            compare(f.peaks[0], 0)
+            compare(f.bars[0], 1)                       // (on its peak: one lower)
+            compare(f.peaks[1], Sp.segment(20))
+            compare(f.bars[2], 32)                      // nothing
+            compare(f.peaks[2], 31)
+            verify(!Sp.atRest(st))
+            // falls 2 dB a frame: 20 dB down after 10 frames
+            for (var i = 0; i < 10; i++) f = Sp.step(st, [])
+            compare(st.level[0], 20)
+            compare(f.bars[0], Sp.segment(20))
+            compare(f.peaks[0], 0)                      // the peak held
+            // held 57 frames from when it was set, then gone
+            for (i = 11; i < 57; i++) f = Sp.step(st, [])
+            compare(f.peaks[0], 0)
+            f = Sp.step(st, [])
+            compare(f.peaks[0], 31)
+            // a fall towards a lower level goes 2 dB a frame too; a rise is at once
+            st = Sp.create()
+            Sp.step(st, [loud])
+            f = Sp.step(st, [[-30, -20, -81, -81, -81, -81, -81, -81, -81, -81, -81, -81]])
+            compare(st.level[0], 2)
+            f = Sp.step(st, [[-1, -20, -81, -81, -81, -81, -81, -81, -81, -81, -81, -81]])
+            compare(st.level[0], 1)
+            // two frames since the last: each band's lowest
+            f = Sp.step(st, [[-1, -10, -81, -81, -81, -81, -81, -81, -81, -81, -81, -81],
+                             [-1, -40, -81, -81, -81, -81, -81, -81, -81, -81, -81, -81]])
+            compare(st.level[1], 22)
+            // back to rest: everything fallen and the peaks gone
+            for (i = 0; i < 60; i++) Sp.step(st, [])
+            verify(Sp.atRest(st))
+            // at about 30 frames a second (33 ms apart) the fall and the hold go by the time, as
+            // with Sony's 21 ms frames: 2 dB a 21 ms, the peak gone 1.2 s after
+            st = Sp.create()
+            Sp.step(st, [loud], 33)
+            for (i = 0; i < 10; i++) f = Sp.step(st, [], 33)
+            verify(Math.abs(st.level[0] - 20 * 33 / 21) < 0.001, st.level[0])
+            for (i = 10; i < 36; i++) f = Sp.step(st, [], 33)
+            compare(f.peaks[0], 0)                      // 1.19 s
+            f = Sp.step(st, [], 33)
+            compare(f.peaks[0], 31)                     // 1.22 s
+            // the menu's text: Sony's own where its translation has it, else these
+            compare(NetText.sony("dmpapp::MusicPlayerViewModelBase", "020028", "Spectrum Analyzer"), "Spectrum Analyzer")
+            Tr.force("ja")
+            compare(NetText.sony("dmpapp::MusicPlayerViewModelBase", "020028", "Spectrum Analyzer"), "スペクトラムアナライザー")
+            compare(NetText.sony("dmpapp::MusicPlayerViewModelBase", "020255", "Change Playback Screen"), "再生画面表示切り替え")
+            Tr.force("zh_TW")
+            compare(NetText.sony("dmpapp::MusicPlayerViewModelBase", "020333", "Digital Peak Meter"), "數位峰值表")
+            compare(NetText.sony("dmpapp::MusicPlayerViewModelBase", "020027", "Standard"), "標準")
+            Tr.force("")
+        }
+
+        // r41: the spectrum costs nothing while anything moves: Up next coming and going, Now Playing
+        // dragged, the page moving (frames skipped there); steady, a frame per new level (about 30 a
+        // second) with one read each, and Sony's frameUpdate only for a changed picture; covered for
+        // long, netplayd stops measuring
+        function test_66_spectrum_still_while_moving() {
+            clearCmds()
+            put("spectrum-dsp", "")
+            put("spectrum", "")
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var view = findChild(p, "patchmanNetSpectrum")
+            tryVerify(function () { return view.visible && view.analyzer && !view.frozen }, 3000)
+            // netplayd's levels, 30 a second
+            var seq = 100
+            var feeder = Qt.createQmlObject('import QtQuick 2.3; Timer { interval: 33; repeat: true }', root)
+            leftovers.push(feeder)
+            feeder.triggered.connect(function () {
+                seq++
+                put("spectrum", seq + " " + (seq % 2 ? "-10" : "-30") + " -20 -20 -20 -20 -20 -20 -20 -20 -20 -20 -81\n")
+            })
+            feeder.start()
+            wait(400)
+            var t0 = view.ticks, r0 = view.reads, u0 = view.updates
+            wait(1000)
+            var ticks = view.ticks - t0, reads = view.reads - r0, ups = view.updates - u0
+            console.log("spectrum, steady, 1 s: " + ticks + " frames, " + reads + " reads, " + ups + " frameUpdate calls")
+            verify(ticks >= 20 && ticks <= 35, ticks + " frames")
+            verify(reads <= ticks + 1, reads + " reads")
+            verify(ups <= ticks && ups >= 10, ups + " frameUpdate calls")
+            // Up next pulled in by a swipe, and let go: nothing at all meanwhile
+            var queue = findChild(p, "patchmanNetQueue")
+            queue.peek = 120
+            tryVerify(function () { return view.frozen }, 1000)         // (as soon as it shows)
+            t0 = view.ticks; r0 = view.reads; u0 = view.updates
+            wait(500)
+            compare(view.ticks - t0, 0)
+            compare(view.reads - r0, 0)
+            compare(view.updates - u0, 0)
+            queue.peek = 0
+            tryVerify(function () { return !view.frozen }, 2000)      // (once it has slid out)
+            tryVerify(function () { return view.updates > u0 }, 2000)
+            // Now Playing dragged down, and back
+            np.pull = 60
+            verify(view.frozen)
+            np.pull = 0
+            verify(!view.frozen)
+            // the page itself sliding (NetHome's moves): the timer looks where it is, nothing read or drawn
+            var slide = Qt.createQmlObject('import QtQuick 2.3; NumberAnimation { property: "x"; from: 0; to: 64; duration: 500 }', root)
+            leftovers.push(slide)
+            slide.target = p
+            wait(100)
+            t0 = view.ticks; r0 = view.reads; u0 = view.updates
+            slide.start()
+            wait(400)
+            var during = { ticks: view.ticks - t0, reads: view.reads - r0, ups: view.updates - u0 }
+            console.log("spectrum, page sliding, 0.4 s: " + during.ticks + " frames looked at, " + during.reads + " reads, " + during.ups + " frameUpdate calls")
+            verify(during.ticks >= 5)
+            verify(during.reads <= 1 && during.ups <= 1)
+            tryVerify(function () { return !slide.running }, 1000)
+            u0 = view.updates
+            tryVerify(function () { return view.updates > u0 + 1 }, 2000)    // again once still
+            p.x = 0
+            // covered for long (Up next open): netplayd stops measuring after 3 s, and again when it goes
+            clearCmds()
+            queue.open = true
+            tryVerify(function () { return view.frozen }, 1000)
+            wait(1000)
+            verify(!sent("spectrum\noff\n"))
+            tryVerify(function () { return sent("spectrum\noff\n") }, 4000)
+            clearCmds()
+            queue.open = false
+            tryVerify(function () { return sent("spectrum\non\n") }, 3000)
+            feeder.stop()
+        }
+
+        // r41: YouTube's loudness normalisation (netplayd's meterGain) off the spectrum and the
+        // digital level meter, whichever file they read; silence stays empty; none for DLNA
+        function test_67_meter_gain() {
+            clearCmds()
+            put("spectrum", "")
+            put("spectrum-dsp", "")
+            put("level-dsp", "")
+            put("level", "-6.0 -12.0\n")
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum", meterGain: -7.2 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            compare(net.meterGain, -7.2)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var view = findChild(p, "patchmanNetSpectrum")
+            tryVerify(function () { return view.visible && view.analyzer }, 3000)
+            var a = view.analyzer
+            put("spectrum-dsp", "11 -3 -81 -10 -81 -81 -81 -81 -81 -81 -81 -81 -81\n")
+            tryVerify(function () { return a.peakholdIndexList[0] === Sp.segment(10.2) }, 3000)   // -3 dB - 7.2
+            compare(a.peakholdIndexList[1], 31)                 // nothing stays nothing
+            compare(a.peakholdIndexList[2], Sp.segment(17.2))
+            // the digital level meter the same
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "meter", meterGain: -7.2 }))
+            var meter = findChild(p, "patchmanNetMeter")
+            tryVerify(function () { return meter.visible }, 3000)
+            tryVerify(function () { return Math.abs(meter.levelLeft + 13.2) < 0.3 && Math.abs(meter.levelRight + 19.2) < 0.3 }, 3000)
+            put("level", "-100.0 -100.0\n")
+            tryVerify(function () { return meter.levelLeft <= -99.9 && meter.levelRight <= -99.9 }, 5000)
+            // DLNA: as it is
+            put("state.json", stateJson({ st: "playing", src: "url", display: "meter" }))
+            tryCompare(net, "meterGain", 0, 3000)
+            put("level", "-5.0 -5.0\n")
+            tryVerify(function () { return Math.abs(meter.levelLeft + 5) < 0.3 }, 3000)
         }
 
         function test_6_handoff() {

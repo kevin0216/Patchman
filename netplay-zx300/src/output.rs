@@ -62,6 +62,8 @@ pub struct Output {
     lines: Option<std::sync::mpsc::Receiver<String>>,
     /// r39: the digital level meter's peaks
     meter: Meter,
+    /// r41: the spectrum analyzer's bands (spectrum.rs)
+    spectrum: crate::spectrum::Analyzer,
     /// r39: counted in SONY_OUTS (a started output through Sony's sound service)
     counted: bool,
 }
@@ -120,6 +122,23 @@ pub fn app_suspended() -> Option<bool> {
     None
 }
 
+/// r41: the function mode Sony's app last entered, as the hook reports it ("func N": Sony's
+/// FuncMode, 1 USB DAC; -1 not seen yet); None: no hook, or an older one.
+pub fn app_func() -> Option<i32> {
+    let s = std::fs::read_to_string(format!("{}/state", app_dir())).ok()?;
+    let mut w = s.split_whitespace();
+    while let Some(k) = w.next() {
+        if k == "func" {
+            return w.next()?.parse().ok();
+        }
+    }
+    None
+}
+
+/// r41: tests that set NETPLAY_SSTRACK and NETPLAY_APP (one environment for the whole process) take turns
+#[cfg(test)]
+pub static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Opened or closed sony outputs, so a late "restore" does not undo a newer opening.
 static SONY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -173,7 +192,7 @@ impl Output {
             .spawn()
             .map_err(|e| OpenError::Refused(format!("aplay: {e}")))?;
         let pipe = child.stdin.take().ok_or(OpenError::Refused("aplay: no stdin".into()))?;
-        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: device.to_string(), frames: 0, restore_on_drop: false, lines: None, meter: Meter::default(), counted: false };
+        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: device.to_string(), frames: 0, restore_on_drop: false, lines: None, meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
         // aplay opens the device before it reads; a refusal shows as an early exit.
         let silence = vec![0u8; (rate as usize / 50) * 4]; // 20 ms
         if let Some(p) = out.pipe.as_mut() { let _ = p.write_all(&silence); }
@@ -266,7 +285,7 @@ impl Output {
             }
         });
         let ready = rx.recv_timeout(Duration::from_secs(3)).map(|l| l.trim() == "ready").unwrap_or(false);
-        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: "sony".into(), frames: 0, restore_on_drop: false, lines: Some(rx), meter: Meter::default(), counted: false };
+        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: "sony".into(), frames: 0, restore_on_drop: false, lines: Some(rx), meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
         if !ready {
             let mut msg = String::new();
             if let Ok(Some(_)) = out.child.try_wait() {
@@ -315,6 +334,7 @@ impl Output {
         pipe.write_all(bytes).map_err(|e| format!("output: {e}"))?;
         self.frames += (frames.len() / 2) as u64;
         self.meter.feed(frames, self.rate);
+        self.spectrum.feed(frames, self.rate);
         Ok(())
     }
 
@@ -322,6 +342,7 @@ impl Output {
     /// track's queue (SIGUSR1, answered "flushed"); aplay is restarted on its device. Without it
     /// up to 0.6 s of the last song (the pipe, the sound service's queue) played after the change.
     pub fn flush(&mut self) {
+        crate::spectrum::clear();   // r41: nor its spectrum
         if self.device == "sony" {
             unsafe { libc::kill(self.child.id() as i32, libc::SIGUSR1) };
             let answered = self.lines.as_ref().map(|rx| {
@@ -355,6 +376,7 @@ impl Drop for Output {
     fn drop(&mut self) {
         // the meter falls silent with the output
         if METER.load(std::sync::atomic::Ordering::Relaxed) { write_level(0, 0); }
+        crate::spectrum::clear();   // r41: and the spectrum's frames not yet heard are not
         if self.counted {
             self.counted = false;
             SONY_OUTS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
@@ -394,6 +416,9 @@ mod tests {
     use super::*;
     #[test]
     fn sony_first_then_fallback() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        // (and the spectrum's own test: each output dropped here clears its one queue)
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("netplay-out-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mark = dir.join("ended");
@@ -480,6 +505,10 @@ const METER_DELAY: Duration = Duration::from_millis(550);
 const METER_EVERY: Duration = Duration::from_millis(50);
 
 pub fn set_level_file(path: String) {
+    // r41: the spectrum's file goes beside it
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        crate::spectrum::set_dir(dir.to_path_buf());
+    }
     let _ = LEVEL_FILE.set(path);
 }
 
@@ -548,25 +577,38 @@ impl Meter {
 // started once and stays (its end would leave Sony's own meters without updates); it is told "on"
 // through the FIFO <ui dir>/level-cmd while the meter is shown and the sound goes through Sony's
 // sound service (with aplay nothing reaches the analyzer), "off" otherwise.
+// r41: "spectrum" instead while Now Playing shows the spectrum analyzer (spectrum.rs) and the screen
+// is lit: pmlevel puts the analyzer in Sony's spectrum mode and writes <ui dir>/spectrum-dsp.
 pub static SONY_OUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static ANALYZER_TOLD: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+/// what pmlevel was told last: 0 off, 1 the levels ("on"), 2 the spectrum ("spectrum")
+static ANALYZER_TOLD: std::sync::Mutex<Option<u8>> = std::sync::Mutex::new(None);
 
 fn pmlevel_path() -> String {
     std::env::var("NETPLAY_PMLEVEL").unwrap_or_else(|_| "/system/vendor/patchman/pmlevel".to_string())
 }
 
-/// Tell pmlevel whether to measure (the meter shown, the sound through Sony's sound service).
+/// Tell pmlevel what to measure (the meter or the spectrum shown, the sound through Sony's sound
+/// service).
 pub fn analyzer_update() {
     use std::sync::atomic::Ordering;
-    let want = METER.load(Ordering::SeqCst) && SONY_OUTS.load(Ordering::SeqCst) > 0;
-    let mut told = ANALYZER_TOLD.lock().unwrap();
+    let sony = SONY_OUTS.load(Ordering::SeqCst) > 0;
+    let want: u8 = if !sony {
+        0
+    } else if crate::spectrum::asked() && crate::spectrum::screen_lit() {
+        2
+    } else if METER.load(Ordering::SeqCst) {
+        1
+    } else {
+        0
+    };
+    let mut told = ANALYZER_TOLD.lock().unwrap_or_else(|e| e.into_inner());
     if *told == Some(want) {
         return;
     }
     let Some(dir) = LEVEL_FILE.get().and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf())) else { return };
     let fifo = dir.join("level-cmd");
     *told = Some(want);
-    if tell_pmlevel(&fifo, want) || !want {
+    if tell_pmlevel(&fifo, want) || want == 0 {
         return;
     }
     // not running (nothing reads the FIFO): start it, then tell it
@@ -579,9 +621,10 @@ pub fn analyzer_update() {
             std::thread::spawn(move || {
                 for _ in 0..20 {
                     std::thread::sleep(Duration::from_millis(150));
-                    let still = *ANALYZER_TOLD.lock().unwrap() == Some(true);
-                    if !still || tell_pmlevel(&fifo, true) {
-                        return;
+                    let now = *ANALYZER_TOLD.lock().unwrap_or_else(|e| e.into_inner());
+                    match now {
+                        Some(m) if m != 0 => if tell_pmlevel(&fifo, m) { return },
+                        _ => return,
                     }
                 }
                 eprintln!("[netplayd] pmlevel did not answer");
@@ -591,11 +634,12 @@ pub fn analyzer_update() {
     }
 }
 
-fn tell_pmlevel(fifo: &std::path::Path, on: bool) -> bool {
+fn tell_pmlevel(fifo: &std::path::Path, what: u8) -> bool {
     use std::os::unix::fs::OpenOptionsExt;
+    let line: &[u8] = match what { 2 => b"spectrum\n", 1 => b"on\n", _ => b"off\n" };
     // without a reader the open fails (ENXIO) instead of waiting
     std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(fifo)
-        .and_then(|mut f| f.write_all(if on { b"on\n" } else { b"off\n" }))
+        .and_then(|mut f| f.write_all(line))
         .is_ok()
 }
 

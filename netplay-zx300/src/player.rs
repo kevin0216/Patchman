@@ -71,7 +71,17 @@ pub struct State {
     /// (serve.rs: the yield command, from Patchman's hook in Sony's app or from Home, and the sony
     /// command). A pause or a stop of either leaves it. "sony" at start-up. A change bumps seq, so it
     /// is published with the change that made it.
+    /// Also "sony" when Sony's app leaves music playback for a function that takes the output (the
+    /// hook's away: this player pauses), "usbdac" while Sony's USB DAC mode has it (the hook's
+    /// usbdac, also read from the hook at start-up; "sony" again at its usbdac-end, "net" if the owner
+    /// plays something here meanwhile), and "btrx" the same way for Sony's Bluetooth receiver (btrx,
+    /// btrx-end). The side buttons follow it (State::keys_net).
     pub owner: String,
+    /// r41: dB (0 or less) the meter and the spectrum analyzer take off what they read: YouTube's
+    /// loudness normalisation for the track (yt::Stream::meter_gain), so they show the sound as
+    /// YouTube's players play it; 0 for DLNA. The sound itself is not changed.
+    #[serde(rename = "meterGain")]
+    pub meter_gain: f64,
 }
 
 impl State {
@@ -87,10 +97,43 @@ impl State {
     /// r41: the player that played last (State::owner), published at once (seq) when it changes
     pub fn own(&mut self, owner: &str) {
         if self.owner != owner {
+            eprintln!("[netplayd] owner: {owner}");   // (r41: one line a change)
             self.owner = owner.into();
             self.seq += 1;
         }
     }
+    /// r41: whether the side buttons are this player's (Patchman's hook: "keys net"): while it is the
+    /// owner and something plays, loads or is paused here. With owner "sony", "usbdac" or "btrx" they are
+    /// Sony's, a song paused here included (they resumed YouTube under Sony's player screen when only
+    /// the state counted); stopped, too, as before.
+    pub fn keys_net(&self) -> bool {
+        self.owner == "net" && matches!(self.st.as_str(), "playing" | "paused" | "loading")
+    }
+    /// r41: Sony's USB DAC mode (owner "usbdac") or Bluetooth receiver ("btrx": the phone's sound goes
+    /// through Sony's one music track, and the side buttons to the phone) has the output: nothing but
+    /// the page starts playback
+    /// here (a DLNA controller and the side buttons are refused), and a start from the page makes
+    /// this player the owner again.
+    pub fn held(&self) -> bool {
+        matches!(self.owner.as_str(), "usbdac" | "btrx")
+    }
+    /// r41: Sony's USB DAC mode or Bluetooth receiver ended (the hook's usbdac-end, btrx-end; `owner`
+    /// is its owner): Sony's player's turn, as the app goes back to it; nothing resumes here. A song
+    /// the owner started here meanwhile keeps "net".
+    pub fn function_ended(&mut self, owner: &str) {
+        if self.owner == owner {
+            self.own("sony");
+        }
+    }
+}
+
+/// r41: Sony's app left music playback (serve.rs: the hook's away, owner "sony", usbdac, owner
+/// "usbdac", and btrx, owner "btrx"): the owner at once (the side buttons follow it in serve.rs's same round), then the engine
+/// pauses (Cmd::Away; Shared::away for a track still loading)
+pub fn away(sh: &Shared, tx: &Sender<Cmd>, owner: &'static str) {
+    sh.state.lock().unwrap().own(owner);
+    sh.away.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = tx.send(Cmd::Away(owner));
 }
 
 pub enum Cmd {
@@ -114,6 +157,10 @@ pub enum Cmd {
     Mute(bool),
     /// Sony's player has started: stop and free the output
     Yield,
+    /// r41: Sony's app left music playback (Patchman's hook saw its function change): pause where it
+    /// is, as Sony's player does (the track, its position and the queue kept), with this owner,
+    /// "sony", "usbdac" or "btrx" (serve.rs sets it first; again here, after a start that made it "net")
+    Away(&'static str),
 }
 
 pub struct Shared {
@@ -128,6 +175,9 @@ pub struct Shared {
     pub repeat: std::sync::atomic::AtomicU8,
     /// r33: the queue's order before shuffle (video ids or URLs), to put it back
     pub unshuffled: Mutex<Option<Vec<String>>>,
+    /// r41: an Away sent (serve.rs) and not yet handled: a track still loading pauses at its start
+    /// instead of taking the output inside Sony's other function
+    pub away: std::sync::atomic::AtomicBool,
 }
 
 /// r33: a pseudo-random number (xorshift, seeded from the clock): shuffling needs nothing better
@@ -270,7 +320,7 @@ enum Flow {
 }
 
 pub fn spawn(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>) -> Arc<Shared> {
-    let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None) });
+    let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default() });
     let s2 = sh.clone();
     std::thread::Builder::new()
         .name("player".into())
@@ -315,6 +365,12 @@ impl Engine {
     fn set<F: FnOnce(&mut State)>(&self, f: F) {
         let mut s = self.sh.state.lock().unwrap();
         f(&mut s);
+    }
+
+    /// r41: an Away handled (Cmd::Away): its owner, and no longer pending (Shared::away)
+    fn away(&self, owner: &str) {
+        self.sh.away.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.set(|s| s.own(owner));
     }
 
     fn qlen(&self) -> usize {
@@ -387,6 +443,8 @@ impl Engine {
                     continue;
                 }
                 Ok(Cmd::Edit { from, key, remove, to }) => { self.edit(from, &key, remove, to); continue; }
+                // r41: nothing plays: only the owner (serve.rs set it)
+                Ok(Cmd::Away(o)) => { self.away(o); continue; }
                 Ok(_) => continue,
                 Err(_) => return,
             }
@@ -499,6 +557,8 @@ impl Engine {
             if meta.a.is_empty() { meta.a = s.author.clone(); }
             if meta.art.is_empty() { meta.art = s.th.clone(); }
             if meta.d == 0 { meta.d = s.seconds; }
+            let gain = s.meter_gain();
+            self.set(|st| st.meter_gain = gain);
             Ok((s.url, vec![("User-Agent".into(), s.ua)], Some(s.length).filter(|l| *l > 0), meta))
         } else {
             Ok((it.url.clone(), vec![("User-Agent".into(), "Walkman NW-ZX300 Patchman/1".into())], None, it.clone()))
@@ -511,11 +571,13 @@ impl Engine {
             None => return Flow::Ended,
         };
         // awake while the track loads (the output holds its own wake lock once open)
-        let loading = crate::output::WakeLock::take("netplayd-load");
+        let mut loading = Some(crate::output::WakeLock::take("netplayd-load"));
         self.set(|s| {
             s.st = "loading".into(); s.src = it.src.clone(); s.t = it.t.clone(); s.a = it.a.clone(); s.al = it.al.clone();
             s.art = it.art.clone(); s.dur = it.d as f64; s.pos = 0.0; s.idx = i; s.msg.clear(); s.uri = it.url.clone(); s.seq += 1;
+            s.meter_gain = 0.0;
         });
+        eprintln!("[netplayd] track {}: {}", i + 1, it.src);   // (r41: no title or address)
         let opened = self.resolve(&it).and_then(|(url, headers, len, meta)| {
             let src = HttpSource::open(self.yt.agent().clone(), &url, headers, len)?;
             let bytes = src.len();
@@ -558,6 +620,7 @@ impl Engine {
                 // one track that will not play: skip it after a moment, unless told otherwise
                 return match self.rx.recv_timeout(Duration::from_secs(2)) {
                     Ok(Cmd::Stop) | Ok(Cmd::Yield) | Ok(Cmd::Pause) | Ok(Cmd::Toggle) => Flow::Stop,
+                    Ok(Cmd::Away(o)) => { self.away(o); Flow::Stop }   // (r41: as Pause here: nothing skips on)
                     Ok(Cmd::Prev) => Flow::Prev,
                     Ok(Cmd::Play { items, start, radio }) => Flow::Jump(self.restart(items, start, radio)),
                     Ok(Cmd::Volume(v)) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); Flow::Next }
@@ -582,6 +645,17 @@ impl Engine {
             s.al = if meta.al.is_empty() { tr.album.clone() } else if meta.src == "yt" && is_count(&meta.al) { String::new() } else { meta.al.clone() };
             s.art = meta.art.clone(); s.dur = dur; s.fmt = fmt.clone(); s.hires = hires;
         });
+        // r41: Sony's app left music playback while this track loaded (an Away waits in the queue):
+        // paused at its start without taking the output, so nothing opens Sony's sound service (and
+        // suspends Sony's player) inside the other function; a resume goes on from where it is then
+        let mut start_at = 0.0f64;
+        if self.sh.away.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            loading = None;
+            match self.paused(0.0, &mut tr) {
+                Some(f) => return f,
+                None => start_at = self.sh.state.lock().unwrap().pos,
+            }
+        }
         // the output: reuse an open one at the same rate, otherwise ask Sony's player to let go
         if self.out.as_ref().map_or(true, |o| o.rate != rate) {
             self.out = None;
@@ -596,7 +670,7 @@ impl Engine {
         }
         drop(loading);
         self.set(|s| s.playing());   // (r41: and the player that played last)
-        let mut base = 0.0f64; // seconds at the last seek
+        let mut base = start_at; // seconds at the last seek
         let mut frames = 0u64; // decoded since `base`
         let mut block = Vec::with_capacity(8192);
         let mut pcm = Vec::with_capacity(16384);
@@ -606,7 +680,9 @@ impl Engine {
             loop {
                 match self.rx.try_recv() {
                     Ok(c) => match c {
-                        Cmd::Pause | Cmd::Toggle => {
+                        // r41: Away pauses as Pause does, with its owner (after `playing` made it "net")
+                        c @ (Cmd::Pause | Cmd::Toggle | Cmd::Away(_)) => {
+                            if let Cmd::Away(o) = c { self.away(o); }
                             let pos = base + frames as f64 / tr.rate as f64;
                             match self.paused(pos, &mut tr) {
                                 Some(f) => return f,
@@ -750,6 +826,7 @@ impl Engine {
             match self.rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(Cmd::Resume) | Ok(Cmd::Toggle) => return None,
                 Ok(Cmd::Pause) => {}
+                Ok(Cmd::Away(o)) => self.away(o),   // (r41: paused already: the owner)
                 Ok(Cmd::Seek(t)) => { self.set(|s| s.pos = t.max(0.0)); if let Ok(l) = tr.seek(t) { self.set(|s| s.pos = l); } }
                 Ok(Cmd::Next) => return Some(Flow::Next),
                 Ok(Cmd::Prev) => return Some(Flow::Prev),
@@ -935,6 +1012,248 @@ mod owner_tests {
         s.st = "error".into();
         assert_eq!(s.owner, "sony", "an error here changes nothing");
         assert_eq!(serde_json::to_value(&s).unwrap()["owner"], "sony");
+    }
+
+    /// r41: the side buttons follow the owner (keys_net): the network player's only while it is the
+    /// owner and something plays, loads or is paused here. On the Walkman, `sony` (Sony's player
+    /// started while a song was paused here) left them with the network player, and a press of
+    /// play/pause under Sony's player screen resumed YouTube.
+    #[test]
+    fn side_buttons_follow_the_owner() {
+        let mut s = State::initial();
+        assert!(!s.keys_net(), "start-up: owner sony, Sony's buttons");
+        s.st = "loading".into();
+        assert!(!s.keys_net(), "a first song loading: still Sony's turn");
+        s.playing();
+        assert!(s.keys_net(), "playing here: owner net, the network player's buttons");
+        s.st = "paused".into();
+        assert!(s.keys_net(), "paused here, nothing else played: still the network player's");
+        s.own("sony");                                  // the sony command: Sony's player plays meanwhile
+        assert!(!s.keys_net(), "owner sony with a song paused here: Sony's buttons (the bug)");
+        s.playing();                                    // resumed from the mini bar or Now Playing
+        assert!(s.keys_net(), "resumed here: the network player's again");
+        s.own("sony");                                  // yield: Sony's player takes over, then the stop
+        assert!(!s.keys_net(), "yield: Sony's at once, before the stop");
+        s.st = "stopped".into();
+        assert!(!s.keys_net());
+        s.owner = "net".into();
+        assert!(!s.keys_net(), "stopped here: Sony's, as before");
+        for st in ["playing", "paused", "loading", "stopped", "error"] {
+            s.st = st.into();
+            for (owner, keys) in [("net", st != "stopped" && st != "error"), ("sony", false), ("usbdac", false), ("btrx", false)] {
+                s.owner = owner.into();
+                assert_eq!(s.keys_net(), keys, "{st} / {owner}");
+            }
+        }
+    }
+
+    /// r41: Sony's USB DAC mode as an owner: "usbdac" (held: nothing but the page starts playback),
+    /// "sony" when it ends, "net" when the owner plays something here meanwhile (and then the end
+    /// leaves it)
+    #[test]
+    fn usbdac_owner() {
+        let mut s = State::initial();
+        s.playing();
+        s.st = "paused".into();
+        let seq = s.seq;
+        s.own("usbdac");
+        assert!(s.held() && !s.keys_net());
+        assert_eq!(s.seq, seq + 1, "published at once");
+        assert_eq!(serde_json::to_value(&s).unwrap()["owner"], "usbdac");
+        s.function_ended("usbdac");
+        assert_eq!((s.owner.as_str(), s.st.as_str()), ("sony", "paused"), "the end: Sony's turn, nothing resumed");
+        assert!(!s.held() && !s.keys_net());
+        s.function_ended("usbdac");
+        assert_eq!(s.owner, "sony", "an end without the mode changes nothing");
+        s.own("usbdac");
+        s.playing();                                    // the owner starts YouTube from the page
+        assert_eq!(s.owner, "net");
+        assert!(!s.held() && s.keys_net());
+        s.function_ended("usbdac");
+        assert_eq!(s.owner, "net", "the end leaves a song started meanwhile");
+    }
+
+    /// r41: Sony's Bluetooth receiver as an owner, the same way: "btrx" (held, Sony's side buttons,
+    /// which Sony passes on to the phone), "sony" at btrx-end, "net" when the owner plays here; each
+    /// function's end leaves the other's owner alone
+    #[test]
+    fn btrx_owner() {
+        let mut s = State::initial();
+        s.playing();
+        s.st = "paused".into();
+        s.own("btrx");
+        assert!(s.held() && !s.keys_net());
+        assert_eq!(serde_json::to_value(&s).unwrap()["owner"], "btrx");
+        s.function_ended("usbdac");
+        assert_eq!(s.owner, "btrx", "USB DAC's end does not end the receiver");
+        s.function_ended("btrx");
+        assert_eq!((s.owner.as_str(), s.st.as_str()), ("sony", "paused"), "the end: Sony's turn, nothing resumed");
+        assert!(!s.held());
+        s.own("btrx");
+        s.own("usbdac");                                // from the receiver straight to USB DAC
+        s.function_ended("btrx");
+        assert_eq!(s.owner, "usbdac", "the receiver's end does not end USB DAC mode");
+        s.own("btrx");
+        s.playing();                                    // the owner starts YouTube from the page
+        assert_eq!(s.owner, "net");
+        assert!(!s.held() && s.keys_net());
+        s.function_ended("btrx");
+        assert_eq!(s.owner, "net", "the end leaves a song started meanwhile");
+    }
+}
+
+/// r41: Sony's app leaving music playback, through the engine (serve.rs's away, usbdac, usbdac-end,
+/// btrx and btrx-end commands, from Patchman's hook): a song playing here pauses where it is (its position, the queue
+/// kept) with the owner told; a resume from the page makes it "net"; an away while a track loads
+/// pauses that track at its start without opening the output. A local server streams a WAV, a
+/// script stands in for sstrack (Sony's sound service) and marks each start.
+#[cfg(test)]
+mod away_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    /// 44.1 kHz, 16 bit, stereo, silent
+    fn wav(secs: u32) -> Vec<u8> {
+        let data = 44100 * 4 * secs;
+        let mut v = Vec::with_capacity(44 + data as usize);
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        for x in [16u32.to_le_bytes(), [1, 0, 2, 0], 44100u32.to_le_bytes(), (44100u32 * 4).to_le_bytes()] {
+            v.extend_from_slice(&x);
+        }
+        v.extend_from_slice(&[4, 0, 16, 0]);
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&data.to_le_bytes());
+        v.resize(44 + data as usize, 0);
+        v
+    }
+
+    fn wait_for(sh: &Shared, what: &str, f: impl Fn(&State) -> bool) -> State {
+        let t = Instant::now();
+        loop {
+            let s = sh.state.lock().unwrap().clone();
+            if f(&s) {
+                return s;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "{what}: {s:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn away_pauses_where_it_is() {
+        let _env = crate::output::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        // (and the spectrum's own test: the outputs here feed and clear its one queue)
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-away-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let starts = dir.join("starts");
+        // sstrack: ready, then takes up to 64 KiB of sound every 0.1 s (about 3.7 times real time)
+        // until SIGTERM
+        let sstrack = dir.join("sstrack.sh");
+        std::fs::write(&sstrack, format!("#!/bin/sh\necho start >> {s}\ntrap 'exit 0' TERM\necho ready\nwhile :; do dd bs=65536 count=1 of=/dev/null 2>/dev/null; sleep 0.1; done\n",
+            s = starts.display())).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&sstrack, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::env::set_var("NETPLAY_SSTRACK", &sstrack);
+        std::env::set_var("NETPLAY_APP", dir.join("no-hook"));   // (no hook: nothing to suspend)
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/song.wav", server.server_addr().to_ip().unwrap());
+        let body = wav(40);
+        std::thread::spawn(move || {
+            for rq in server.incoming_requests() {
+                let h = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"audio/wav"[..]).unwrap();
+                let _ = rq.respond(tiny_http::Response::from_data(body.clone()).with_header(h));
+            }
+        });
+        let started = || std::fs::read_to_string(&starts).unwrap_or_default().lines().count();
+        let item = |t: &str| QItem { src: "url".into(), url: url.clone(), mime: "audio/wav".into(), t: t.into(), ..Default::default() };
+        let (tx, rx) = channel();
+        let sh = spawn(Arc::new(yt::Client::new()), rx, tx.clone());
+
+        // 1. playing here, Sony's USB DAC mode starts: paused where it is, owner usbdac
+        tx.send(Cmd::Play { items: vec![item("One"), item("Two")], start: 0, radio: false }).unwrap();
+        wait_for(&sh, "playing", |s| s.st == "playing" && s.owner == "net" && s.pos > 1.0);
+        assert_eq!(started(), 1);
+        away(&sh, &tx, "usbdac");
+        assert_eq!(sh.state.lock().unwrap().owner, "usbdac", "the owner at once");
+        let p = wait_for(&sh, "paused for USB DAC", |s| s.st == "paused");
+        assert_eq!((p.owner.as_str(), p.t.as_str(), p.idx, p.qlen), ("usbdac", "One", 0, 2), "the track and the queue kept");
+        assert!(p.pos > 1.0 && p.pos < 40.0, "its position kept: {}", p.pos);
+        assert!(!p.keys_net() && p.held());
+        assert!(!sh.away.load(std::sync::atomic::Ordering::SeqCst), "handled");
+        std::thread::sleep(Duration::from_millis(400));
+        let q = sh.state.lock().unwrap().clone();
+        assert_eq!((q.st.as_str(), q.pos), ("paused", p.pos), "stays paused");
+        assert_eq!(sh.queue.lock().unwrap().len(), 2);
+        // 2. USB DAC mode ends: Sony's turn, still paused
+        sh.state.lock().unwrap().function_ended("usbdac");
+        std::thread::sleep(Duration::from_millis(300));
+        let q = sh.state.lock().unwrap().clone();
+        assert_eq!((q.st.as_str(), q.owner.as_str(), q.pos), ("paused", "sony", p.pos));
+        // 3. resumed from the page: the network player's again, from where it was
+        tx.send(Cmd::Toggle).unwrap();
+        let r = wait_for(&sh, "resumed", |s| s.st == "playing");
+        assert_eq!((r.owner.as_str(), r.t.as_str()), ("net", "One"));
+        assert!(r.pos >= p.pos - 0.01, "from where it was: {} after {}", r.pos, p.pos);
+        assert!(r.keys_net());
+        // 4. another function (the Bluetooth receiver): paused, owner sony
+        away(&sh, &tx, "sony");
+        let b = wait_for(&sh, "paused for another function", |s| s.st == "paused");
+        assert_eq!((b.owner.as_str(), b.t.as_str()), ("sony", "One"));
+        // 5. an away again while paused: nothing changes
+        away(&sh, &tx, "sony");
+        std::thread::sleep(Duration::from_millis(300));
+        let c = sh.state.lock().unwrap().clone();
+        assert_eq!((c.st.as_str(), c.owner.as_str(), c.pos), ("paused", "sony", b.pos));
+        // 5b. Sony's Bluetooth receiver while playing here: paused where it is, owner btrx; its end:
+        // Sony's turn, still paused
+        tx.send(Cmd::Toggle).unwrap();
+        let r2 = wait_for(&sh, "resumed for the receiver", |s| s.st == "playing" && s.pos > c.pos + 0.3);
+        assert_eq!(r2.owner, "net");
+        away(&sh, &tx, "btrx");
+        let bt = wait_for(&sh, "paused for the Bluetooth receiver", |s| s.st == "paused");
+        assert_eq!((bt.owner.as_str(), bt.t.as_str(), bt.qlen), ("btrx", "One", 2));
+        assert!(bt.pos >= r2.pos && bt.held() && !bt.keys_net(), "where it was: {} after {}", bt.pos, r2.pos);
+        sh.state.lock().unwrap().function_ended("btrx");
+        std::thread::sleep(Duration::from_millis(300));
+        let e = sh.state.lock().unwrap().clone();
+        assert_eq!((e.st.as_str(), e.owner.as_str(), e.pos), ("paused", "sony", bt.pos));
+        // 6. Sony's USB DAC mode starts while a track loads (Play, then the hook's usbdac before
+        // it opens): paused at its start, the output never opened
+        let n = started();
+        tx.send(Cmd::Play { items: vec![item("Three")], start: 0, radio: false }).unwrap();
+        away(&sh, &tx, "usbdac");
+        let l = wait_for(&sh, "paused while loading", |s| s.st == "paused" && s.t == "Three");
+        assert_eq!((l.owner.as_str(), l.pos, l.qlen), ("usbdac", 0.0, 1));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(sh.state.lock().unwrap().st, "paused");
+        assert_eq!(started(), n, "no output opened inside USB DAC mode");
+        // the owner plays it from the page: it opens and plays, the network player's turn
+        tx.send(Cmd::Toggle).unwrap();
+        let m = wait_for(&sh, "playing after the explicit play", |s| s.st == "playing" && s.pos > 0.2);
+        assert_eq!((m.owner.as_str(), m.t.as_str()), ("net", "Three"));
+        assert_eq!(started(), n + 1);
+        // 7. stopped here: an away gives only the owner
+        tx.send(Cmd::Stop).unwrap();
+        wait_for(&sh, "stopped", |s| s.st == "stopped");
+        away(&sh, &tx, "usbdac");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!sh.away.load(std::sync::atomic::Ordering::SeqCst), "handled while idle");
+        let i = sh.state.lock().unwrap().clone();
+        assert_eq!((i.st.as_str(), i.owner.as_str()), ("stopped", "usbdac"));
+        // and a later play does not stop at its start for it
+        tx.send(Cmd::Play { items: vec![item("Four")], start: 0, radio: false }).unwrap();
+        wait_for(&sh, "a later play plays", |s| s.st == "playing" && s.t == "Four" && s.owner == "net");
+        tx.send(Cmd::Stop).unwrap();
+        wait_for(&sh, "stopped at the end", |s| s.st == "stopped");
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
