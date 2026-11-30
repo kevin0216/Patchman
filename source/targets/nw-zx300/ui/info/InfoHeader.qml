@@ -4,11 +4,11 @@ import "InfoVersion.js" as Build
 
 // NW-ZX300 port r41: the top of Sony's Device Information (Unit Information, player 0x65ba26), in
 // place of its Model row and above its System software row: a line drawing of the player
-// (images/zx300_line.png, native/gen-info-art.py), the model, a rule, "Nextman by Kevinowo" with
-// the package's build date and time (InfoVersion.js) and Sony's copyright line under it. The
-// System software row then shows only what Walkman One adds (firmware, Ti.split). Laid out from the
-// owner's picture, in Sony's font (viewstyle.font_family: SST UI): positions are from the top of
-// the list, which starts under Sony's title (y 155).
+// (images/zx300_line.png, native/gen-info-art.py), the model, a rule, the Nextman wordmark (the
+// owner's logo without its POWERED BY, images/nextman_wordmark.png) with "by Kevinowo" and the
+// package's build date and time (InfoVersion.js) beside it, and Sony's copyright line under it. The System software row then shows only what Walkman One adds (firmware,
+// Ti.split). Laid out from the owner's picture, in Sony's font (viewstyle.font_family: SST UI):
+// positions are from the top of the list, which starts under Sony's title (y 155).
 Item {
     id: header
     objectName: "patchmanInfoHeader"
@@ -53,22 +53,15 @@ Item {
         height: 2
         color: header.white
     }
-    Text {
-        id: nameText
-        objectName: "patchmanInfoName"
-        text: "Nextman"
-        font.family: header.fontFamily
-        font.pixelSize: 40
-        font.letterSpacing: 0.8
-        color: header.white
+    // The wordmark, 0.75 of its size in the owner's logo (x-height 33, stroke 5.25), its baseline on
+    // y 270 where the Nextman text's was.
+    Image {
+        id: word
+        objectName: "patchmanInfoWordmark"
+        readonly property real baseRow: 45      // its baseline row (gen-info-art.py)
+        source: "images/nextman_wordmark.png"
         x: 24
-        y: 270 - baselineOffset
-        Text {      // (drawn again 1 px to the right: the picture's heavier weight, which the player has no font for)
-            x: 1
-            text: parent.text
-            font: parent.font
-            color: parent.color
-        }
+        y: 225
     }
     Text {
         id: by
@@ -77,7 +70,7 @@ Item {
         font.family: header.fontFamily
         font.pixelSize: 15
         color: header.white
-        x: nameText.x + nameText.paintedWidth + 10
+        x: word.x + word.width + 12
         y: 249 - baselineOffset
     }
     Text {

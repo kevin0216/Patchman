@@ -96,9 +96,10 @@ Item {
             compare(h.copyright, "©2016-2021 Sony Corporation")
 
             var art = find(h, "patchmanInfoArt"), model = find(h, "patchmanInfoModel"), rule = find(h, "patchmanInfoRule")
-            var name = find(h, "patchmanInfoName"), by = find(h, "patchmanInfoBy"), ver = find(h, "patchmanInfoVersion")
+            var word = find(h, "patchmanInfoWordmark"), by = find(h, "patchmanInfoBy"), ver = find(h, "patchmanInfoVersion")
             var copy = find(h, "patchmanInfoCopyright")
-            verify(art && model && rule && name && by && ver && copy)
+            verify(art && model && rule && word && by && ver && copy)
+            verify(!find(h, "patchmanInfoPowered"))     // (the owner: no POWERED BY on this page)
             // the drawing, centred above the model
             compare(art.status, Image.Ready)
             verify(art.width >= 36 && art.width <= 48, art.width)
@@ -114,24 +115,26 @@ Item {
             compare(root.baselineOf(model), 187)
             // the rule
             compare(rule.x, 25); compare(rule.width, 430); compare(rule.y, 208); compare(rule.height, 2)
-            // Nextman, then "by Kevinowo" over the version beside it
-            compare(name.text, "Nextman")
-            compare(name.font.pixelSize, 40)
-            compare(name.x, 24)
-            compare(root.baselineOf(name), 270)
+            // the wordmark, its baseline on y 270
+            compare(word.status, Image.Ready)
+            compare(word.width, 255); compare(word.height, 46)
+            compare(word.x, 24)
+            verify(Math.abs(word.y + word.baseRow - 270) <= 0.5)
+            verify(word.y > rule.y + rule.height + 12)
+            // "by Kevinowo" over the version beside it
             compare(by.text, "by Kevinowo")
-            compare(by.x, name.x + name.paintedWidth + 10)
+            compare(by.x, word.x + word.width + 12)
             compare(root.baselineOf(by), 249)
             compare(ver.text, Build.version)
             verify(/^\d{4}\.\d{2}\.\d{2}\.\d{4}$/.test(ver.text), ver.text)
             compare(ver.x, by.x)
             compare(root.baselineOf(ver), 270)
+            verify(ver.x + ver.paintedWidth <= rule.x + rule.width)
             // Sony's copyright under them
             compare(copy.text, "©2016-2021 Sony Corporation")
             compare(copy.x, 24)
             compare(root.baselineOf(copy), 292)
             verify(copy.y + copy.height <= h.height + 2)
-            verify(rule.y + rule.height < name.y + name.baselineOffset - 30)
         }
 
         function test_3_credits() {
