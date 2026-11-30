@@ -138,7 +138,7 @@ p = ov['player']
 assert f'hash_is "$TMP/files/player" "{p["output_sha256"]}"' in install
 for text in (install, remove):
     assert f'hash_is "$1" "{p["output_sha256"]}"' in text and f'hash_is "$1" "{p["input_sha256"]}"' in text, 'known_player'
-assert install.count(f'head -c {ov["bundle_size"]} ') == 4 and f"'{ov['bundle_sha256']}'" in install
+assert install.count(f'head -c {ov["bundle_size"]} ') == 3 and f"'{ov['bundle_sha256']}'" in install
 dsee = next(n['sha256'] for n in ov['new_members'] if n['name'] == 'dsee')
 for text in (install, remove):
     assert f'known_dsee() {{\n  hash_is "$1" "{dsee}" && return 0' in text, 'known_dsee lacks the DSEE Ultimate shim'

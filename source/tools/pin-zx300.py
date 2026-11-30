@@ -9,7 +9,7 @@ rewrites:
   * overlay.json: player.output_sha256, members[*].output_sha256,
     new_members[*].sha256, bundle_sha256 and bundle_size;
   * install.sh: the `for member in` list, every `hash_is "$TMP/files/NAME"` pin
-    (a missing one is added after the previous member's), the four `head -c`
+    (a missing one is added after the previous member's), the three `head -c`
     bundle sizes, the bundle hash, the extraction probe, and the space floors
     (raised, never lowered, to the payload plus v1.5.1's own headroom);
   * install.sh and remove.sh: the new player, launcher and DSEE shim first in
@@ -137,7 +137,7 @@ def install_pins(text, order, payload, bundle, floors):
     keep += [n for n in order if n not in keep]
     text = text[:names.start(2)] + ' '.join(keep) + text[names.end(2):]
     text, count = re.subn(r'head -c \d+ "\$ARCHIVE_STAGE/bundle\.raw"', f'head -c {len(bundle)} "$ARCHIVE_STAGE/bundle.raw"', text)
-    check(count == 4, f'install.sh: {count} bundle head -c pins, expected 4')
+    check(count == 3, f'install.sh: {count} bundle head -c pins, expected 3')  # r41: checksum, probe, one-pass unpack
     text, count = re.subn(r"""(\[ "\$BUNDLE_HASH" = ')[0-9a-f]{64}(' \])""", lambda m: m.group(1) + SHA(bundle) + m.group(2), text)
     check(count == 1, 'install.sh bundle hash pin')
     probe = re.search(r"""tar -xzOf - (\S+) > "\$ARCHIVE_STAGE/probe".*\n\s*hash_is "\$ARCHIVE_STAGE/probe" '([0-9a-f]{64})'""", text)

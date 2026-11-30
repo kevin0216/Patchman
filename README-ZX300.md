@@ -861,9 +861,13 @@ through Patchman's audio-daemon wrapper); installing r41 again gives it another 
   the system partition, no extra space), so PEQ and DSEE Ultimate stay on.
 - A fresh install no longer writes a `grep` error to `Patchman-install.log`.
 - The progress bar on the update screen now moves through the whole install and removal (with the
-  updater's own `fwfb`): 10% after Sony's package check, 10–80% while the files are unpacked, then
-  85–95% while they are put in place, 100% just before the Walkman restarts. Before, it stopped at
+  updater's own `fwfb`): 10% after Sony's package check, 20% once the files are unpacked, 25% after
+  their checks, then on to 95% while they are put in place, 100% just before the Walkman restarts. Before, it stopped at
   10% for the whole install. A failed install leaves the bar where it stopped.
+- The package is unpacked in one pass. Before, the installer decompressed the whole bundle again
+  for each of its 128 files, which took about three quarters of the install (about 6½ minutes in all
+  on the player); under emulation that step went from 106 s to 1 s. The new install time has not yet
+  been measured on the player.
 
 ### Install from macOS or Linux (adb)
 

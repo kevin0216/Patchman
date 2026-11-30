@@ -375,19 +375,16 @@ fi
 STAGING_READY=1
 if [ "$MODE" = data ]; then "$BB" chmod 700 "$TMP" || fail "Staging permissions"; fi
 "$BB" mkdir -p "$TMP/files" || fail "Bundle directory"
-if [ "$MODE" = contents ]; then
-    # r41: this loop reads the whole bundle once per member, the install's longest step: it takes the
-    # bar from 10% to 80%. Its length is the number of payload pins below (one per member).
-    PB_ALL=$("$BB" grep -c '^hash_is "\$TMP/files/' "$0" 2>/dev/null)
-    PB_N=0
-    for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide; do
-        "$BB" head -c 15951602 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzOf - "$member" > "$TMP/files/$member" || fail "Extract member: $member"
-        PB_N=$((PB_N + 1)); progress_of "$PB_N" "$PB_ALL" 10 80
-    done
-else
-    "$BB" head -c 15951602 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
-    progress 30 # r41: one pass over the bundle here; putting the files in place is most of what is left
-fi
+# r41: the bundle is unpacked in one pass in both modes. Before, contents mode cut each member out
+# of the bundle with its own pass (tar -xzOf, one decompression of the whole bundle per member, 128 in
+# all: about three quarters of the install). The updater's busybox tar writes the members onto
+# /contents (FAT) as onto ext4, with the same files and no error (checked with the updater's own
+# busybox on a FAT image: it only moves their 1970 dates to 1980); put() sets every owner and mode.
+"$BB" head -c 15951602 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
+for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide; do
+    [ -f "$TMP/files/$member" ] || fail "Extract member: $member"
+done
+progress 20
 "$BB" rm -f "$ARCHIVE_STAGE/bundle.raw" || fail "Release archive"
 hash_is "$TMP/files/sort-panel" "15a24491245da4a4bb474efc7e58b130d7d792cc74acc77108cc6478a2126918" || fail "Payload checksum: sort-panel"
 hash_is "$TMP/files/topbar-batteryindicator" "f26c3818bf77acf986237506af61cb12bf88ba664436e09092d267afee76045b" || fail "Payload checksum: topbar-batteryindicator"

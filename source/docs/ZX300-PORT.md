@@ -977,8 +977,17 @@ the next install succeeded. Left as is: a failure in the final block gives back 
 not the cleared confirmation, so the old backend runs one new trial.
 
 **Smaller.** The installer no longer logs a `grep` error on a fresh install (`native_config()` tests
-that the app-config backup exists before reading it). In contents mode it now runs 121 extraction
-passes (98 before).
+that the app-config backup exists before reading it).
+
+**One-pass unpack.** Contents mode used to cut each member out of the bundle with its own pass
+(`head -c … | tar -xzOf - MEMBER`): 128 decompressions of the whole 16 MB bundle, about three quarters
+of an install (the r41 install took about 6½ minutes on the player). Both modes now unpack the bundle
+once (`tar -xzf - -C "$TMP/files"`, as the ext4 fallback already did), and the `for member in` list
+only checks that every member is there. Tested with the updater's own busybox (from the recovery
+ramdisk) on a FAT image mounted as `/contents` is: the same 128 files, exit 0, 1 s instead of 106 s
+under QEMU; busybox only moves the members' 1970 dates to 1980, and `put()` sets every owner and mode.
+install.sh now reads the bundle three times (checksum, probe, unpack): `pin-zx300.py`,
+`build-zx300.py` and the preflight test expect three `head -c` pins.
 
 ## Start-up crash loop after Remove (r41)
 

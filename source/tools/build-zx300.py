@@ -221,7 +221,8 @@ def main():
     zx_install = (HERE / target['scripts']['Install']).read_bytes()
     zx_remove = (HERE / target['scripts']['Remove']).read_bytes()
     inst_text = zx_install.decode()
-    check(inst_text.count(f'head -c {len(zx_bundle)} ') == 4 and f"'{overlay['bundle_sha256']}'" in inst_text
+    # r41: three bundle reads (checksum, probe, the one-pass unpack); four while contents mode cut members out one by one
+    check(inst_text.count(f'head -c {len(zx_bundle)} ') == 3 and f"'{overlay['bundle_sha256']}'" in inst_text
           and str(size) not in inst_text and values['BUNDLE_SHA'] not in inst_text, 'install.sh bundle size/hash pins')
     for name, body in zx_members.items():
         check(f'hash_is "$TMP/files/{name}" "{SHA(body)}"' in inst_text, f'install.sh payload pin: {name}')
