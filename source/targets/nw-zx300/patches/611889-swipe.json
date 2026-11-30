@@ -1,0 +1,35 @@
+{
+  "description": "NW-ZX300 r41: Sony's screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once.",
+  "before_sha256": "0f649ec5530b5dc058d1e7f2c9c2df470e540fb2767d3afc11c1d7bf1d134838",
+  "after_sha256": "47a5fa99c41ac343e46fc3bcf648b03c2ad11898d07a2d449bda2c9e5be2e194",
+  "edits": [
+    {
+      "start": 514,
+      "delete": 1,
+      "insert": [
+        "easing.type:Easing.OutCubic\n"
+      ]
+    },
+    {
+      "start": 525,
+      "delete": 1,
+      "insert": [
+        "easing.type:Easing.OutCubic\n"
+      ]
+    },
+    {
+      "start": 538,
+      "delete": 1,
+      "insert": [
+        "var d = Math.abs(gridArea.x - targetX); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.0))\n"
+      ]
+    },
+    {
+      "start": 546,
+      "delete": 1,
+      "insert": [
+        "var d = Math.abs(gridArea.y - targetY); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.5))\n"
+      ]
+    }
+  ]
+}

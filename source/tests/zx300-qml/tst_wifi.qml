@@ -250,5 +250,56 @@ Item {
             r.destroy()
             Tr.force("")
         }
+
+        // r41: quick reads (700 ms) for a while after a command (until r41 never: the time did not
+        // fit in an int); the lists assigned again only when they change (the signal alone moves)
+        function test_9_quick_reads_and_lists() {
+            put("wifi.json", wifiJson("connected", {}))
+            var s = stateComponent.createObject(root, {stateUrl: dir + "wifi.json", commandUrl: dir + "cmd-quick", interval: 5000, fastFor: 1500})
+            tryCompare(s, "phase", "connected", 3000)
+            var nets = s.networks, changes = 0
+            s.networksChanged.connect(function () { changes++ })
+            verify(!s.fast)
+            s.scan()
+            verify(s.fast)
+            wait(100)                                 // (the read the command starts at once)
+            put("wifi.json", wifiJson("connected", {signal: -61}))
+            tryCompare(s, "signal", -61, 1200)        // a quick read: the interval is 5 s
+            verify(s.networks === nets)
+            compare(changes, 0)
+            tryCompare(s, "fast", false, 3000)
+            put("wifi.json", wifiJson("connected", {networks: [net("Home", 3, "wpa2", true, true)]}))
+            s.scan()
+            tryVerify(function () { return s.networks.length === 1 }, 2000)
+            compare(changes, 1)
+            s.destroy()
+        }
+
+        // r41: hidden readers stop: the Settings rows while Settings is hidden (shown again: read at
+        // once), the top-bar icon while its header is hidden (pollActive), not as the icon hides
+        function test_10_hidden_readers_stop() {
+            put("wifi.json", wifiJson("connected", {}))
+            var r = rowsComponent.createObject(root, {wifiDir: dir})
+            var st = findChild(r, "patchmanWifiState")
+            st.interval = 200
+            tryCompare(st, "phase", "connected", 4000)
+            verify(st.active)
+            r.visible = false
+            verify(!st.active)
+            put("wifi.json", wifiJson("off", {enabled: false}))
+            wait(700)
+            compare(st.phase, "connected")
+            r.visible = true
+            tryCompare(st, "phase", "off", 1000)
+            r.destroy()
+            put("wifi.json", wifiJson("on", {}))
+            var g = glyphComponent.createObject(root, {wifiDir: dir, imagePath: Qt.resolvedUrl("images/")})
+            var gs = findChild(g, "patchmanWifiState")
+            tryCompare(gs, "phase", "on", 4000)
+            verify(gs.active && !g.visible)
+            g.pollActive = false
+            verify(!gs.active)
+            g.destroy()
+        }
     }
 }

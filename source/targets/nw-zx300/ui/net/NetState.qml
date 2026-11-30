@@ -10,6 +10,9 @@ Item {
     property string dir: "file:///tmp/patchman-net/"
     // r33: twice a second while something is active, and a few quick reads after each command
     property int interval: active ? 500 : 1000
+    // r41: read only while `polling` (the top bar's copies: while their header shows); a reader
+    // turned on again reads at once (the Timer's triggeredOnStart)
+    property bool polling: true
     property var s: ({})
     property bool installed: false
     readonly property string st: s.st || "stopped"
@@ -63,8 +66,13 @@ Item {
     // r33: what the page changed itself on a tap, kept over netplayd's state until netplayd says
     // the same (or 2 s pass), so an older reading cannot flip it back
     property var pending: null
+    // r41: state.json as last published: the same text is not published again (each `s` re-ran about
+    // 30 bindings here; netplayd rewrites the file only when it changes). Cleared by every local
+    // change, so the next reading always replaces it
+    property var lastText: ""
 
     function send(text) {
+        lastText = ""
         var x = new XMLHttpRequest()
         x.open("PUT", dir + "cmd." + (sent % 8))
         sent++
@@ -78,6 +86,7 @@ Item {
         for (var k in s) c[k] = s[k]
         for (var f in fields) c[f] = fields[f]
         s = c
+        lastText = ""
         if (keep) pending = { fields: fields, until: Date.now() + 2000 }
     }
     Timer {
@@ -91,9 +100,12 @@ Item {
         var x = new XMLHttpRequest()
         x.onreadystatechange = function () {
             if (x.readyState !== XMLHttpRequest.DONE) return
-            if (!x.responseText || x.responseText.charAt(0) !== "{") { net.installed = false; return }
+            var text = x.responseText
+            if (!text || text.charAt(0) !== "{") { net.installed = false; net.lastText = ""; return }
             try {
-                var o = JSON.parse(x.responseText)
+                // (unchanged: netplayd is still told the language if it did not take it)
+                if (text === net.lastText && !net.pending) { net.tellLanguage(); return }
+                var o = JSON.parse(text)
                 var p = net.pending
                 if (p) {
                     var same = true
@@ -103,12 +115,13 @@ Item {
                 }
                 net.s = o
                 net.installed = true
+                net.lastText = text
             } catch (e) { }
         }
         x.open("GET", dir + "state.json?r=" + Date.now())
         x.send()
     }
-    Timer { interval: net.interval; running: true; repeat: true; triggeredOnStart: true; onTriggered: net.poll() }
+    Timer { interval: net.interval; running: net.polling; repeat: true; triggeredOnStart: true; onTriggered: net.poll() }
 
     // ---- commands ---------------------------------------------------------------------------
     function toggle() {
@@ -123,17 +136,17 @@ Item {
     function stop() { send("stop") }
     function seek(secs) { send("seek\n" + Math.max(0, Math.round(secs))) }
     function yieldOutput() { send("yield") }
-    function setDlna(on) { send("dlna\n" + (on ? "on" : "off")); var c = {}; for (var k in s) c[k] = s[k]; c.dlna = on; s = c }
+    function setDlna(on) { send("dlna\n" + (on ? "on" : "off")); patch({ dlna: on }, false) }
     function play(pageId, section, item) { send("play\n" + pageId + "\n" + section + "\n" + item) }
     function signIn() { send("signin") }
     // r24: a row's options, the owner's lists, Autoplay
     function rowFavorite(pageId, section, item) { send("fav\n" + pageId + "\n" + section + "\n" + item) }
     function rowQueue(pageId, section, item, next) { send("queue-add\n" + pageId + "\n" + section + "\n" + item + "\n" + (next ? "next" : "end")) }
-    function toggleFavoriteNow() { send("fav-now"); var c = {}; for (var k in s) c[k] = s[k]; c.favNow = !favNow; s = c }
+    function toggleFavoriteNow() { send("fav-now"); patch({ favNow: !favNow }, false) }
     function forgetSearch(q) { send("search-forget\n" + q) }
     function clearSearches() { send("search-clear") }
     function setMeter(on) { patch({ meter: on }, true); send("meter\n" + (on ? "on" : "off")) }
-    function setAutoplay(on) { send("autoplay\n" + (on ? "on" : "off")); var c = {}; for (var k in s) c[k] = s[k]; c.autoplay = on; s = c }
+    function setAutoplay(on) { send("autoplay\n" + (on ? "on" : "off")); patch({ autoplay: on }, false) }
     function playQueued(i) { patch({ st: "loading", idx: i, pos: 0 }, false); send("playq\n" + i) }
     // r39: Up next's row options (KEY: the song's video id or address, in case the queue moved on)
     function editQueued(i, key, how) { send("queue-edit\n" + i + "\n" + key + "\n" + how) }
@@ -177,7 +190,7 @@ Item {
         onTriggered: if (fn) fn()
     }
     function signInStop() { send("signin-stop") }
-    function signOut() { send("signout"); var c = {}; for (var k in s) c[k] = s[k]; c.signedIn = false; c.account = ""; c.needPrepare = false; s = c }
+    function signOut() { send("signout"); patch({ signedIn: false, account: "", needPrepare: false }, false) }
 
     // ---- YouTube Music pages ----------------------------------------------------------------
     property int pageSerial: 0

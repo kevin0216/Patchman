@@ -53,7 +53,7 @@ Item {
         visible: !row.header
         width: 84
         height: 84
-        clip: true
+        // (r41: no clip: both images fill it, and PreserveAspectCrop crops itself)
         Image {
             anchors.fill: parent
             source: "qrc:/ic_music_library_list_substitute_jacket_picture.png"
@@ -97,22 +97,8 @@ Item {
         font.pixelSize: viewstyle.textsize.S
         font.weight: Font.Light
     }
-    // an album, playlist or artist opens: Sony's list arrow is not in the player, so a chevron
-    Canvas {
-        visible: !row.header && !row.options && (row.kind === "album" || row.kind === "single" || row.kind === "ep" || row.kind === "playlist" || row.kind === "artist" || row.kind === "profile" || row.kind === "podcast")
-        width: 12
-        height: 20
-        anchors.right: parent.right
-        anchors.rightMargin: 18
-        anchors.verticalCenter: parent.verticalCenter
-        onPaint: {
-            var c = getContext("2d")
-            c.clearRect(0, 0, width, height)
-            c.strokeStyle = "#8c8c8c"
-            c.lineWidth = 2
-            c.beginPath(); c.moveTo(2, 2); c.lineTo(10, 10); c.lineTo(2, 18); c.stroke()
-        }
-    }
+    // (r41: no chevron for rows that open: every such row has options, so Sony's context button is
+    // there instead; the chevron's Canvas was painted on the GUI thread for every row, unseen)
     Rectangle {
         visible: !row.header
         anchors.bottom: parent.bottom

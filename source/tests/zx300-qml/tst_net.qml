@@ -378,7 +378,8 @@ Item {
 
         function test_8_open_page() {
             put("state.json", stateJson({ st: "stopped" }))
-            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt" })
+            // (r41: the diagnostics' state lines only with diagOn, net-debug on the player)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", diagOn: true })
             h.netState.dir = dir
             h.openPanel("dlna")
             verify(h.isOpen)
@@ -1879,6 +1880,217 @@ Item {
             tryVerify(function () { return !h.leaving && !curtain.visible }, 4000)
             slow = false
             go("MusicPlayerTop")
+        }
+
+        // r41: an unchanged state.json is not published again (`s` stays the same object, nothing
+        // re-runs); a change made here (Autoplay) is replaced by the next reading even so; a tap's
+        // pending state still runs out on an unchanged file; `polling` stops the reads, and turned
+        // on again reads at once
+        function test_40_state_read_once() {
+            clearCmds()
+            put("state.json", stateJson({ st: "paused" }))
+            var n = stateComponent.createObject(root, { dir: dir })
+            leftovers = [n]
+            tryCompare(n, "installed", true, 3000)
+            tryCompare(n, "st", "paused", 3000)
+            var s0 = n.s, published = 0
+            n.sChanged.connect(function () { published++ })
+            wait(700)                                   // (four or five reads at 150 ms)
+            verify(n.s === s0)
+            compare(published, 0)
+            // not read while polling is off
+            n.polling = false
+            put("state.json", stateJson({ st: "stopped" }))
+            wait(600)
+            compare(n.st, "paused")
+            n.interval = 5000                           // (only the read on resuming can be quick)
+            n.polling = true
+            tryCompare(n, "st", "stopped", 1000)
+            n.interval = 150
+            put("state.json", stateJson({ st: "paused" }))
+            tryCompare(n, "st", "paused", 2000)
+            // a change made here is replaced by netplayd's state at the next reading
+            published = 0
+            n.setAutoplay(false)
+            verify(!n.autoplay)
+            tryCompare(n, "autoplay", true, 2000)
+            compare(published, 2)                       // (the change, then the reading)
+            // a tap's state is kept over the unchanged file for 2 s, then the file's again
+            wait(1000)                                  // (the command's quick reads over)
+            n.toggle()
+            compare(n.st, "playing")
+            wait(1000)
+            compare(n.st, "playing")
+            tryCompare(n, "st", "paused", 3000)
+            // a changed file is published
+            put("state.json", stateJson({ st: "playing", t: "Song B" }))
+            tryCompare(n, "title", "Song B", 2000)
+        }
+
+        // r41: the 1.5 s check walks Sony's item tree only when what the last pass found changed (the
+        // walk held the player's GUI thread 100-350 ms each time); a pass walks it once; a pass that
+        // changes nothing sets nothing on the catchers
+        function test_41_placement_check() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var barText = 'import QtQuick 2.3; Item { y: 728; width: 480; height: 72; property var properties: ({}); function library() {} function play() {}'
+                + ' Item { objectName: "sonyPlayerImage"; x: 160; y: 16; width: 40; height: 40; property string source: "qrc:/btn_audio_navi_player_disable.png" }'
+                + ' Item { objectName: "sonyLibraryImage"; x: 280; y: 16; width: 40; height: 40; property string source: "qrc:/btn_audio_navi_library_disable.png" } }'
+            var bar = Qt.createQmlObject(barText, root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, bar]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            tryVerify(function () { return h.playerCatcher !== null && h.playerCatcher.visible }, 3000)
+            var img = findChild(bar, "sonyPlayerImage")
+            compare(h.playerImage, img)
+            compare(img.opacity, 0)
+            compare(h.playerCatcher.x, 120)             // (over Sony's image: 160 + 20 - 60)
+            compare(h.playerCatcher.y, 728)
+            compare(h.playerCatcher.imageX, 40)
+            compare(h.playerCatcher.imageY, 16)
+            // a pass: one walk; nothing changed, nothing set
+            var c = h.playerCatcher, moves = 0
+            var count = function () { moves++ }
+            c.xChanged.connect(count); c.yChanged.connect(count); c.heightChanged.connect(count)
+            c.imageXChanged.connect(count); c.imageYChanged.connect(count)
+            var walks = h.navWalks
+            h.placePlayerCatcher()
+            compare(h.navWalks - walks, 1)
+            compare(moves, 0)
+            // between passes nothing is kept: a call outside one walks each time
+            compare(h.navPassDepth, 0)
+            verify(!h.navMemoSet)
+            walks = h.navWalks
+            verify(h.currentNavigationBar() === bar && h.currentNavigationBar() === bar)
+            compare(h.navWalks, walks + 2)
+            // the check: no walk while nothing changed
+            walks = h.navWalks
+            h.checkPlacement(false)
+            h.checkPlacement(false)
+            compare(h.navWalks, walks)
+            verify(c.visible)
+            // Sony's screen changed without a signal and something else read it first: still a full
+            // pass (the check compares with the screen the last pass placed for)
+            fakeScreens.screenID = "AlbumList"
+            h.readHome()
+            h.checkPlacement(false)
+            compare(h.navWalks, walks + 1)
+            compare(h.placedScreen, "AlbumList")
+            fakeScreens.screenID = "MusicPlayerTop"
+            h.readHome()
+            h.checkPlacement(false)
+            compare(h.navWalks, walks + 2)
+            h.checkPlacement(false)
+            compare(h.navWalks, walks + 2)
+            walks = h.navWalks
+            // the bar moves: a full pass, the catcher follows
+            bar.y = 700
+            h.checkPlacement(false)
+            compare(h.navWalks, walks + 1)
+            compare(c.y, 700)
+            // Sony shows its image again: a full pass hides it again
+            walks = h.navWalks
+            img.opacity = 1
+            h.checkPlacement(false)
+            compare(h.navWalks, walks + 1)
+            compare(img.opacity, 0)
+            // every 4th tick: a full pass all the same
+            h.checkPlacement(true)
+            compare(h.navWalks, walks + 2)
+            // a lower bar: the next pass walks again (no bar kept from an earlier pass)
+            var bar2 = Qt.createQmlObject(barText.replace("y: 728", "y: 740"), root)
+            leftovers = [h, bar, bar2]
+            h.placePlayerCatcher()
+            compare(c.y, 740)
+            compare(h.playerImage, findChild(bar2, "sonyPlayerImage"))
+            compare(img.opacity, 1)                     // (Sony's own again, on the bar left behind)
+            bar2.visible = false
+            h.checkPlacement(false)                     // (the bar used is gone: a full pass)
+            compare(c.y, 700)
+            compare(h.playerImage, img)
+            // the page open, Now Playing in front: still one walk a pass, and the check none
+            c.tappedButton()
+            verify(h.isOpen && h.panel.showNow)
+            compare(h.libraryCatcher.x, 240)
+            compare(h.libraryImage, findChild(bar, "sonyLibraryImage"))
+            walks = h.navWalks
+            h.placePlayerCatcher()
+            compare(h.navWalks - walks, 1)
+            walks = h.navWalks
+            h.checkPlacement(false)
+            compare(h.navWalks, walks)
+            var top = h
+            while (top.parent) top = top.parent
+            compare(h.panel.height, top.height - 54 - 72)
+        }
+
+        // r41: without net-debug only the errors go into net-diag.txt (each entry walks Sony's tree)
+        function test_42_diag_flag() {
+            put("diag-quiet.txt", "")
+            put("net-debug", "1\n")
+            put("net-debug-empty", "")
+            put("state.json", stateJson({ st: "stopped" }))
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "diag-quiet.txt", diagFlagUrl: dir + "no-net-debug" })
+            leftovers = [h]
+            h.netState.dir = dir
+            wait(100)
+            verify(!h.diagOn)
+            h.openPanel("dlna")
+            verify(h.isOpen)
+            wait(1200)                                  // (past "open+1s")
+            delete files["diag-quiet.txt"]
+            tryVerify(function () { fetch("diag-quiet.txt"); return files["diag-quiet.txt"] !== undefined }, 2000)
+            compare(files["diag-quiet.txt"], "")
+            // a page that cannot be made is written down all the same
+            h.uiDir = dir                               // (no pages there)
+            h.openPanel("music")
+            verify(!h.isOpen)
+            tryVerify(function () { fetch("diag-quiet.txt"); return files["diag-quiet.txt"].indexOf("cannot open MusicPanel.qml") === 0 }, 3000)
+            // the flag file (any, even empty) turns the state lines on
+            var g = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "diag-quiet.txt", diagFlagUrl: dir + "net-debug" })
+            var e = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "diag-quiet.txt", diagFlagUrl: dir + "net-debug-empty" })
+            leftovers = [h, g, e]
+            tryCompare(g, "diagOn", true, 2000)
+            tryCompare(e, "diagOn", true, 2000)
+        }
+
+        // r41: in Sony's swipe grid the walk enters only the screen on screen: the screens the grid
+        // keeps beside it (Sony's player screen below Home here) are not visited, and a bar in one
+        // is not taken; the screen on screen is still walked
+        function test_43_walk_current_screen_only() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var grid = makeGrid()
+            var bar = Qt.createQmlObject('import QtQuick 2.3; Item { y: 728; width: 480; height: 72; property var properties: ({});'
+                + ' function library() {} function play() {}'
+                + ' Item { x: 160; y: 16; width: 40; height: 40; property string source: "qrc:/btn_audio_navi_player_disable.png" } }', root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, bar, grid.parent]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            tryVerify(function () { return h.playerCatcher !== null && h.playerCatcher.visible }, 3000)
+            var home = grid.cache["MusicPlayerTop"], lower = grid.cache["MusicPlayer"]
+            lower.y = 1412                              // (deployScreen(lower, width, height * 2))
+            verify(h.currentNavigationBar() === bar)
+            var items = h.navWalkItems
+            for (var i = 0; i < 30; i++) Qt.createQmlObject('import QtQuick 2.3; Item { width: 10; height: 10 }', lower)
+            var lowBar = Qt.createQmlObject('import QtQuick 2.3; Item { y: 690; width: 480; height: 16; property var properties: ({});'
+                + ' function library() {} function play() {} }', lower)
+            verify(lowBar.mapToItem(null, 0, 0).y > 728)    // (lower than the window's: the old walk took it)
+            verify(h.currentNavigationBar() === bar)
+            compare(h.navWalkItems, items)
+            h.placePlayerCatcher()
+            compare(h.playerCatcher.y, 728)
+            // Sony's player screen on screen: walked, its bar taken
+            fakeScreens.screenID = "MusicPlayer"
+            home.y = 0
+            lower.y = 706
+            verify(h.currentNavigationBar() === lowBar)
+            verify(h.navWalkItems >= items + 31)
+            fakeScreens.screenID = "MusicPlayerTop"
         }
 
         function test_6_handoff() {

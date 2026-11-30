@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding.",
+  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state.",
   "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-  "after_sha256": "6973198cd56cea1599b7c66acd4b04a07b61ef16a85656301f1e018188d8639f",
+  "after_sha256": "ff6d82675071b8b03728ed85bdb4234bc853af3175aa4b58c96a76ccd599e49e",
   "edits": [
     {
       "start": 2,
@@ -14,7 +14,7 @@
       "start": 17,
       "delete": 0,
       "insert": [
-        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000 }\n",
+        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n",
         "    readonly property string netFormat: netTop.active ? netTop.format : \"\"\n",
         "    readonly property bool netHiRes: netTop.active && netTop.hiRes\n"
       ]
@@ -55,6 +55,7 @@
         "        WifiGlyph {\n",
         "            id: wifiGlyph\n",
         "            imagePath: cluster.imagePath\n",
+        "            pollActive: cluster.visible\n",
         "            onEnabledIconChanged: wirelessRefresh.restart()\n",
         "        }\n"
       ]

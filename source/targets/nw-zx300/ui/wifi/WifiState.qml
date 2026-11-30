@@ -39,7 +39,14 @@ Item {
         : phase === "connecting" ? (ssid.length ? Tw.t("Connecting to %1…", ssid) : Tw.t("Connecting…"))
         : Tw.t("Not connected")) + (typeof viewstyle !== "undefined" ? viewstyle.empty_string : "")
 
-    property int fastUntil: 0
+    // r41: quick reads (700 ms) for `fastFor` ms after each command, as meant: until r41 an int held
+    // Date.now() + 15 s, which does not fit in an int, so they never happened
+    property bool fast: false
+    property int fastFor: 8000
+    // r41: the lists as last assigned (JSON): assigned again only when they change (WifiPanel's list
+    // rebuilt its rows on every read, though the signal is all that moves)
+    property var networksText: "[]"
+    property var savedText: "[]"
     property var request: null
     property var queue: []
     property bool writing: false
@@ -61,8 +68,10 @@ Item {
         freq = Number(s.freq) || 0
         ip = String(s.ip || "")
         scanning = !!s.scanning
-        networks = s.networks || []
-        saved = s.saved || []
+        var n = s.networks || [], v = s.saved || []
+        var nText = JSON.stringify(n), vText = JSON.stringify(v)
+        if (nText !== networksText) { networksText = nText; networks = n }
+        if (vText !== savedText) { savedText = vText; saved = v }
     }
     function refresh() {
         var xhr = new XMLHttpRequest()
@@ -78,7 +87,8 @@ Item {
     // Commands: "on", "off", "scan", "join\n<hex>\n<password>", "connect\n<hex>", "forget\n<hex>".
     function send(text) {
         queue.push(text)
-        fastUntil = Date.now() + 15000
+        fast = true
+        fastOff.restart()
         poll.restart()
         flush()
     }
@@ -108,11 +118,12 @@ Item {
 
     Timer {
         id: poll
-        interval: Date.now() < wifi.fastUntil || wifi.busy.length || wifi.scanning || wifi.phase === "starting" || wifi.phase === "connecting" ? 700 : wifi.interval
+        interval: wifi.fast || wifi.busy.length || wifi.scanning || wifi.phase === "starting" || wifi.phase === "connecting" ? 700 : wifi.interval
         running: wifi.active
         repeat: true
         triggeredOnStart: true
         onTriggered: wifi.refresh()
     }
+    Timer { id: fastOff; interval: wifi.fastFor; onTriggered: wifi.fast = false }
     Component.onDestruction: if (request) request.abort()
 }

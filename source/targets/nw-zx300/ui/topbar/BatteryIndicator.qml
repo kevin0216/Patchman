@@ -38,12 +38,13 @@ Item {
     Component.onCompleted: syncConsumer()
     Component.onDestruction: { if (registeredModel) registeredModel.release() }
     onAnimatingChanged: if (!animating) sweep = 0
-    SequentialAnimation on sweep {
+    // r41: the charging sweep in eighths, 300 ms apart (about 2.7 s round), not an animation: that
+    // ran Qt's frame loop at the display rate for as long as the player charged with the screen on
+    Timer {
+        interval: 300
+        repeat: true
         running: indicator.animating
-        loops: Animation.Infinite
-        NumberAnimation { from: 0; to: 1; duration: 2100; easing.type: Easing.Linear }
-        PauseAnimation { duration: 300 }
-        PropertyAction { value: 0 }
+        onTriggered: indicator.sweep = indicator.sweep >= 1 ? 0 : Math.min(1, indicator.sweep + 0.125)
     }
     Item {
         anchors.fill: parent

@@ -85,6 +85,15 @@ Item {
             MouseArea {
                 id: area
                 anchors.fill: image
+                // r41: a press during the grid's page snap stops it where it is (0x5f7d91's
+                // stopSnap, as Sony's own cells do in loc.onPressed): this press reaches Flickable's
+                // press filter in the same event, so a second swipe started on a tile carries on
+                // from where the page stands instead of jumping back. The snap finishes on release,
+                // or on cancel unless the grid took the drag (its onMovementEnded snaps then).
+                property bool resnap: false
+                onPressed: resnap = !!tiles.grid && typeof tiles.grid.stopSnap === "function" && tiles.grid.stopSnap()
+                onReleased: if (resnap) { resnap = false; tiles.grid.snapTo(tiles.grid.pageIndex) }
+                onCanceled: if (resnap) { resnap = false; if (!tiles.grid.moving) tiles.grid.snapTo(tiles.grid.pageIndex) }
                 onClicked: {
                     var h = tiles.home()
                     if (h) h.openNetPanel(modelData.key)

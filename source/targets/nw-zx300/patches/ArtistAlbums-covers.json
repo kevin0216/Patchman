@@ -1,0 +1,26 @@
+{
+  "description": "NW-ZX300 r41: Artist > Albums rows ask for their cover once (CoverArtAll only on the All row).",
+  "before_sha256": "75a47ea8ae1acc4644f2b30260e993bfc1a7b7264db660ac6ecb8af91cc4e07e",
+  "after_sha256": "49d16827cd087fdc79ea34cb04ce2623b4c1795986fe3728a2f89e99a5775e4e",
+  "edits": [
+    {
+      "start": 160,
+      "delete": 1,
+      "insert": [
+        "            main_contents_id: contents.is_coverart_visible ? \"\" : contents.main_contents_id_text\n"
+      ]
+    },
+    {
+      "start": 270,
+      "delete": 0,
+      "insert": [
+        "          is_coverart_visible = ((isAllRowExists == true && contents.list_index===0) ? false : true)\n"
+      ]
+    },
+    {
+      "start": 272,
+      "delete": 1,
+      "insert": []
+    }
+  ]
+}

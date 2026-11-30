@@ -22,7 +22,8 @@ SettingItemCategory {
     onPressedYPosition: pressedAt(posY)
     onMovedYPosition: movedTo(posY)
 
-    WifiState { id: wifi; interval: 3000; stateUrl: rows.wifiDir + "wifi.json"; commandUrl: rows.wifiDir + "cmd" }
+    // read only while Settings shows the rows (shown again: read at once)
+    WifiState { id: wifi; active: rows.visible; interval: 3000; stateUrl: rows.wifiDir + "wifi.json"; commandUrl: rows.wifiDir + "cmd" }
 
     SettingItemNormal {
         objectName: "patchmanWifiRow"

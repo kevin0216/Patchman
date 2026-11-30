@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot.",
+  "description": "NW-ZX300: Album list loads the search bar (file:///system/vendor/sony-peq/ui/search/ListSearch.qml); whole-line comments removed to fit the resource slot. r41: album rows ask for their cover once (CoverArtAll only on the All row).",
   "before_sha256": "73e996cf76c64cb9954931201b23f42cc36b007a7950a4ad00092426c2bf5f9b",
-  "after_sha256": "fa5e8ac465b11ba4e243fa4b94845e7b4f5f15ae32546438af921af44b7045f5",
+  "after_sha256": "34409edb854c3fa838109121ac7d925265793f84f2c52bc7a8e6c5b2d1a5dd06",
   "edits": [
     {
       "start": 0,
@@ -69,6 +69,13 @@
       "insert": []
     },
     {
+      "start": 136,
+      "delete": 1,
+      "insert": [
+        "            main_contents_id: contents.is_coverart_visible ? \"\" : contents.main_contents_id_text\n"
+      ]
+    },
+    {
       "start": 221,
       "delete": 1,
       "insert": []
@@ -91,11 +98,13 @@
     {
       "start": 267,
       "delete": 1,
-      "insert": []
+      "insert": [
+        "          is_coverart_visible = ((isAllRowExists == true && contents.list_index===0) ? false : true)\n"
+      ]
     },
     {
       "start": 269,
-      "delete": 1,
+      "delete": 2,
       "insert": []
     },
     {

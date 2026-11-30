@@ -9,7 +9,7 @@ the format of patches/qml/*.json to targets/nw-zx300/patches/. No Sony text is
 written except inside those edits, as in the rest of this source tree. It is a
 maintenance tool: tools/build-zx300.py only reads the JSON it produces.
 """
-import difflib, hashlib, importlib.util, json, pathlib, sys
+import difflib, hashlib, importlib.util, json, pathlib, re, sys
 
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent          # source/targets/nw-zx300
@@ -148,6 +148,35 @@ def with_hook(text):
     return ''.join(lines[:-1]) + HOOK + lines[-1]
 
 
+def without_block(text, head, marker):
+    """r41: text without the handler whose first line is `head`, through its matching brace."""
+    lines = text.splitlines(keepends=True)
+    first = [k for k, l in enumerate(lines) if l.strip() == head]
+    assert len(first) == 1, (head, first)
+    depth, opened = 0, False
+    for end in range(first[0], len(lines)):
+        depth += lines[end].count('{') - lines[end].count('}')
+        opened = opened or '{' in lines[end]
+        if opened and depth == 0:
+            break
+    assert opened and depth == 0 and marker in ''.join(lines[first[0]:end + 1]), head
+    return ''.join(lines[:first[0]] + lines[end + 1:])
+
+
+def one_cover(text):
+    """r41: an album row asks for its cover once. Sony's row has a CoverArt and a CoverArtAll (the
+    All row's triple cover), both fed the row's id, and an Image loads while hidden: CoverArtAll now
+    gets it only on the All row, and setValues decides the row kind before it sets the id, so the
+    binding never passes an album row's id even for a moment."""
+    lines = text.splitlines(keepends=True)
+    main = [k for k, l in enumerate(lines) if l.lstrip().startswith('main_contents_id_text = ')]
+    kind = [k for k, l in enumerate(lines) if l.lstrip().startswith('is_coverart_visible = ')]
+    assert len(main) == 1 and len(kind) == 1 and main[0] < kind[0] <= main[0] + 2, (main, kind)
+    lines.insert(main[0], lines.pop(kind[0]))
+    return once(''.join(lines), 'main_contents_id: contents.main_contents_id_text\n',
+                'main_contents_id: contents.is_coverart_visible ? "" : contents.main_contents_id_text\n')
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -269,8 +298,11 @@ def main():
     # comments are removed to make room, then one Loader line is added.
     for off, name, what in ((6539201, '63c7c1-album-search.json', 'Album list'), (6561520, '641ef0-folder-search.json', 'Folder list (all eight levels)')):
         before = sony(off)
-        write(name, before, with_hook(drop_comment_lines(before)),
-              f'NW-ZX300: {what} loads the search bar ({SEARCH_URL}); whole-line comments removed to fit the resource slot.')
+        album = off == 6539201      # r41: the Album list's rows ask for their cover once
+        t = with_hook(drop_comment_lines(before))
+        write(name, before, one_cover(t) if album else t,
+              f'NW-ZX300: {what} loads the search bar ({SEARCH_URL}); whole-line comments removed to fit the resource slot.'
+              + (' r41: album rows ask for their cover once (CoverArtAll only on the All row).' if album else ''))
     # All Songs (qrc:/framework/AllTrackView.qml, 91 bytes) imports the external AllTracks.qml.
     before = sony(6571755, False)
     assert before.endswith('\nTrackView {\n  is_exist_initial_char: true\n}\n'), before
@@ -280,6 +312,39 @@ def main():
     ext = {e['output']: e for e in spec_json['external']}['Artists.qml']
     before = ap.edited(sony(ext['resource_offset']), json.loads((SRC / ext['patch']).read_text()))
     write('Artists-search.json', before, with_hook(before), 'NW-ZX300: the Artist list (photo view) loads the search bar.')
+    # r41: Patchman's Artist > Albums (external ArtistAlbums.qml, the year view) has Sony's album rows.
+    ext = {e['output']: e for e in spec_json['external']}['ArtistAlbums.qml']
+    before = ap.edited(sony(ext['resource_offset']), json.loads((SRC / ext['patch']).read_text()))
+    write('ArtistAlbums-covers.json', before, one_cover(before),
+          'NW-ZX300 r41: Artist > Albums rows ask for their cover once (CoverArtAll only on the All row).')
+
+    # r41: Sony's list base (qrc:/components/EdgeDetectListView.qml, 0x5e9d71, under every library
+    # list) glided by itself: on every frame of a flick, JavaScript restarted flick() with Sony's
+    # speed curve v0*(1-t/T)^3 (T = stop_animation_duration; most lists ask for a deceleration of
+    # 1 px/s^2, so each restart kept its speed for the frame). That handler goes. Instead one
+    # flick() at the start, with the deceleration that covers Sony's distance at
+    # that speed (v0*T/4: a = 2000*v0/T px/s^2, never 0), lets Flickable's own timeline run the
+    # glide; it lasts T/2. In Qt 5.3.2 flickStarted comes after flickingVertically is set, so that
+    # flick() cannot start another flickStarted; the flag only makes that explicit. Lists that leave
+    # T at the base's 100 ms (High-Resolution and Storage tops) or 0 (the year view) glide like the
+    # album list (2500 ms). Content stays on whole pixels. Rows no longer fade in at the end of a
+    # fast flick: Sony's fade read the deleted handler's speed. displayMargin is left as Sony's.
+    before = sony(0x5e9d71)
+    t = without_block(drop_comment_lines(before), 'onContent_yChanged:', 'base.flick(0, flick_info.calc_velocity)')
+    t = once(t, '  boundsBehavior: Flickable.StopAtBounds\n', '  boundsBehavior: Flickable.StopAtBounds\n  pixelAligned: true\n')
+    t = with_line(t, '  property bool pm_reflick: false\n'
+                     '  onFlickStarted: {\n'
+                     '    if (pm_reflick || !base.flickingVertically) return\n'
+                     '    var v = Math.min(Math.abs(base.verticalVelocity), base.maximumFlickVelocity)\n'
+                     '    if (!(v >= 1)) return\n'
+                     '    var T = base.stop_animation_duration > 100 ? base.stop_animation_duration : 2500\n'
+                     '    pm_reflick = true\n'
+                     '    base.flickDeceleration = 2000 * v / T\n'
+                     '    base.flick(0, base.verticalVelocity > 0 ? -v : v)\n'
+                     '    pm_reflick = false\n'
+                     '  }\n')
+    write('5e9d71-list-flick.json', before, t,
+          'NW-ZX300 r41: Sony\'s list base glides on Flickable\'s own timeline (one flick() per flick with the deceleration that keeps Sony\'s distance, v0*T/4) instead of restarting flick() from JavaScript on every frame; lists with no stop duration of their own glide like the album list (2500 ms); content on whole pixels (pixelAligned); whole-line comments removed.')
 
     # r4: Bluetooth receiver screen (0x694701, no root id) loads the Now Playing panel.
     before = sony(6899457)
@@ -333,7 +398,11 @@ def main():
              '# NW-ZX300 port r28: the track hand-off and side-button hook (only the modified player gets it).\n'
              'if [ -r /system/vendor/patchman/libpm_apphook.so ]; then\n'
              '    export LD_PRELOAD="/system/vendor/patchman/libpm_apphook.so${LD_PRELOAD:+:$LD_PRELOAD}"\n'
-             'fi\n')
+             'fi\n'
+             '# NW-ZX300 port r41: with /data/sony-peq/runtime/fixed-step-on, Qt advances animations by one 16 ms\n'
+             '# step per frame instead of by the wall clock (modified player only; read at its start, so a reboot\n'
+             '# applies a change). Opt-in until the on-device A/B (frame rate in flicks and fades, timers, screen off).\n'
+             'if [ -e /data/sony-peq/runtime/fixed-step-on ]; then export QSG_FIXED_ANIMATION_STEP=1; fi\n')
     # r40: llusbdac (llusbdac-zx300/, native/llusbdac.cpp), setuid root: loads the USB DAC module once
     # per boot with the saved route; its log is exported with the others.
     t = once(t, 'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n',
@@ -342,7 +411,48 @@ def main():
              '# so Sony\'s USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony\'s own.\n'
              'if [ -x /system/vendor/patchman/llusbdac ]; then\n    /system/vendor/patchman/llusbdac </dev/null >/data/sony-peq/runtime/llusbdac.log 2>&1 &\nfi\n')
     t = once(t, 'for file in btrx.log listsearch.log wifid.log netplayd.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log ')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40).")
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player).")
+
+    # r41: release builds log nothing by default (src/runtime/log-policy.sh, upstream's text, forces
+    # the capped stderr capture on for a HeaderProbe test). /contents/Patchman-debug still turns it
+    # on, read when the launcher starts the player (so at the next boot).
+    before = (SRC / 'src/runtime/log-policy.sh').read_text()
+    t = once(before, 'PATCHMAN_DEBUG=1\n# HeaderProbe1: use the existing capped stderr logger for this temporary test.\n'
+                     '[ ! -f /contents/Patchman-debug ] || PATCHMAN_DEBUG=1\n',
+             'PATCHMAN_DEBUG=0\n[ ! -f /contents/Patchman-debug ] || PATCHMAN_DEBUG=1\n')
+    write('log-policy.json', before, t, 'NW-ZX300 r41: the player\'s stderr capture is off by default (PATCHMAN_DEBUG=0); /contents/Patchman-debug turns it on at the next boot, as before.')
+
+    # r41: the boot guard (payload 'guard', src/runtime/boot-guard.sh = $ROOT/boot.sh, run by
+    # bootswitcher at every boot) pins the PEQ backend it was released with: the hagodaemon wrapper
+    # (WRAPPER_SHA), libsony_peq.so and sony-peq-profile, and rolls PEQ back (writes $STATE/off, puts
+    # Sony's daemon back) when one differs. It pins the files this package ships instead (overlay.json
+    # members 'wrapper', 'shim', 'profile': the Cortex-A7 builds in bin/upstream/). BUILD_ID names that
+    # backend: when it changes, install.sh drops the old playback confirmation and the guard asks for a
+    # new first-audio trial (docs/BUILD.md: no inherited confirmation for a changed audio binary). It is
+    # derived from the three hashes, so it changes exactly when one of them does, and stays v1.5.1's
+    # when all three are v1.5.1's. tools/pin-zx300.py copies WRAPPER_SHA and BUILD_ID into install.sh
+    # and remove.sh and fails if this patch does not pin the payload.
+    before = (SRC / 'src/runtime/boot-guard.sh').read_text()
+    members = json.loads((HERE / 'overlay.json').read_text())['members']
+    pin = lambda pattern: re.search(pattern, before, re.M).group(1)
+    old = {'wrapper': pin(r'^WRAPPER_SHA=([0-9a-f]{64})$'),
+           'shim': pin(r'''^hash_is "\$ROOT/libsony_peq\.so" '([0-9a-f]{64})' \|\| rollback shim-checksum$'''),
+           'profile': pin(r'''^hash_is "\$ROOT/sony-peq-profile" '([0-9a-f]{64})' \|\| rollback reader-checksum$''')}
+    old_id = pin(r'^BUILD_ID=([0-9a-f]{64})$')
+    new = {}
+    for name, h in old.items():
+        m = members.get(name, {})
+        assert not m or m['input_sha256'] == h, f'overlay.json {name} does not start from the payload the guard pins'
+        new[name] = hashlib.sha256((SRC / m['source']).read_bytes()).hexdigest() if 'source' in m else h
+    build_id = old_id if new == old else SHA('Patchman NW-ZX300 PEQ backend\n' + ''.join(f'{k} {new[k]}\n' for k in old))
+    t = once(before, f'WRAPPER_SHA={old["wrapper"]}\n', f'WRAPPER_SHA={new["wrapper"]}\n')
+    t = once(t, f'BUILD_ID={old_id}\n', f'BUILD_ID={build_id}\n')
+    t = once(t, f"""hash_is "$ROOT/libsony_peq.so" '{old["shim"]}'""", f"""hash_is "$ROOT/libsony_peq.so" '{new["shim"]}'""")
+    t = once(t, f"""hash_is "$ROOT/sony-peq-profile" '{old["profile"]}'""", f"""hash_is "$ROOT/sony-peq-profile" '{new["profile"]}'""")
+    write('boot-guard.json', before, t, 'NW-ZX300 r41: the boot guard accepts the PEQ backend this package installs, the Cortex-A7 builds '
+          'of the hagodaemon wrapper (WRAPPER_SHA), libsony_peq.so and sony-peq-profile (bin/upstream/), instead of rolling PEQ back '
+          'on their v1.5.1 hashes; BUILD_ID is sha256 of "Patchman NW-ZX300 PEQ backend\\n" plus "wrapper|shim|profile <sha256>\\n" '
+          'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries).')
 
     # r14: Settings (0x649c14, on top of the v1.5.1 edit) gets a Wi-Fi category after Bluetooth
     # (ui/wifi/WifiRows.qml, Sony's own setting rows) and the Wi-Fi page as a panel, closed by
@@ -414,9 +524,13 @@ def main():
     t = once(t, '            hasWireless = found\n', '            if (wifiGlyph.enabledIcon) found = true\n            hasWireless = found\n')
     # r16: the network player's state: its play/pause glyph, and its format for the status bar's text
     t = once(t, 'import "HeaderLayout.js" as Layout\n', 'import "HeaderLayout.js" as Layout\nimport "../net"\n')
+    # r41: Sony keeps a top bar in every window and hides the inactive ones: only the visible top bar
+    # polls the network player and Wi-Fi state (NetState.polling, WifiGlyph.pollActive; a bar that
+    # shows again reads at once). The visible bar keeps polling with the screen off, so it is never
+    # stale after a wake.
     t = once(t, '    BatteryState { id: batteryState; visible: false }\n',
              '    BatteryState { id: batteryState; visible: false }\n'
-             '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000 }\n'
+             '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n'
              '    readonly property string netFormat: netTop.active ? netTop.format : ""\n'
              '    readonly property bool netHiRes: netTop.active && netTop.hiRes\n')
     t = once(t, '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n    }\n',
@@ -428,9 +542,10 @@ def main():
              '        WifiGlyph {\n'
              '            id: wifiGlyph\n'
              '            imagePath: cluster.imagePath\n'
+             '            pollActive: cluster.visible\n'
              '            onEnabledIconChanged: wirelessRefresh.restart()\n'
              '        }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding.')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state.')
 
     # r16: the network player on Home. The library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91,
     # on top of the v1.5.1 edit) counts two more tiles in its pages and loads ui/net/LibraryTiles.qml,
@@ -440,10 +555,60 @@ def main():
     before = v151(6258065)
     t = once(before, 'property int icon_image_top_margin: 0\n', 'property int icon_image_top_margin: 0\nproperty int extraCount: 0\nproperty int baseCount: 0\n')
     t = once(t, 'p.iconCount = base.list.count();\n', 'p.iconCount = (base.baseCount = base.list.count()) + base.extraCount;\n')
+    # r41: the page snap after a swipe was linear at 1/6 ms per px left (at most 72 ms, four frames).
+    # Now OutCubic over a time scaled with the distance left (snapTo, at most 200 ms); a snap back to
+    # the same page under a tenth of the width stays short. Without an interrupted snap the distance
+    # left is the drag's (snap back) or the width minus it (page change), as in Sony's formulas.
+    t = once(t, 'base.page_movement_duration = Math.abs(diff) / 6\nsetPageIndex(pageIndex)\n', 'snapTo(pageIndex)\n')
+    t = once(t, 'base.page_movement_duration = (base.width - Math.abs(diff)) / 6\n', '')
+    # A swipe that starts mid-snap can end past the first or last page, where Sony's code left the
+    # content between pages: it snaps back instead.
+    t = once(t, 'if (pageIndex > 0) setPageIndex(pageIndex - 1)\n', 'snapTo(pageIndex > 0 ? pageIndex - 1 : pageIndex)\n')
+    t = once(t, 'if (pageIndex < (pageCount - 1)) setPageIndex(pageIndex + 1)\n', 'snapTo(pageIndex < (pageCount - 1) ? pageIndex + 1 : pageIndex)\n')
+    t = once(t, 'NumberAnimation { duration: base.page_movement_duration }\n',
+             'NumberAnimation { duration: base.page_movement_duration; easing.type: Easing.OutCubic }\n')
+    # stopSnap() stops a running snap where it is: a write with the Behavior off stops its animation
+    # (qquickbehavior.cpp 5.3.2), whose last step, pageAnim = false, then never runs.
+    t = once(t, 'function setPageIndex(page) {\ncontentX = base.x + base.width * page\npageIndex = page\n}\n',
+             'function setPageIndex(page) {\ncontentX = base.x + base.width * page\npageIndex = page\n}\n'
+             'function stopSnap() {\nif (!pageAnim) return false\n'
+             'pageAnimRunning.enabled = false; contentX = contentX; pageAnimRunning.enabled = true; pageAnim = false\nreturn true\n}\n'
+             'function snapTo(page) {\nvar d = Math.abs(base.x + base.width * page - contentX)\n'
+             'base.page_movement_duration = (page == pageIndex && d < base.width / 10) ? Math.min(140, d * 3) : Math.min(200, Math.max(Math.min(140, d * 1.5), d / 2))\n'
+             'setPageIndex(page)\n}\n')
+    # A press stops the snap. loc.onPressed runs in the event in which Flickable takes the drag's
+    # origin (its press filter, qquickflickable.cpp handleMousePressEvent), so a second swipe starts
+    # where the content stands; stopped any later, the first drag step jumps back to that origin.
+    # The press then ends with a snap, unless Flickable takes the drag (moving: onMovementEnded
+    # snaps). A press during a snap no longer switches back to the page under the finger
+    # (checkIndex). Presses on the network tiles (LibraryTiles' MouseArea) do not reach loc:
+    # onMovementStarted stops the snap for them.
+    t = once(t, 'onMovementStarted: {\n', 'onMovementStarted: {\nstopSnap()\n')
+    t = once(t, 'property real pressedXPos: 0.0\n', 'property real pressedXPos: 0.0\nproperty bool resnap: false\n')
+    t = once(t, 'index = checkIndex(mouseX, mouseY, 0)\n',
+             'resnap = base.stopSnap()\nindex = resnap ? getIndexAt(mouseX, mouseY) : checkIndex(mouseX, mouseY, 0)\n')
+    t = once(t, 'onPressAndHold: {\n', 'onPressAndHold: {\nif (resnap) { resnap = false; base.snapTo(pageIndex) }\n')
+    t = once(t, 'onReleased: {\n', 'onReleased: {\nif (resnap) { resnap = false; base.snapTo(pageIndex) }\n')
+    t = once(t, 'onCanceled: {\npressedId = -1\n}\n',
+             'onCanceled: {\npressedId = -1\nif (resnap) { resnap = false; if (!base.moving) base.snapTo(pageIndex) }\n}\n')
     lines = t.splitlines(keepends=True)
     assert lines[-1].strip() == '}', lines[-1]
     write('5f7d91-net-tiles.json', before, ''.join(lines[:-1]) + NET_TILES_HOOK + lines[-1],
-          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them.')
+          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag.')
+
+    # r41: Sony's screen swipe (FrameWork, 0x611889, on top of the v1.5.1 edit) finished with OutCirc
+    # over |dx|/3.1 ms (|dy|/3.9): about half the way in the first frame. OutCubic, over a time scaled
+    # with the distance (140 ms floor for moves over ~93 px, 200 ms at most); a move under 2 px (a
+    # cancelled or refused swipe) still ends at once, so Sony's FinishSwipe is not delayed.
+    before = v151(6363273)
+    t = once(before, 'id:scrollXAnim\ntarget:gridArea\neasing.type:Easing.OutCirc\n', 'id:scrollXAnim\ntarget:gridArea\neasing.type:Easing.OutCubic\n')
+    t = once(t, 'id:scrollYAnim\ntarget:gridArea\neasing.type:Easing.OutCirc\n', 'id:scrollYAnim\ntarget:gridArea\neasing.type:Easing.OutCubic\n')
+    t = once(t, 'var dur = Math.abs(gridArea.x - targetX)/ 3.1\n',
+             'var d = Math.abs(gridArea.x - targetX); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.0))\n')
+    t = once(t, 'var dur = Math.abs(gridArea.y - targetY)/ 3.9\n',
+             'var d = Math.abs(gridArea.y - targetY); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.5))\n')
+    write('611889-swipe.json', before, t,
+          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once.')
     before = sony(6501657, False)
     lines = drop_comment_lines(before).splitlines(keepends=True)
     assert lines[-1].strip() == '}', lines[-1]

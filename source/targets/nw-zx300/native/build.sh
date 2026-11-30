@@ -52,6 +52,9 @@ build_lib() { # NAME [LIBRARY...]: a library preloaded into a Sony process (glib
         $(shift; for l in "$@"; do printf '%s ' "$SYSROOT/$l"; done) "$SYSROOT/libdl.so.2" "$SYSROOT/libpthread.so.0" "$SYSROOT/libc.so.6"
     echo "built $OUT/libpm_$1.so ($(wc -c < "$OUT/libpm_$1.so" | tr -d ' ') bytes)"
 }
+# r41: pmswipe (pmswipe.cpp), the test-session measurement tool, never shipped: built alone and only on request,
+# `sh build.sh SYSROOT_LIB OUT_DIR pmswipe`, with OUT_DIR outside bin/.
+if [ "${3:-}" = pmswipe ]; then build pmswipe; exit 0; fi
 build btrx libBtPlayerService.so
 build listsearch libMediaStoreServiceClient.so libsqlite3.so
 build sstrack libSoundService.so

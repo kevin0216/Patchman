@@ -20,7 +20,10 @@ Item {
     height: 28
     clip: true
 
-    WifiState { id: wifi; interval: 5000; stateUrl: glyph.wifiDir + "wifi.json"; commandUrl: glyph.wifiDir + "cmd" }
+    // r41: read only while the header shows (RightCluster binds this to its own visible); not on this
+    // item's visible, which follows the icon (it would never come back)
+    property bool pollActive: true
+    WifiState { id: wifi; active: glyph.pollActive; interval: 5000; stateUrl: glyph.wifiDir + "wifi.json"; commandUrl: glyph.wifiDir + "cmd" }
     Image {
         id: icon
         objectName: "compactWifiImage"

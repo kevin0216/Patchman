@@ -234,6 +234,7 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         maximumFlickVelocity: 8000
+        pixelAligned: true      // r41: rows on whole pixels as they move (no text shimmer)
         model: panel.rows
         visible: panel.page && !panel.page.loading && !panel.page.error
         // a new page starts at its top; a row changed in place (favourite, removed) keeps the place

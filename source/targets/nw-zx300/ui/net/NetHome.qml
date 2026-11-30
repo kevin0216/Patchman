@@ -71,23 +71,77 @@ Item {
     }
     // The navigation bar on screen now, whichever screen shows it (r25): the lowest visible one
     // under Sony's main window; invisible branches are skipped.
+    // r41: the walk visited every visible item of Sony's (up to five grid screens), 100-350 ms on the
+    // GUI thread: one walk serves a whole placement pass (beginNavPass .. endNavPass), and a call
+    // outside a pass walks again. In Sony's swipe grid it enters only the screen on screen: Sony's
+    // NavigationBars are on its windows, popups and dialogs (no grid screen has one), and the
+    // screens the grid keeps beside it were most of the walk.
+    property int navWalks: 0             // (tests, diag)
+    property int navWalkItems: 0         // (the last walk's items and time: diag)
+    property int navWalkMs: 0
+    property int navPassDepth: 0
+    property var navMemo: null
+    property bool navMemoSet: false
+    function forgetNav() { navMemo = null; navMemoSet = false }
+    function beginNavPass() { navPassDepth++; forgetNav() }
+    function endNavPass() { if (--navPassDepth <= 0) { navPassDepth = 0; forgetNav() } }
     function currentNavigationBar() {
-        var best = null, bestY = -1
+        if (navPassDepth > 0 && navMemoSet) return navMemo
+        var best = null, bestY = -1, items = 0
+        var p0 = panel, p1 = backCatcher, p2 = playerCatcher, p3 = libraryCatcher, p4 = optionCatcher
+        var grid = findGrid(), cell = currentCell()
+        if (cell && cell.children === undefined) cell = null            // (not a screen: all of the grid, as before)
         var walk = function (item, depth) {
             if (!item || depth > 12 || !item.visible || item.opacity === 0) return
-            if (item !== panel && isNavigationBar(item)) {
+            items++
+            if (item !== p0 && isNavigationBar(item)) {
                 var g = item.mapToItem(null, 0, 0)
                 if (item.height > 0 && g.y > bestY) { best = item; bestY = g.y }
                 return
             }
-            for (var i = 0; i < item.children.length; i++) {
-                var c = item.children[i]
-                if (c === panel || c === backCatcher || c === playerCatcher || c === libraryCatcher || c === optionCatcher) continue
+            if (item === grid && cell) { walk(cell, depth + 2); return }     // (gridArea > Loader > screen)
+            var k = item.children           // (read once: each read makes a new list)
+            for (var i = 0, n = k.length; i < n; i++) {
+                var c = k[i]
+                if (c === p0 || c === p1 || c === p2 || c === p3 || c === p4) continue
                 walk(c, depth + 1)
             }
         }
+        navWalks++
+        var t0 = Date.now()
         walk(sonyMain() || windowRoot(), 0)
-        return best || navigationBar()
+        navWalkMs = Date.now() - t0
+        navWalkItems = items
+        var nav = best || navigationBar()
+        noteNav(nav)
+        if (navPassDepth > 0) { navMemo = nav; navMemoSet = true }
+        return nav
+    }
+    // r41: the bar the last walk found and where it was, for the 1.5 s check (checkPlacement); never
+    // handed to a pass
+    property var lastNav: null
+    property bool lastNavFound: false
+    property bool lastNavShown: false
+    property real lastNavX: 0
+    property real lastNavY: 0
+    property real lastNavH: 0
+    function noteNav(nav) {
+        lastNav = nav
+        lastNavFound = !!nav
+        if (!nav) return
+        var g = nav.mapToItem(null, 0, 0)
+        lastNavShown = nav.visible && nav.opacity !== 0
+        lastNavX = g.x
+        lastNavY = g.y
+        lastNavH = nav.height
+    }
+    // the bar the last walk found has gone, been hidden, moved or changed height
+    function navChanged() {
+        if (!lastNavFound) return false     // (none found then: the slow full pass looks again)
+        var n = lastNav
+        if (!n || !n.parent) return true
+        var g = n.mapToItem(null, 0, 0)
+        return (n.visible && n.opacity !== 0) !== lastNavShown || g.x !== lastNavX || g.y !== lastNavY || n.height !== lastNavH
     }
     // Sony's current player window, looked up live (r18): when Home first loads, the window in
     // place is Sony's hidden InitialWindow, so a window kept from then has no controls in it.
@@ -190,8 +244,8 @@ Item {
     Connections {
         target: home.sc
         ignoreUnknownSignals: true
-        onScreenIDChanged: { home.readHome(); home.leaveIfAway(); placeLater.restart() }
-        onUpdateScreen: { home.readHome(); home.leaveIfAway(); placeLater.restart() }
+        onScreenIDChanged: { home.forgetNav(); home.readHome(); home.leaveIfAway(); placeLater.restart() }
+        onUpdateScreen: { home.forgetNav(); home.readHome(); home.leaveIfAway(); placeLater.restart() }
     }
     function leaveIfAway() {
         if (soundStage !== "" && sc) soundStep(String(sc.screenID))
@@ -323,7 +377,7 @@ Item {
     // seen): with Sony's Digital Level Meter screen there the player grew sluggish. Shown again before
     // Sony moves (any other stage), and by Sony's own layout after a transition.
     property var waitingCell: null
-    onSoundStageChanged: hideWaiting(soundStage === "ready")
+    onSoundStageChanged: { forgetNav(); hideWaiting(soundStage === "ready") }
     function hideWaiting(hide) {
         if (waitingCell && (!hide || waitingCell !== currentCell())) { waitingCell.visible = true; waitingCell = null }
         if (!hide) return
@@ -431,7 +485,7 @@ Item {
         id: dragBack
         property: "y"
         easing.type: Easing.OutCubic
-        onRunningChanged: if (!running && home.soundStage === "drag") { home.standDown(true); home.soundStage = "ready"; placeLater.restart() }
+        onRunningChanged: if (!running && home.soundStage === "drag") { home.forgetNav(); home.standDown(true); home.soundStage = "ready"; placeLater.restart() }
     }
 
     // Options ▸ Settings (Sony's): from Sony's player screen under Now Playing (SettingTop; there is no
@@ -569,6 +623,7 @@ Item {
         onStartedSwipe: home.homeSwipe(direction)
         onChangedSwipeDirection: home.homeSwipe(direction)
         onFinishedSwipeAction: {
+            home.forgetNav()
             if (!completed && home.soundStage === "up") { home.soundStage = ""; home.standDown(false) }
             // r40: Sony's swipes end here, not in screenIDChanged / updateScreen: its buttons' catchers
             // are placed again once it has settled (the Options catcher was missing on the sound
@@ -647,8 +702,46 @@ Item {
     }
     // Sony's screens settle after their transition: the go-to-player catcher is placed again then,
     // and now and then while it is shown (a screen may change its navigation bar by itself)
+    // r41: "now and then" no longer walks Sony's item tree every 1.5 s (each walk held the GUI thread
+    // 100-350 ms: touches waited, lists hitched): a tick checks what the last pass found
+    // (checkPlacement); every 4th, about 6 s, is still a full pass, for what the check cannot see (its
+    // walk now leaves out the grid screens beside the one on screen)
     Timer { id: placeLater; interval: 450; onTriggered: home.placePlayerCatcher() }
-    Timer { interval: 1500; repeat: true; running: home.takesPlayerButton; onTriggered: home.placePlayerCatcher() }
+    Timer {
+        id: placeCheck
+        property int ticks: 0
+        interval: 1500
+        repeat: true
+        running: home.takesPlayerButton
+        onTriggered: home.checkPlacement(++ticks % 4 === 0)
+    }
+    // r41: the 1.5 s check without the walk: a full pass only when Sony's screen or the sound stage
+    // changed since the last pass, the bar the last walk found went, moved or changed, Sony's waiting
+    // player screen is drawn again, an image of Sony's under a catcher shows again, or the
+    // go-to-player catcher is down though it has a place; otherwise only the old pass's cheap steps
+    function checkPlacement(full) {
+        if (full || placementStale()) { placePlayerCatcher(); return }
+        ensurePowerMenu()
+        if (isOpen) placePanel(lastNav)
+        if (isEffectScreen(screenNow) || screenNow === "MusicPlayerTop") attachMiniBars()
+    }
+    function placementStale() {
+        readHome()      // (against the screen the last pass placed for: other readers update screenNow too)
+        if (screenNow !== placedScreen || soundStage !== placedStage || navChanged()) return true
+        if (soundStage === "ready") { var c = currentCell(); if (c && c.visible) return true }
+        if (!stillHidden(playerImage, playerCatcher) || !stillHidden(libraryImage, libraryCatcher)
+                || !stillHidden(optionImage, optionCatcher) || !stillHidden(backImage, backCatcher)) return true
+        if (!takesPlayerButton || soundMoving) return false     // (Sony's buttons meanwhile: hidden on purpose)
+        if (!playerCatcher) return true
+        if (playerCatcher.visible) return false
+        if (onHome || isOpen) return true                       // (its slot there, image or not)
+        var img = lastNav ? sonyNavImage(lastNav, "navi_player") : null   // (a few items: the bar's own)
+        return !!(img && img.width > 0 && img.visible)
+    }
+    // Sony's image under a shown catcher still there and hidden
+    function stillHidden(img, catcher) {
+        return !img || !catcher || !catcher.visible || (!!img.parent && img.visible && img.opacity === 0)
+    }
 
     // ---- Sony's dialogs (Options menu, …): they open over the page; meanwhile the catchers over
     // Sony's buttons stand aside, so Sony's Back closes the dialog
@@ -674,10 +767,11 @@ Item {
         for (var i = 0; i < m.children.length; i++) if (isDialogLayer(m.children[i])) { host = m.children[i].item; break }
         if (!host) return
         var comp = Qt.createComponent(uiDir + "PowerMenu.qml")
-        if (comp.status !== Component.Ready) { diag("cannot make the power menu: " + comp.errorString()); powerMenu = false; return }
+        if (comp.status !== Component.Ready) { diag("cannot make the power menu: " + comp.errorString(), true); powerMenu = false; return }
         powerMenu = comp.createObject(host, { dialog: host })
     }
     function setDialogUp(up) {
+        forgetNav()
         ensurePowerMenu()
         dialogUp = up
         if (backCatcher) backCatcher.enabled = !up
@@ -736,27 +830,31 @@ Item {
     }
     // place `catcher` over `nav`'s button `part` (slot `slot` of 120 px when its image is not
     // found and `fallback` allows); the image item found, or null
+    // r41: worked out first, then only what differs is set: a pass that changes nothing draws no frame
+    // (the slot values set and then taken back cost one each pass)
     function placeCatcher(catcher, nav, part, slot, fallback, host) {
         var bottom = nav && nav.height > 0 ? nav.height : 72
-        catcher.width = 120
-        catcher.height = bottom
-        catcher.x = slot * 120
-        catcher.y = host.height - bottom
-        catcher.imageX = -1
-        catcher.imageY = -1
+        var w = 120, h = bottom, x = slot * 120, y = host.height - bottom, imageX = -1, imageY = -1
         var img = nav ? sonyNavImage(nav, part) : null
-        if (img && img.width > 0 && img.visible) {
+        var found = !!(img && img.width > 0 && img.visible)
+        if (found) {
             var g = img.mapToItem(host, 0, 0)
             var n = nav.mapToItem(host, 0, 0)
-            catcher.height = Math.max(nav.height, 1)
-            catcher.y = n.y
-            catcher.x = Math.max(0, Math.min(host.width - catcher.width, Math.round(g.x + img.width / 2 - catcher.width / 2)))
-            catcher.imageX = Math.round(g.x - catcher.x)
-            catcher.imageY = Math.round(g.y - catcher.y)
-            return img
+            h = Math.max(nav.height, 1)
+            y = n.y
+            x = Math.max(0, Math.min(host.width - w, Math.round(g.x + img.width / 2 - w / 2)))
+            imageX = Math.round(g.x - x)
+            imageY = Math.round(g.y - y)
         }
-        return fallback ? null : undefined
+        assign(catcher, "width", w)
+        assign(catcher, "height", h)
+        assign(catcher, "x", x)
+        assign(catcher, "y", y)
+        assign(catcher, "imageX", imageX)
+        assign(catcher, "imageY", imageY)
+        return found ? img : fallback ? null : undefined
     }
+    function assign(item, name, value) { if (item[name] !== value) item[name] = value }
 
     // ---- go to the network player's Now Playing (Sony's go-to-player button) -------------------
     // r39: read when it matters, not bound: Sony's screenID does not tell a binding it changed (on the
@@ -778,7 +876,17 @@ Item {
     onIsOpenChanged: placePlayerCatcher()
     property var playerImage: null
     function placePlayerCatcher() {
+        beginNavPass()
+        try { placeCatchers() } catch (e) { endNavPass(); throw e }   // (not `finally`: nothing on the player uses it yet)
+        noteNav(lastNav)        // (the check compares with the bar as this pass left it, walked or not)
+        endNavPass()
+    }
+    property string placedStage: ""      // (r41: the sound stage and Sony's screen the last pass placed for)
+    property string placedScreen: ""
+    function placeCatchers() {
+        placedStage = soundStage
         readHome()
+        placedScreen = screenNow
         ensurePowerMenu()
         // (after Sony's own layout of its screens: the page's size, and Sony's waiting player screen
         // hidden again, Sony shows it as it lays its screens out)
@@ -896,6 +1004,7 @@ Item {
     property var effectNav: null
     function openEffectOptions() {
         if (!dm || typeof dm.open !== "function") return
+        forgetNav()
         var nav = currentNavigationBar()
         var model = nav && nav.optionMenuModel ? nav.optionMenuModel : null
         var n = 0
@@ -1011,7 +1120,7 @@ Item {
             for (var k = 0; k < kept.length; k++) if (kept[k].parent === bars[j]) have = true
             if (have) continue
             var comp = Qt.createComponent(uiDir + "NetMiniBar.qml")
-            if (comp.status !== Component.Ready) { diag("cannot make the mini bar: " + comp.errorString()); return }
+            if (comp.status !== Component.Ready) { diag("cannot make the mini bar: " + comp.errorString(), true); return }
             var b = comp.createObject(bars[j], { net: net })
             if (!b) continue
             b.z = 100
@@ -1040,7 +1149,7 @@ Item {
             if (comp.status !== Component.Ready) {
                 // r39: in the diagnostics too (Sony's app shows no console)
                 console.log("[PatchmanNet] " + file + ": " + comp.errorString())
-                diag("cannot open " + file + ": " + comp.errorString())
+                diag("cannot open " + file + ": " + comp.errorString(), true)
                 return false
             }
             panel = comp.createObject(host, { net: net, visible: false, dialogs: dm })
@@ -1082,12 +1191,30 @@ Item {
     // folder (exported as sony_net-diag.txt), because the player's console output is not kept.
     property string diagUrl: "file:///data/sony-peq/runtime/net-diag.txt"
     property string diagText: ""
-    function diag(tag) {
+    // r41: only the errors (`error`: a page or part that cannot be made) unless
+    // /data/sony-peq/runtime/net-debug exists (readable by the player: mode 644); each entry walks
+    // Sony's item tree
+    property bool diagOn: false
+    property string diagFlagUrl: "file:///data/sony-peq/runtime/net-debug"
+    function readDiagFlag() {
+        var x = new XMLHttpRequest(), opened = false
+        x.onreadystatechange = function () {
+            if (x.readyState === XMLHttpRequest.HEADERS_RECEIVED) opened = true   // (a missing file skips it)
+            if (x.readyState === XMLHttpRequest.DONE && (opened || x.responseText.length > 0)) home.diagOn = true
+        }
+        x.open("GET", diagFlagUrl)
+        x.send()
+    }
+    Component.onCompleted: readDiagFlag()
+    function diag(tag, error) {
+        if (!diagOn && !error) return
+        forgetNav()
         var lines = [tag + " @" + Date.now()]
         var w = playerWindow
         lines.push("playerWindow " + (w ? String(w).substring(0, 48) + " " + w.width + "x" + w.height + " visible " + w.visible : "none"))
         var nav = currentNavigationBar()
-        lines.push("navigationBar " + (nav ? nav.height + " visible " + nav.visible : "none") + "; " + diagNav
+        lines.push("navigationBar " + (nav ? nav.height + " visible " + nav.visible : "none")
+                   + " (walk " + navWalks + ": " + navWalkItems + " items, " + navWalkMs + " ms); " + diagNav
                    + "; player catcher " + (playerCatcher && playerCatcher.visible ? "at " + playerCatcher.x + (playerImage ? " over Sony's image" : " (slot)") : "hidden")
                    + "; dialogManager " + (dm ? "found" : "none") + "; host " + (sonyMain() ? "Sony's main window" : "window root")
                    + "; last " + lastSource)
@@ -1116,21 +1243,27 @@ Item {
     // (r39: the bar's height even while Sony has it hidden, in a transition: coming back from Sony's
     // settings the page took 72 px for it, not 40, and Sony's player screen showed under it)
     property real navHeight: 0
-    function placePanel() {
+    // (r41: `given`, the 1.5 s check's bar, instead of a walk; only what differs is set)
+    function placePanel(given) {
         if (!panel) return null
         var host = panel.parent
         var top = 54
-        var nav = currentNavigationBar()
+        var nav = given !== undefined ? given : currentNavigationBar()
         if (nav && nav.height > 0) navHeight = nav.height
         var bottom = navHeight > 0 ? navHeight : 72
-        panel.z = 1
-        if (!openAnim.running) panel.x = 0
-        panel.y = top
-        panel.width = host.width
-        panel.height = host.height - top - bottom
+        assign(panel, "z", 1)
+        if (!openAnim.running) assign(panel, "x", 0)
+        assign(panel, "y", top)
+        assign(panel, "width", host.width)
+        assign(panel, "height", host.height - top - bottom)
         return nav
     }
     function layout() {
+        beginNavPass()
+        try { layoutPage() } catch (e) { endNavPass(); throw e }
+        endNavPass()
+    }
+    function layoutPage() {
         if (!panel) return
         var host = panel.parent
         var nav = placePanel()
@@ -1165,10 +1298,11 @@ Item {
         }
         if (libraryCatcher.parent !== host) libraryCatcher.parent = host
         libraryCatcher.z = 1.5
-        var nav = currentNavigationBar()
         // (r39: also while Sony waits on its player screen under a page of Home's)
         var homes = onHome || (soundStage === "ready" && soundFrom === "MusicPlayerTop")
-        var img = isOpen && homes ? placeCatcher(libraryCatcher, nav, "navi_library", 2, true, host) : undefined
+        var over = isOpen && homes
+        var nav = over ? currentNavigationBar() : null     // (r41: looked for only when it is needed)
+        var img = over ? placeCatcher(libraryCatcher, nav, "navi_library", 2, true, host) : undefined
         if (libraryImage && libraryImage !== img) { restoreSonyImages(libraryImage); libraryImage = null }
         if (img !== undefined) {
             if (img) { hideSonyImage(img); libraryImage = img }
@@ -1179,7 +1313,7 @@ Item {
         }
         diagLib = (libraryCatcher.visible ? "at " + libraryCatcher.x + "," + libraryCatcher.y + " " + libraryCatcher.width + "x" + libraryCatcher.height
                    + (img ? " over Sony's image" : " (slot)") + " z" + libraryCatcher.z + " in " + String(libraryCatcher.parent).substring(0, 30)
-                   : "hidden") + (nav ? "" : " (no navigation bar)")
+                   : "hidden") + (nav || !over ? "" : " (no navigation bar)")
     }
     onOnHomeChanged: if (isOpen) placeLibraryCatcher()
     property var libraryImage: null
@@ -1281,7 +1415,7 @@ Item {
     function openWifi() {
         if (wifiPage || !panel) return
         var c = Qt.createComponent(uiDir + "../wifi/WifiPanel.qml")
-        if (c.status !== Component.Ready) { diag("cannot open the Wi-Fi page: " + c.errorString()); return }
+        if (c.status !== Component.Ready) { diag("cannot open the Wi-Fi page: " + c.errorString(), true); return }
         wifiPage = c.createObject(panel.parent, { x: 0, y: panel.y, width: panel.width, height: panel.height, z: 1.2 })
         if (!wifiPage) return
         wifiPage.closed.connect(closeWifi)

@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40).",
+  "description": "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log; start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player).",
   "before_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-  "after_sha256": "6a5ace3c0c23cf610244561ed58f54729c0004576b333b49edfcd7a39803f0f6",
+  "after_sha256": "33ebff4a59df3d754536e2829301d58fdfad560423b0ff964a3e18add8685c6b",
   "edits": [
     {
       "start": 26,
@@ -54,7 +54,11 @@
         "# NW-ZX300 port r28: the track hand-off and side-button hook (only the modified player gets it).\n",
         "if [ -r /system/vendor/patchman/libpm_apphook.so ]; then\n",
         "    export LD_PRELOAD=\"/system/vendor/patchman/libpm_apphook.so${LD_PRELOAD:+:$LD_PRELOAD}\"\n",
-        "fi\n"
+        "fi\n",
+        "# NW-ZX300 port r41: with /data/sony-peq/runtime/fixed-step-on, Qt advances animations by one 16 ms\n",
+        "# step per frame instead of by the wall clock (modified player only; read at its start, so a reboot\n",
+        "# applies a change). Opt-in until the on-device A/B (frame rate in flicks and fades, timers, screen off).\n",
+        "if [ -e /data/sony-peq/runtime/fixed-step-on ]; then export QSG_FIXED_ANIMATION_STEP=1; fi\n"
       ]
     }
   ]

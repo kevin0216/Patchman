@@ -4,10 +4,54 @@ import "../../targets/nw-zx300/ui/topbar"
 
 // Host test for the ZX300 battery percentage filter (BatteryState.nextPercent).
 // Times are in ms; readings normally arrive every 10 s while the screen is on.
+// r41: and the indicator's charging sweep.
 Item {
     BatteryState {
         id: battery
         smoothUrl: ""
+    }
+    QtObject {
+        id: chargingModel
+        property bool available: true
+        property int percent: 50
+        property bool full: false
+        property bool charging: true
+        property bool screenOn: true
+        function acquire() { }
+        function release() { }
+    }
+    BatteryIndicator { id: indicator; batteryModel: chargingModel; compactMode: true }
+
+    // r41: while charging the fill sweeps in eighths every 300 ms (a Timer: no animation running at
+    // the display rate), back to empty after full; it stops, empty, when charging stops
+    TestCase {
+        name: "BatterySweep"
+        function test_sweep_steps() {
+            verify(indicator.animating)
+            var seen = []
+            var note = function () { seen.push(indicator.sweep) }
+            indicator.sweepChanged.connect(note)
+            wait(3000)
+            indicator.sweepChanged.disconnect(note)
+            verify(seen.length >= 9 && seen.length <= 11, "steps " + seen.length)
+            var wrapped = false
+            for (var i = 0; i < seen.length; i++) {
+                compare(seen[i] * 8, Math.round(seen[i] * 8))
+                if (i === 0) continue
+                if (seen[i] === 0) { compare(seen[i - 1], 1); wrapped = true }
+                else compare(seen[i] - seen[i - 1], 0.125)
+            }
+            verify(wrapped)
+            chargingModel.charging = false
+            verify(!indicator.animating)
+            compare(indicator.sweep, 0)
+            seen = []
+            indicator.sweepChanged.connect(note)
+            wait(700)
+            indicator.sweepChanged.disconnect(note)
+            compare(seen.length, 0)
+            compare(indicator.fillFraction, 0.5)
+        }
     }
 
     TestCase {
