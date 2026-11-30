@@ -177,6 +177,10 @@ Rectangle {
             asynchronous: true
             smooth: true
             clip: true
+            // r42: decoded at the size shown (its height: art is square, a video's thumbnail wide and
+            // cropped to a square), not at the file's: a 1280 x 720 thumbnail was 3.6 MB decoded,
+            // and Sony's app decoded each song's cover just as netplayd started the next song's solve
+            sourceSize.height: 340
         }
     }
     // r39: the digital level meter, a player option (Options ▸ Digital level meter)

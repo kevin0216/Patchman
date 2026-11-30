@@ -126,13 +126,25 @@ pub fn spare_kib() -> Option<u64> {
     Some((get("MemFree:") + get("Cached:") + get("Buffers:")).saturating_sub(get("Shmem:")) + get("SwapFree:") * 2 / 3)
 }
 
-/// Said when QuickJS cannot run or is stopped for memory; playback stops on it.
+/// Said when QuickJS cannot run or is stopped for memory; r42: the player waits for memory and
+/// tries the song again before it stops on it (player.rs wait_for_memory).
 pub const SHORT_OF_MEMORY: &str = "The Walkman is short of memory right now; try this song again in a moment.";
 
-/// The compile peaks at ~42 MB, a solve from bytecode at ~8 MB (on the Walkman); below these
-/// amounts spare they are not started.
+/// The compile peaks at ~42 MB (on the Walkman); below this amount spare it is not started.
 const COMPILE_SPARE_KIB: u64 = 56 * 1024;
-const SOLVE_SPARE_KIB: u64 = 24 * 1024;
+/// r42: what a song's solve needs on top of the low-memory killer's line for its level
+/// (solve_need_kib). The solve itself: QuickJS's heap (~8 MB measured) with the 2.5 MB of bytecode
+/// read into it, its stack and libc: 12 MB. The kernel's free reserve (its watermarks, ~4 MB on
+/// 467 MB) is never handed out, so the cache goes first. And what runs at the same moment, a song
+/// change: Sony's app decoding the new cover (r41's Now Playing: up to 3.7 MB for a 1280 x 720
+/// thumbnail) and netplayd's first stream chunks: 10 MB. On the Walkman (2026-12-01, netplayd.log):
+/// solves started with 58, 61, 64 MB spare ran; one at 56 was killed.
+const SOLVE_PEAK_KIB: u64 = 12 * 1024;
+const KERNEL_RESERVE_KIB: u64 = 4 * 1024;
+const SONG_CHANGE_KIB: u64 = 10 * 1024;
+/// r42: a prefetch (cache.rs) solves only with this much more to spare than a song's solve needs:
+/// it can wait, the song being played cannot
+pub const PREFETCH_EXTRA_KIB: u64 = 16 * 1024;
 /// QuickJS's own heap limits (the compile fits in 64 MB, a solve in 12 MB; measured).
 const COMPILE_LIMIT_KIB: &str = "64000";
 const SOLVE_LIMIT_KIB: &str = "24000";
@@ -153,7 +165,7 @@ fn check_spare(need_kib: u64, what: &str) -> Result<(), String> {
     if cfg!(target_os = "linux") {
         if let Some(k) = spare_kib() {
             if k < need_kib {
-                eprintln!("[netplayd] {what} not started: {} MB spare", k / 1024);
+                eprintln!("[netplayd] {what} not started: {} MB spare, {} MB needed", k / 1024, need_kib / 1024);
                 return Err(SHORT_OF_MEMORY.into());
             }
         }
@@ -161,9 +173,55 @@ fn check_spare(need_kib: u64, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// r42: the cached memory under which this kernel's low-memory killer takes a process at
+/// `oom_score_adj` (KiB): the largest minfree of the levels at or under it
+/// (/sys/module/lowmemorykiller/parameters/minfree and adj, compared with oom_score_adj as they
+/// are; see run_qjs). 32 MB for a solve's 8 on the ZX300 (8192 pages); that if they cannot be read.
+pub fn lmk_line_kib(oom_score_adj: i32) -> u64 {
+    let read = |name: &str| std::fs::read_to_string(format!("/sys/module/lowmemorykiller/parameters/{name}")).unwrap_or_default();
+    lmk_line_from(&read("minfree"), &read("adj"), oom_score_adj).unwrap_or(8192 * 4)
+}
+
+/// minfree (pages) and adj, as the kernel lists them; None if they do not pair up
+pub(crate) fn lmk_line_from(minfree: &str, adj: &str, oom_score_adj: i32) -> Option<u64> {
+    let nums = |s: &str| s.trim().split(',').map(|x| x.trim().parse::<i64>().ok()).collect::<Option<Vec<i64>>>();
+    let (pages, levels) = (nums(minfree)?, nums(adj)?);
+    if pages.is_empty() || pages.len() != levels.len() {
+        return None;
+    }
+    Some(pages.iter().zip(levels.iter()).filter(|(_, a)| **a <= oom_score_adj as i64).map(|(p, _)| (*p).max(0) as u64 * 4).max().unwrap_or(0))
+}
+
+/// r42: the memory a song's solve needs to spare before it starts (KiB): the killer's line for its
+/// level, the solve, the kernel's reserve and a song change's other needs (SOLVE_PEAK_KIB). 58 MB
+/// on the ZX300; r41 started solves from 24 MB, and below ~58 the killer took them.
+pub fn solve_need_kib() -> u64 {
+    static NEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *NEED.get_or_init(|| solve_need_from(lmk_line_kib(SOLVE_OOM_SCORE_ADJ.parse().unwrap_or(8))))
+}
+
+pub(crate) fn solve_need_from(lmk_line_kib: u64) -> u64 {
+    lmk_line_kib + SOLVE_PEAK_KIB + KERNEL_RESERVE_KIB + SONG_CHANGE_KIB
+}
+
+/// r42: whether a song's solve could start now (always on a computer)
+pub fn solve_memory_ok() -> bool {
+    !cfg!(target_os = "linux") || spare_kib().map_or(true, |k| k >= solve_need_kib())
+}
+
+/// r42: whether a prefetch may solve now (cache.rs): a song's need and PREFETCH_EXTRA_KIB more
+pub fn prefetch_memory_ok() -> bool {
+    !cfg!(target_os = "linux") || spare_kib().map_or(true, |k| k >= solve_need_kib() + PREFETCH_EXTRA_KIB)
+}
+
+/// r42: one QuickJS at a time: a prefetch's solve (cache.rs), a song's and the background compile
+/// share the script file and the memory
+static QJS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Run `script` in QuickJS (`--std`) under `limit_kib` and `timeout`, at `oom_score_adj` (always
 /// above Sony's player, so taken first); its standard output.
 fn run_qjs(script: &str, limit_kib: &str, oom_score_adj: &'static str, timeout: Duration, what: &str) -> Result<String, String> {
+    let _one = QJS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = std::env::temp_dir().join(format!("netplay-jsc-{}.js", std::process::id()));
     std::fs::write(&path, script).map_err(|e| format!("{what}: {e}"))?;
     let mut cmd = Command::new(qjs_path());
@@ -268,7 +326,7 @@ pub fn solve(player_id: &str, n: &[String], sig: &[String]) -> Result<(HashMap<S
     if !bc.exists() {
         compile(player_id)?;
     }
-    check_spare(SOLVE_SPARE_KIB, "solver")?;
+    check_spare(solve_need_kib(), "solver")?;
     let script = format!(
         "var f = std.open({bc}, \"rb\"); f.seek(0, std.SEEK_END); var len = f.tell(); f.seek(0, std.SEEK_SET);\n\
          var ab = new ArrayBuffer(len); f.read(ab, 0, len); f.close();\n\
@@ -292,4 +350,43 @@ pub fn solve(player_id: &str, n: &[String], sig: &[String]) -> Result<(HashMap<S
         v[k].as_object().map(|o| o.iter().map(|(a, b)| (a.clone(), b.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default()
     };
     Ok((take("n"), take("sig")))
+}
+
+/// r42: the solve's admission from the kernel's own levels (2026-12-01: a solve started with 56 MB
+/// spare was killed, ones with 58, 61, 64 ran)
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    const MINFREE: &str = "1024,3072,4096,6144,7168,8192,9216,10240,12288\n";
+    const ADJ: &str = "0,1,2,4,6,8,9,12,15\n";
+
+    #[test]
+    fn the_killers_line_for_a_level() {
+        // a solve at 8: taken under 8192 pages (32 MB); the compile at 1000: under 48 MB
+        assert_eq!(lmk_line_from(MINFREE, ADJ, 8), Some(32 * 1024));
+        assert_eq!(lmk_line_from(MINFREE, ADJ, 1000), Some(48 * 1024));
+        assert_eq!(lmk_line_from(MINFREE, ADJ, 12), Some(40 * 1024));   // (2026-11-30: 58 taken at "limit 40960kB")
+        assert_eq!(lmk_line_from(MINFREE, ADJ, 0), Some(4 * 1024));
+        assert_eq!(lmk_line_from(MINFREE, ADJ, -1), Some(0), "below every level: never");
+        assert_eq!(lmk_line_from("1,2", ADJ, 8), None, "lists that do not pair up");
+        assert_eq!(lmk_line_from("", "", 8), None);
+        assert_eq!(lmk_line_from("x", "0", 8), None);
+    }
+
+    #[test]
+    fn a_solve_needs_the_line_and_its_own_room() {
+        let need = solve_need_from(lmk_line_from(MINFREE, ADJ, 8).unwrap());
+        assert_eq!(need, 58 * 1024);
+        // the Walkman's own numbers: 56 MB spare refused (it was killed), 58 and up started
+        for (spare_mb, starts) in [(56u64, false), (57, false), (58, true), (61, true), (64, true), (136, true), (24, false)] {
+            assert_eq!(spare_mb * 1024 >= need, starts, "{spare_mb} MB");
+        }
+        // a prefetch waits for more
+        assert!(need + PREFETCH_EXTRA_KIB > 70 * 1024);
+        // (on a computer every solve may start)
+        if !cfg!(target_os = "linux") {
+            assert!(solve_memory_ok() && prefetch_memory_ok());
+        }
+    }
 }

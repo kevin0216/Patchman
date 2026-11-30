@@ -10,8 +10,8 @@ import "Spectrum.js" as Sp
 // <dir>spectrum-dsp, after DSEE HX and the EQs), else netplayd's (<dir>spectrum, from what it plays):
 // "SEQ L1 … L12", in step with the sound, 30 a second. Each frame here (one timer, about 30 a second
 // as the levels come) draws what came since the last and reads the file again; twice a second when
-// nothing new comes and nothing is left to fall. YouTube's loudness normalisation (netplayd's
-// meterGain) is taken off, as for the digital level meter: what YouTube's players play.
+// nothing new comes and nothing is left to fall. The levels are drawn as they come (r42, owner: r41
+// took YouTube's loudness normalisation, netplayd's meterGain, off them and the level meter's).
 // Nothing at all while the page moves: `frozen` (Now Playing: a panel coming or over it, a finger
 // dragging, Now Playing sliding or the page disabled), and a frame skipped whenever the view has
 // moved or faded since the last (the page's own moves): the picture stays as it was. netplayd
@@ -155,9 +155,18 @@ Item {
         if (source === "spectrum") probed = Date.now()
         readFile("spectrum-dsp", true)
     }
+    // r42: two request objects, opened again for each read (spectrum-dsp, and netplayd's spectrum
+    // when it is not there): Qt 5.3 keeps every XMLHttpRequest whose read fails for good, and these
+    // files come and go (between songs, while a song loads): a new one each read added up to 60 a
+    // second. `readers`: request objects made (tests)
+    property var dspReader: null
+    property var ownReader: null
+    property int readers: 0
     function readFile(name, orElse) {
         reads++
-        var x = new XMLHttpRequest()
+        if (orElse && !dspReader) { dspReader = new XMLHttpRequest(); readers++ }
+        if (!orElse && !ownReader) { ownReader = new XMLHttpRequest(); readers++ }
+        var x = orElse ? dspReader : ownReader
         x.onreadystatechange = function () {
             if (x.readyState !== XMLHttpRequest.DONE || !view) return   // (gone since: its page closed)
             var v = (x.responseText || "").trim().split(" ")
@@ -165,12 +174,10 @@ Item {
             view.source = name
             if (v[0] === view.lastSeq) return
             view.lastSeq = v[0]
-            // YouTube's normalisation off (0 or less); nothing stays nothing
-            var g = view.net ? Math.min(0, view.net.meterGain || 0) : 0
             var f = []
             for (var i = 0; i < Sp.BANDS; i++) {
                 var l = parseInt(v[1 + i], 10)
-                f.push(isNaN(l) ? -81 : Math.max(-81, l + g))
+                f.push(isNaN(l) ? -81 : Math.max(-81, l))
             }
             var q = view.queued
             if (q.length < 8) q.push(f)

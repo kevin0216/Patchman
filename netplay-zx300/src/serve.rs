@@ -15,8 +15,8 @@
 //! Artwork is fetched here because Sony's Qt cannot fetch HTTPS images itself.
 
 use crate::player::{self, Cmd, QItem};
-use crate::{auth, dlna, jsc, library, pair, yt};
-use serde_json::json;
+use crate::{auth, dlna, homecache, jsc, library, pair, yt};
+use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
@@ -51,6 +51,13 @@ fn log(m: &str) {
 #[cfg(test)]
 pub(crate) fn log_for_test(m: &str) {
     log(m)
+}
+
+/// r42: a line only in debug mode (logq.rs): how long Home's versions took
+fn debug_log(m: &str) {
+    if crate::logq::debug() {
+        log(m)
+    }
 }
 
 fn write_atomic(path: &Path, data: &[u8]) {
@@ -144,12 +151,42 @@ impl Art {
 
 /// Artwork for every row of a page, four at a time, within `budget`.
 fn fetch_page_art(art: &Arc<Art>, page: &mut yt::Page, budget: Duration) -> HashMap<String, String> {
+    fetch_art(art, page_art(page), budget)
+}
+
+/// Every artwork URL of a page, each once.
+fn page_art(page: &yt::Page) -> Vec<String> {
     let mut urls: Vec<String> = page.sections.iter().flat_map(|s| s.items.iter().map(|i| i.th.clone())).filter(|u| !u.is_empty()).collect();
     if !page.th.is_empty() {
         urls.push(page.th.clone());
     }
     urls.sort();
     urls.dedup();
+    urls
+}
+
+/// r42: the art files already here for `urls` (none fetched)
+fn art_here(urls: &[String]) -> HashMap<String, String> {
+    urls.iter().filter_map(|u| {
+        let p = Path::new(ui_dir()).join("art").join(format!("{}.jpg", hash(&yt::art_url(u, 120))));
+        p.exists().then(|| (u.clone(), format!("file://{}", p.display())))
+    }).collect()
+}
+
+/// r42: a separate agent for artwork, which keeps up to 4 idle connections to each host for its 4
+/// fetchers. YouTube's client agent keeps 1 (ureq's default), so the other fetchers' connections
+/// were closed after each image and most artwork requests began a new TLS connection to
+/// lh3.googleusercontent.com or i.ytimg.com (on a computer: 15 images 135 ms before, 90 after).
+fn art_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .max_idle_connections_per_host(4)
+        .build()
+}
+
+/// The artwork for `urls`, four at a time in their order, within `budget`.
+fn fetch_art(art: &Arc<Art>, urls: Vec<String>, budget: Duration) -> HashMap<String, String> {
     let work = Arc::new(Mutex::new(VecDeque::from(urls)));
     let done = Arc::new(Mutex::new(HashMap::new()));
     let t0 = Instant::now();
@@ -172,6 +209,106 @@ fn fetch_page_art(art: &Arc<Art>, page: &mut yt::Page, budget: Duration) -> Hash
     }
     let m = done.lock().unwrap().clone();
     m
+}
+
+type Pages = Mutex<HashMap<String, (String, yt::Page)>>;
+
+/// Each row of a page JSON: its local artwork beside its remote URL (`local`, when given) and
+/// whether it is a favourite already (the row's options say so).
+fn mark_rows(v: &mut Value, local: Option<&HashMap<String, String>>, lib: &library::Library) {
+    for s in v.get_mut("sections").and_then(|s| s.as_array_mut()).into_iter().flatten() {
+        for it in s.get_mut("items").and_then(|i| i.as_array_mut()).into_iter().flatten() {
+            if let Some(local) = local {
+                let th = it.get("th").and_then(|t| t.as_str()).unwrap_or("").to_string();
+                it["art"] = json!(local.get(&th).cloned().unwrap_or_default());
+            }
+            let v = it.get("v").and_then(|t| t.as_str()).unwrap_or("");
+            let b = it.get("b").and_then(|t| t.as_str()).unwrap_or("");
+            let key = if !v.is_empty() { format!("v:{v}") } else { format!("b:{b}") };
+            it["fav"] = json!((!v.is_empty() || !b.is_empty()) && lib.is_favorite(&key));
+        }
+    }
+}
+
+/// A page kept for its rows (play, queue-add, fav), under its id.
+fn remember(pages: &Pages, id: &str, what: String, page: yt::Page) {
+    let mut p = pages.lock().unwrap();
+    if p.len() > 24 {
+        let k = p.keys().next().cloned().unwrap_or_default();
+        p.remove(&k);
+    }
+    p.insert(id.to_string(), (what, page));
+}
+
+/// A page as the QML reads it, written as page-ID.json and kept for its rows; r42: `follow`, the
+/// page file its next version goes to (MusicPanel.arrived). Returns what was written.
+#[allow(clippy::too_many_arguments)]
+fn publish_page(page: yt::Page, local: &HashMap<String, String>, lib: &library::Library, pages: &Pages,
+                id: &str, what: &str, arg: &str, follow: Option<&str>) -> Value {
+    let mut v = serde_json::to_value(&page).unwrap_or(json!({}));
+    mark_rows(&mut v, Some(local), lib);
+    v["art"] = json!(local.get(&page.th).cloned().unwrap_or_default());
+    v["id"] = json!(id);
+    v["kind"] = json!(what);
+    v["arg"] = json!(arg);
+    if let Some(f) = follow {
+        v["follow"] = json!(f);
+    }
+    write_atomic(&Path::new(ui_dir()).join(format!("page-{id}.json")), v.to_string().as_bytes());
+    remember(pages, id, format!("{what}:{arg}"), page);
+    v
+}
+
+/// r42: the signed-in account, for the kept Home (homecache.rs): a hash of the session's SAPISID,
+/// "" signed out
+fn who(yt: &yt::Client) -> String {
+    yt.session.lock().unwrap().as_ref().and_then(|s| s.sapisid().0).map(|v| hash(&v)).unwrap_or_default()
+}
+
+/// r42: the kept Home (homecache.rs), with the favourites as they are now, as page-ID.json at once,
+/// marked `cached` and followed by page-<ID>n.json, the fresh Home; that id, or None when no Home is
+/// kept for `key`
+fn kept_home(key: &str, id: &str, lib: &library::Library, pages: &Pages) -> Option<String> {
+    let (mut v, page) = homecache::load(key)?;
+    let next = format!("{id}n");
+    mark_rows(&mut v, None, lib);
+    v["id"] = json!(id);
+    v["kind"] = json!("home");
+    v["arg"] = json!("");
+    v["follow"] = json!(next);
+    v["cached"] = json!(true);
+    write_atomic(&Path::new(ui_dir()).join(format!("page-{id}.json")), v.to_string().as_bytes());
+    remember(pages, id, "home:".into(), page);
+    Some(next)
+}
+
+/// r42: the fresh Home written as soon as the rows on its first screen (homecache::FIRST_ROWS) have
+/// their artwork (within 3 s), with the artwork already here for the rest, followed by
+/// page-<ID>n.json once the rest is fetched: that id, or None when every artwork is here already
+/// (the page is written once, as any other)
+fn home_first_screen(art: &Arc<Art>, page: &yt::Page, lib: &library::Library, pages: &Pages, id: &str) -> Option<String> {
+    let mut local = fetch_art(art, homecache::first_art(page, homecache::FIRST_ROWS), Duration::from_secs(3));
+    let rest: Vec<String> = page_art(page).into_iter().filter(|u| !local.contains_key(u)).collect();
+    let here = art_here(&rest);
+    if here.len() == rest.len() {
+        return None;
+    }
+    local.extend(here);
+    let next = format!("{id}n");
+    publish_page(page.clone(), &local, lib, pages, id, "home", "", Some(&next));
+    Some(next)
+}
+
+/// Signed in: YouTube's current player version (the screen says when the prepared player is out of
+/// date before anything is played) and the account's name for the Sign in row (r24: after a restart
+/// it was only known again after signing in anew)
+fn learn_account(yt: &yt::Client) {
+    let _ = yt.player_id();
+    if yt.account.lock().unwrap().is_empty() {
+        if let Ok(Some(name)) = yt.account() {
+            *yt.account.lock().unwrap() = name;
+        }
+    }
 }
 
 struct Daemon {
@@ -261,16 +398,20 @@ impl Daemon {
                     lib.searched(&arg);
                 }
                 std::thread::spawn(move || {
-                    // signed in: learn YouTube's current player version, so the screen can say
-                    // when the prepared player is out of date before anything is played
-                    if what == "home" && yt.signed_in() {
-                        let _ = yt.player_id();
-                        // the account's name for the Sign in row (r24: after a restart it was only
-                        // known again after signing in anew)
-                        if yt.account.lock().unwrap().is_empty() {
-                            if let Ok(Some(name)) = yt.account() {
-                                *yt.account.lock().unwrap() = name;
-                            }
+                    let t0 = Instant::now();
+                    let mut id = id;
+                    let key = homecache::key(&yt.hl(), &who(&yt));
+                    if what == "home" {
+                        // signed in: the player version and the account's name (r42: beside Home,
+                        // not before it: two of YouTube's answers the page waited for)
+                        if yt.signed_in() {
+                            let yt = yt.clone();
+                            std::thread::spawn(move || learn_account(&yt));
+                        }
+                        // r42: the kept Home at once; the fresh one follows
+                        if let Some(next) = kept_home(&key, &id, &lib, &pages) {
+                            id = next;
+                            debug_log(&format!("home: kept Home in {} ms", t0.elapsed().as_millis()));
                         }
                     }
                     let r = match what.as_str() {
@@ -283,44 +424,32 @@ impl Daemon {
                         "library" => lib.page(&arg).ok_or_else(|| "unknown list".to_string()),
                         _ => Err("unknown page".into()),
                     };
-                    let path = Path::new(ui_dir()).join(format!("page-{id}.json"));
                     match r {
                         Ok(mut page) => {
+                            let fetched = t0.elapsed().as_millis();
+                            // r42: Home first with its first screen's artwork
+                            if what == "home" {
+                                if let Some(next) = home_first_screen(&art, &page, &lib, &pages, &id) {
+                                    id = next;
+                                    debug_log(&format!("home: fetched in {fetched} ms, first screen's artwork in {} ms", t0.elapsed().as_millis()));
+                                }
+                            }
                             // (r41: a whole discography has up to 500 covers: longer, still within the
                             // QML's 30 s with its continuations; covers not fetched by then show
                             // Sony's substitute jacket)
                             let budget = Duration::from_secs(if what == "more" { 10 } else { 6 });
                             let local = fetch_page_art(&art, &mut page, budget);
-                            let mut v = serde_json::to_value(&page).unwrap_or(json!({}));
-                            // add the local artwork beside each row's remote URL
-                            if let Some(secs) = v.get_mut("sections").and_then(|s| s.as_array_mut()) {
-                                for s in secs {
-                                    for it in s.get_mut("items").and_then(|i| i.as_array_mut()).into_iter().flatten() {
-                                        let th = it.get("th").and_then(|t| t.as_str()).unwrap_or("").to_string();
-                                        it["art"] = json!(local.get(&th).cloned().unwrap_or_default());
-                                        // a favourite already (the row's options say so)
-                                        let v = it.get("v").and_then(|t| t.as_str()).unwrap_or("");
-                                        let b = it.get("b").and_then(|t| t.as_str()).unwrap_or("");
-                                        let key = if !v.is_empty() { format!("v:{v}") } else { format!("b:{b}") };
-                                        it["fav"] = json!((!v.is_empty() || !b.is_empty()) && lib.is_favorite(&key));
-                                    }
-                                }
+                            let (rows, arts) = (page.sections.iter().map(|s| s.items.len()).sum::<usize>(), local.len());
+                            let v = publish_page(page, &local, &lib, &pages, &id, &what, &arg, None);
+                            if what == "home" {
+                                homecache::save(&key, &v);
+                                debug_log(&format!("home: fetched in {fetched} ms, {rows} rows, {arts} artwork in {} ms", t0.elapsed().as_millis()));
                             }
-                            v["art"] = json!(local.get(&page.th).cloned().unwrap_or_default());
-                            v["id"] = json!(id);
-                            v["kind"] = json!(what);
-                            v["arg"] = json!(arg);
-                            write_atomic(&path, v.to_string().as_bytes());
-                            let mut p = pages.lock().unwrap();
-                            if p.len() > 24 {
-                                let k = p.keys().next().cloned().unwrap_or_default();
-                                p.remove(&k);
-                            }
-                            p.insert(id, (format!("{what}:{arg}"), page));
                             art.prune();
                         }
                         Err(e) => {
                             log(&format!("page {what}: {e}"));
+                            let path = Path::new(ui_dir()).join(format!("page-{id}.json"));
                             write_atomic(&path, json!({ "id": id, "kind": what, "arg": arg, "error": e }).to_string().as_bytes());
                         }
                     }
@@ -524,6 +653,8 @@ impl Daemon {
             "autoplay" => {
                 let on = a(1) != "off";
                 self.sh.autoplay.store(on, Ordering::SeqCst);
+                // r42: at once: its suggestions into the queue, or its songs out of it (player.rs)
+                let _ = self.tx.send(Cmd::Autoplay(on));
                 let mut c = conf_read();
                 c.insert("autoplay".into(), if on { "on".into() } else { "off".into() });
                 conf_write(&c);
@@ -553,6 +684,7 @@ impl Daemon {
                 *self.yt.session.lock().unwrap() = None;
                 self.yt.account.lock().unwrap().clear();
                 self.yt.reset_ids();
+                homecache::forget();     // r42: the account's Home is not kept
                 log("signed out");
             }
             "dlna" => {
@@ -605,6 +737,7 @@ impl Daemon {
                                 s.1 = format!("file://{}", p.display());
                             }
                         }
+                        art.prune();   // (r42: each song's artwork counts too: /tmp is RAM)
                     });
                 }
             }
@@ -614,6 +747,13 @@ impl Daemon {
         v["artf"] = json!(local);
         v["dlna"] = json!(self.dlna.enabled.load(Ordering::SeqCst));
         v["autoplay"] = json!(self.sh.autoplay.load(Ordering::SeqCst));
+        // r42: the queue's songs kept (cache.rs), and playback waiting for the network
+        v["cacheMb"] = json!(self.sh.cache.cap_mb());
+        let (songs, mb) = self.sh.cache.stats();
+        v["cacheSongs"] = json!(songs);
+        v["cacheUsedMb"] = json!(mb);
+        v["caching"] = json!(self.sh.cache.busy());   // (the status bar's activity mark)
+        v["buffering"] = json!(st.st == "playing" && crate::http::stalled());
         v["lang"] = json!(self.yt.hl());
         v["meter"] = json!(crate::output::METER.load(Ordering::SeqCst));
         v["display"] = json!(crate::spectrum::display());   // r41
@@ -633,6 +773,22 @@ impl Daemon {
             None => json!({ "active": false, "url": "", "code": "", "step": if self.pair_err.lock().unwrap().is_empty() { "" } else { "error" }, "status": self.pair_err.lock().unwrap().clone() }),
         };
         v.to_string()
+    }
+}
+
+/// r42: page-N.json files older than `age`: the QML reads a page within 30 s of asking for it (and
+/// keeps what it read), so they are only taking RAM by then (/tmp/patchman-net is tmpfs)
+fn prune_pages(dir: &Path, age: Duration) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name();
+        let n = n.to_string_lossy();
+        if !(n.starts_with("page-") && n.ends_with(".json")) {
+            continue;
+        }
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(false, |a| a >= age);
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
     }
 }
 
@@ -669,10 +825,25 @@ pub fn run() {
     }
     let yt = Arc::new(yt::Client::new());
     let (tx, rx) = std::sync::mpsc::channel();
-    let sh = player::spawn(yt.clone(), rx, tx.clone());
     let conf = conf_read();
+    // r42: the queue's songs kept on the Walkman's storage (cache.rs), always, as far as the storage
+    // has room (owner: no switch; netplay.conf cache_mb=N sets the size, 512 MB by default), emptied
+    // at each start; and the next songs fetched ahead. A cache=off saved by the first r42 builds' Up
+    // next switch is dropped.
+    let cache = Arc::new(crate::cache::AudioCache::from_env());
+    if conf.contains_key("cache") {
+        let mut c = conf.clone();
+        c.remove("cache");
+        conf_write(&c);
+    }
+    if let Some(mb) = conf.get("cache_mb").and_then(|m| m.parse::<u64>().ok()) {
+        cache.set_cap_mb(mb);
+    }
+    cache.start();
+    let sh = player::spawn_with(yt.clone(), rx, tx.clone(), cache);
+    crate::cache::spawn_prefetch(yt.clone(), sh.clone());
     let dl = dlna::spawn(tx.clone(), sh.clone(), crate::NAME, conf.get("dlna").map(String::as_str) != Some("off"));
-    let art = Arc::new(Art { agent: yt.agent().clone() });
+    let art = Arc::new(Art { agent: art_agent() });
     // Signed in with a prepared player not yet compiled (for instance after an update): compile it
     // in the background once the Walkman has settled and memory allows, so that the first song
     // does not have to (the compile peaks at ~42 MB; right after start-up it was stopped for memory)
@@ -746,6 +917,9 @@ pub fn run() {
     write_atomic(&ui.join("state.json"), last.as_bytes());
     let mut last_write = Instant::now();
     let mut recorded_seq = 0u64;
+    // r42: page files the QML has read go after a while (/tmp is RAM; every page opened left one)
+    prune_pages(ui, Duration::from_secs(300));
+    let mut pruned = Instant::now();
     // r27: awake while a computer is connected. With the screen off and no wake lock, the
     // Walkman's autosleep suspends even on USB, and suspending turns the USB PHY off ("PHY off",
     // the gadget's adb and mass storage disabled, icx_usbconn DISCONNECT): the computer lost the
@@ -767,6 +941,10 @@ pub fn run() {
         if p.revents & libc::POLLIN != 0 {
             let mut buf = [0u8; 4096];
             while unsafe { libc::read(ino, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) } > 0 {}
+        }
+        if pruned.elapsed() >= Duration::from_secs(60) {
+            pruned = Instant::now();
+            prune_pages(ui, Duration::from_secs(300));
         }
         // commands, oldest first
         let mut cmds: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(ui)
@@ -983,5 +1161,130 @@ mod album_artist_tests {
         for n in ["1989s", "12", "3000", "Ado", "20260"] {
             assert!(!yt::is_year(n), "{n}");
         }
+    }
+}
+
+/// r42: Home at once from the kept one, then the fresh Home once its first screen has its artwork,
+/// then with all of it: each version names the file the next one goes to (`follow`), and each is
+/// kept for playing its rows
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    /// this test run's own UI folder (NETPLAY_UI), with its art/ folder
+    fn test_ui() -> &'static str {
+        if std::env::var_os("NETPLAY_UI").is_none() {
+            std::env::set_var("NETPLAY_UI", std::env::temp_dir().join(format!("netplay-ui-{}", std::process::id())));
+        }
+        let _ = std::fs::create_dir_all(Path::new(ui_dir()).join("art"));
+        ui_dir()
+    }
+
+    fn read(id: &str) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(Path::new(ui_dir()).join(format!("page-{id}.json"))).unwrap()).unwrap()
+    }
+
+    fn home(rows: usize) -> yt::Page {
+        let items = (0..rows).map(|i| yt::Item { k: "song".into(), t: format!("Song {i}"), s: "Artist".into(),
+                                                  th: format!("https://lh3.example/art{i}=w60-h60"), v: format!("vid{i}"), ..Default::default() }).collect();
+        yt::Page { title: "Home".into(), sections: vec![yt::Section { title: "Quick picks".into(), items, more: String::new() }], ..Default::default() }
+    }
+
+    /// the artwork file for row `i` of `home`, as if fetched before
+    fn have_art(i: usize) {
+        let u = yt::art_url(&format!("https://lh3.example/art{i}=w60-h60"), 120);
+        std::fs::write(Path::new(ui_dir()).join("art").join(format!("{}.jpg", hash(&u))), [0u8; 64]).unwrap();
+    }
+
+    #[test]
+    fn kept_home_at_once_then_the_first_screen_then_all() {
+        let _one = homecache::test_file();
+        test_ui();
+        let (lib, pages) = (library::Library::load(), Mutex::new(HashMap::new()));
+        let key = homecache::key("en", "");
+        // nothing kept: nothing at once
+        assert!(kept_home(&key, "p1x1", &lib, &pages).is_none());
+        // the first screen's artwork here, a row's further down not yet: the page is written now,
+        // following on to the next file
+        let page = home(12);
+        for i in 0..homecache::FIRST_ROWS {
+            have_art(i);
+        }
+        let art = Arc::new(Art { agent: art_agent() });
+        let next = home_first_screen(&art, &page, &lib, &pages, "p1x1").expect("written early");
+        assert_eq!(next, "p1x1n");
+        let v = read("p1x1");
+        assert_eq!(v["follow"], "p1x1n");
+        assert_eq!(v["kind"], "home");
+        assert!(v["sections"][0]["items"][0]["art"].as_str().unwrap().starts_with("file://"));
+        assert_eq!(v["sections"][0]["items"][11]["art"], "");
+        assert!(pages.lock().unwrap().contains_key("p1x1"), "its rows play");
+        // the last version (all the artwork): kept for the next first open
+        for i in 0..12 {
+            have_art(i);
+        }
+        assert!(home_first_screen(&art, &page, &lib, &pages, "p2x2").is_none(), "all here: written once");
+        let local = fetch_page_art(&art, &mut page.clone(), Duration::from_secs(1));
+        assert_eq!(local.len(), 12);
+        let v = publish_page(page, &local, &lib, &pages, "p1x1n", "home", "", None);
+        assert!(v.get("follow").is_none());
+        homecache::save(&key, &v);
+        // the next Home request: the kept Home at once, marked as such, its rows playable, the fresh
+        // one to follow
+        let next = kept_home(&key, "p3x3", &lib, &pages).expect("kept");
+        assert_eq!(next, "p3x3n");
+        let v = read("p3x3");
+        assert_eq!((v["id"].as_str(), v["follow"].as_str(), v["cached"].as_bool()), (Some("p3x3"), Some("p3x3n"), Some(true)));
+        assert!(v.get("key").is_none());
+        assert_eq!(v["sections"][0]["items"].as_array().unwrap().len(), 12);
+        assert_eq!(pages.lock().unwrap().get("p3x3").map(|p| p.1.sections[0].items[3].v.clone()), Some("vid3".into()));
+        // another language: not that Home
+        assert!(kept_home(&homecache::key("ja", ""), "p4x4", &lib, &pages).is_none());
+        homecache::forget();
+        let _ = std::fs::remove_dir_all(ui_dir());
+    }
+
+    /// What the first Home costs, from a computer, against YouTube Music itself (network; signed
+    /// out; by hand, one process per run so that nothing is warm):
+    ///   NETPLAY_ART=r41 cargo test --release --offline --locked -- --ignored --nocapture first_home_timing
+    ///   NETPLAY_ART=r42 cargo test --release --offline --locked -- --ignored --nocapture first_home_timing
+    /// r41: every row's artwork with the client's agent (one idle connection per host), then the page;
+    /// r42: the first screen's artwork with art_agent(), the page, then the rest; pooled: r41's way
+    /// with art_agent().
+    #[test]
+    #[ignore]
+    fn first_home_timing() {
+        let ui = test_ui();
+        let _ = std::fs::remove_dir_all(Path::new(ui).join("art"));
+        let _ = std::fs::create_dir_all(Path::new(ui).join("art"));
+        let yt = yt::Client::new();
+        let t = Instant::now();
+        let page = yt.home().expect("YouTube Music's Home");
+        let fetched = t.elapsed().as_millis();
+        let rows: usize = page.sections.iter().map(|s| s.items.len()).sum();
+        let urls = page_art(&page);
+        let t = Instant::now();
+        let _ = serde_json::to_string(&page).unwrap();
+        let json_us = t.elapsed().as_micros();
+        let mode = std::env::var("NETPLAY_ART").unwrap_or_default();
+        println!("TIMING home: {} sections, {rows} rows, {} artwork; fetched and read in {fetched} ms; page JSON in {json_us} us",
+                 page.sections.len(), urls.len());
+        let t = Instant::now();
+        if mode == "r41" || mode == "pooled" {
+            // (pooled: r41's one batch with art_agent(): the agent's part alone)
+            let art = Arc::new(Art { agent: if mode == "r41" { yt.agent().clone() } else { art_agent() } });
+            let got = fetch_art(&art, urls.clone(), Duration::from_secs(6));
+            println!("TIMING {mode} artwork: {} of {} in {} ms (the page waited for this)", got.len(), urls.len(), t.elapsed().as_millis());
+        } else {
+            let art = Arc::new(Art { agent: art_agent() });
+            let first = homecache::first_art(&page, homecache::FIRST_ROWS);
+            let got = fetch_art(&art, first.clone(), Duration::from_secs(3));
+            println!("TIMING r42 first screen: {} of {} in {} ms (the page is written then)", got.len(), first.len(), t.elapsed().as_millis());
+            let got = fetch_art(&art, urls.clone(), Duration::from_secs(6));
+            println!("TIMING r42 all artwork: {} of {} in {} ms", got.len(), urls.len(), t.elapsed().as_millis());
+        }
+        let bytes: u64 = std::fs::read_dir(Path::new(ui).join("art")).into_iter().flatten().flatten()
+            .filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+        println!("TIMING artwork files: {} KiB", bytes / 1024);
     }
 }

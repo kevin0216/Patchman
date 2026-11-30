@@ -147,7 +147,9 @@ Item {
         property bool isHighGain: false
     }
 
-    // a stand-in for Sony's library grid (qrc:/components/LibraryIcon.qml after the r16 edit)
+    // a stand-in for Sony's library grid (qrc:/components/LibraryIcon.qml after the r16 edit; r42:
+    // Sony's drag state, its touch area `loc` as swipeArea, and its signals; tst_screens has the
+    // real grid)
     Item {
         id: fakeGrid
         width: 480
@@ -155,6 +157,17 @@ Item {
         property int extraCount: 0
         property int baseCount: 0
         property int bound: 0
+        signal touchAt(int index)
+        signal iconMove(int from, int to)
+        signal iconMoveEnd()
+        property bool iconAnimation: false
+        property int pageIndex: 0
+        property int delegateCurrentId: -1
+        property int delegatePagingId: -1
+        property QtObject swipeArea: QtObject { property int pressedId: -1 }
+        readonly property int icon_move_duration: 300
+        readonly property int columnCount: 2
+        readonly property int rowCount: 4
         readonly property int iconCountPerPage: 8
         readonly property int cellWidth: 240
         readonly property int cellHeight: 100
@@ -340,20 +353,66 @@ Item {
         }
 
         function test_5_tiles() {
-            var t = tilesComponent.createObject(fakeGrid)
+            put("home-tiles.json", "")
+            var t = tilesComponent.createObject(fakeGrid, { stateUrl: dir + "home-tiles.json" })
             t.attach(fakeGrid)
             compare(fakeGrid.extraCount, 2)
             verify(fakeGrid.bound > 0)
             tryCompare(t, "backColor", "#d0d0d0", 2000)
+            tryVerify(function () { return t.reader.readyState === XMLHttpRequest.DONE }, 2000)
             var music = findChild(t, "patchmanNetTile_music")
             var dlna = findChild(t, "patchmanNetTile_dlna")
             // after Sony's five tiles: cells 5 and 6 of the first page
+            compare(t.slots, [5, 6])
             compare(music.x, 240)
             compare(music.y, 200)
             compare(dlna.x, 0)
             compare(dlna.y, 300)
-            mouseClick(dlna, 60, 44)
+            // r42: Sony's grid asks the tiles what is in each cell (its touch area is Sony's)
+            compare(t.at(250, 210), 5)
+            compare(t.at(10, 450), -1)
+            compare(t.get(6).id, t.firstId + 1)
+            compare(t.get(6).selected_file_name, t.imageDir + "net_receiver_pressed.png")
+            compare(t.get(2).id, 2)
+            t.touch(6)
             compare(fakeGrid.opened, "dlna")
+            var touched = -1
+            var f = function (i) { touched = i }
+            fakeGrid.touchAt.connect(f)
+            t.touch(2)
+            compare(touched, 2)
+            // pressed: Sony's press on the cell; lifted (Sony's drag, or a page's flying copy): hidden
+            fakeGrid.swipeArea.pressedId = t.firstId
+            verify(music.pressed)
+            fakeGrid.swipeArea.pressedId = -1
+            fakeGrid.delegateCurrentId = t.firstId + 1
+            verify(!dlna.visible)
+            // YouTube Music to the first cell: Sony's tiles keep their order (no iconMove)
+            var moves = []
+            var mv = function (a, b) { moves.push([a, b]) }
+            fakeGrid.iconMove.connect(mv)
+            t.move(5, 0)
+            compare(t.slots, [0, 6])
+            compare(t.slotOf(0), 1)
+            compare(t.slotOf(4), 5)
+            compare(t.sonyIndex(1), 0)
+            compare(moves.length, 0)
+            // Sony's fifth tile (cell 5) over it: Sony's move, from Sony's row 4 to 0
+            t.move(5, 0)
+            compare(moves, [[4, 0]])
+            compare(t.slots, [1, 6])
+            t.touch(2)
+            compare(touched, 1)
+            t.moveEnd()
+            fakeGrid.delegateCurrentId = -1
+            tryVerify(function () { return t.writer && t.writer.readyState === XMLHttpRequest.DONE }, 2000)
+            fakeGrid.touchAt.disconnect(f)
+            fakeGrid.iconMove.disconnect(mv)
+            t.destroy()
+            // the next start reads them back
+            t = tilesComponent.createObject(fakeGrid, { stateUrl: dir + "home-tiles.json" })
+            t.attach(fakeGrid)
+            tryCompare(t, "slots", [1, 6], 2000)
             t.destroy()
         }
 
@@ -1795,6 +1854,51 @@ Item {
             verify(!menu.visible)
         }
 
+        // r42 (owner: "Power Menu should be system wide"): Sony's main window (0x611889) loads the menu
+        // with a Loader after its dialog layer, `dialog` bound to the layer's host, as make-patches.py's
+        // POWER_MENU_HOOK writes it; it is not a child of the host any more, and not NetHome's
+        function test_33_power_menu_system_wide() {
+            var win = Qt.createQmlObject('import QtQuick 2.3\nItem {\nwidth: 480; height: 800\nz: 1000\n'
+                + 'Loader {\nid: loader\nobjectName: "dialogLayer"\nanchors.fill: parent\nsourceComponent: Component {\nItem {\n'
+                + 'signal accepted()\nsignal rejected()\nproperty string top_message: ""\nproperty string bottom_message: ""\n'
+                + 'state: "NoneDialog"\nstates: [State { name: "NoneDialog" }, State { name: "OkCancelDialog" }]\n'
+                + 'Item {\nproperty string source: "qrc:/components/dialog/OkCancelDialog.qml"\nproperty var item: sonyBox\n'
+                + 'Item { id: sonyBox; objectName: "sonyBox"; anchors.fill: parent }\n}\n}\n}\n}\n'
+                + 'Loader {\nobjectName: "powerMenuLoader"\nanchors.fill: parent\nsource: "' + Qt.resolvedUrl("net/PowerMenu.qml") + '"\n'
+                + 'onLoaded: item.dialog = Qt.binding(function () { return loader.item })\n}\n}\n', root)
+            leftovers = [win]
+            var host = findChild(win, "dialogLayer").item
+            var menu = findChild(win, "powerMenuLoader").item
+            verify(host !== null && menu !== null)
+            compare(menu.dialog, host)
+            compare(menu.width, 480)
+            compare(menu.height, 800)
+            menu.powerText = "Power off? (Sony's text)"
+            menu.hookCmd = dir + "hook-cmd"
+            var sonyBox = findChild(host, "sonyBox")
+            host.bottom_message = "Something else?"
+            host.state = "OkCancelDialog"
+            verify(!menu.visible)
+            verify(sonyBox.visible)
+            host.state = "NoneDialog"
+            host.top_message = "Power off? (Sony's text)"
+            host.bottom_message = ""
+            host.state = "OkCancelDialog"
+            verify(menu.visible)
+            verify(!sonyBox.visible)
+            var spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "accepted" }', root)
+            spy.target = host
+            leftovers.push(spy)
+            findChild(menu, "patchmanPowerMenu_off").clicked(null)
+            compare(spy.count, 1)
+            put("hook-cmd", "")
+            findChild(menu, "patchmanPowerMenu_restart").clicked(null)
+            tryVerify(function () { fetch("hook-cmd"); return files["hook-cmd"] === "reboot\n" }, 3000)
+            host.state = "NoneDialog"
+            verify(!menu.visible)
+            verify(sonyBox.visible)
+        }
+
         // r39: Library from the page over Home, as Library from Sony's own lists (filmed on the player):
         // the page fades out to black (100 ms), the screen stays black, then Home is there at once
         // (about 230 ms after the tap); opened again meanwhile, the page is whole at once
@@ -2562,7 +2666,6 @@ Item {
             leftovers = [p, net]
             tryCompare(net, "installed", true, 3000)
             net.sent = 0
-            p.keyboardMode = "sony"
             p.shown()
             tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
             var id = files["cmd.0"].split("\n")[1]
@@ -2585,8 +2688,8 @@ Item {
             tryVerify(function () { var c = cmd(2); return c !== undefined && c.indexOf("\nsearch\nblinding lights\n") > 0 }, 3000)
             answer(2, "search", "blinding lights", results)
             compare(p.pages.length, 3)
-            compare(p.rows[0].type, "query")
-            compare(p.rows[1].type, "h")
+            // (r42: the search pinned over the results, not their first row: test_68)
+            compare(p.rows[0].type, "h")
             var field = findAll(p, "patchmanNetEditSearch")[0]
             verify(field !== undefined)
             field.clicked(null)
@@ -2608,13 +2711,12 @@ Item {
             tryVerify(function () { var c = cmd(3); return c !== undefined && c.indexOf("\nsearch\nblinding lights live\n") > 0 }, 3000)
             compare(p.pages.length, 3)
             answer(3, "search", "blinding lights live", results)
-            // the Zhuyin keyboard opens with it too
-            p.keyboardMode = "zhuyin"
+            // again (r42: whichever keyboard Sony's popup shows, ui/search/PopupKeyboards.qml)
             p.editSearch()
-            verify(p.zhuyin !== null)
-            compare(p.zhuyin.text, "blinding lights live")
-            p.zhuyin.accepted("blinding lights")
-            verify(p.zhuyin === null)
+            verify(p.ime !== null)
+            compare(p.ime.initInputContent, "blinding lights live")
+            p.ime.okButtonClicked("blinding lights")
+            verify(p.ime === null)
             tryVerify(function () { var c = cmd(4); return c !== undefined && c.indexOf("\nsearch\nblinding lights\n") > 0 }, 3000)
             compare(p.pages.length, 3)
             answer(4, "search", "blinding lights", results)
@@ -2622,7 +2724,6 @@ Item {
             verify(!p.back())
             compare(p.page.arg, "searches")
             // New search there: an empty keyboard, and its results after the history
-            p.keyboardMode = "sony"
             findAll(p, "patchmanNetNewSearch")[0].clicked(null)
             verify(p.ime !== null)
             compare(p.ime.initInputContent, "")
@@ -3129,9 +3230,9 @@ Item {
             feeder.stop()
         }
 
-        // r41: YouTube's loudness normalisation (netplayd's meterGain) off the spectrum and the
-        // digital level meter, whichever file they read; silence stays empty; none for DLNA
-        function test_67_meter_gain() {
+        // r42 (owner: revert r41's gain): the spectrum and the digital level meter show the levels as
+        // they come, whatever netplayd's meterGain (YouTube's loudness normalisation) says
+        function test_67_meter_levels_as_they_come() {
             clearCmds()
             put("spectrum", "")
             put("spectrum-dsp", "")
@@ -3142,7 +3243,6 @@ Item {
             var p = musicComponent.createObject(root, { net: net })
             leftovers = [p, net]
             tryCompare(net, "installed", true, 3000)
-            compare(net.meterGain, -7.2)
             p.showNow = true
             var np = findChild(p, "patchmanNetNowPlaying")
             tryCompare(np, "y", 0, 2000)
@@ -3150,21 +3250,205 @@ Item {
             tryVerify(function () { return view.visible && view.analyzer }, 3000)
             var a = view.analyzer
             put("spectrum-dsp", "11 -3 -81 -10 -81 -81 -81 -81 -81 -81 -81 -81 -81\n")
-            tryVerify(function () { return a.peakholdIndexList[0] === Sp.segment(10.2) }, 3000)   // -3 dB - 7.2
+            tryVerify(function () { return a.peakholdIndexList[0] === Sp.segment(3) }, 3000)    // -3 dB as it is
             compare(a.peakholdIndexList[1], 31)                 // nothing stays nothing
-            compare(a.peakholdIndexList[2], Sp.segment(17.2))
+            compare(a.peakholdIndexList[2], Sp.segment(10))
             // the digital level meter the same
             put("state.json", stateJson({ st: "playing", src: "yt", display: "meter", meterGain: -7.2 }))
             var meter = findChild(p, "patchmanNetMeter")
             tryVerify(function () { return meter.visible }, 3000)
-            tryVerify(function () { return Math.abs(meter.levelLeft + 13.2) < 0.3 && Math.abs(meter.levelRight + 19.2) < 0.3 }, 3000)
+            tryVerify(function () { return Math.abs(meter.levelLeft + 6) < 0.3 && Math.abs(meter.levelRight + 12) < 0.3 }, 3000)
             put("level", "-100.0 -100.0\n")
             tryVerify(function () { return meter.levelLeft <= -99.9 && meter.levelRight <= -99.9 }, 5000)
-            // DLNA: as it is
-            put("state.json", stateJson({ st: "playing", src: "url", display: "meter" }))
-            tryCompare(net, "meterGain", 0, 3000)
-            put("level", "-5.0 -5.0\n")
-            tryVerify(function () { return Math.abs(meter.levelLeft + 5) < 0.3 }, 3000)
+        }
+
+        // r42: a page netplayd answers for, `rows` songs in one section
+        function songsPage(id, kind, arg, rows, extra) {
+            var items = []
+            for (var i = 0; i < rows; i++) items.push({ k: "song", t: "Song " + i, s: "Artist " + i, th: "", art: "", v: "vid" + i })
+            var pg = { id: id, kind: kind, arg: arg, title: arg, sections: [{ title: "Songs", items: items }] }
+            for (var k in extra) pg[k] = extra[k]
+            return JSON.stringify(pg)
+        }
+
+        // r42: a search's results under "Search Result", the search pinned over them as Sony's text
+        // field: it stays put while the results scroll under it, and a tap opens the keyboard with
+        // the search in it; elsewhere there is none and the list starts under the title
+        function test_68_search_field_pinned() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            var title = findChild(p, "patchmanNetMusicTitle")
+            var field = findChild(p, "patchmanNetSearchField")
+            var list = findChild(p, "patchmanNetMusicList")
+            verify(!field.visible)
+            compare(list.y, title.y + title.height)
+            p.search("blinding lights")
+            tryVerify(function () { var c = cmd(1); return c !== undefined && c.indexOf("\nsearch\nblinding lights\n") > 0 }, 3000)
+            var sid = files["cmd.1"].split("\n")[1]
+            // (the field is there while the results load, too)
+            verify(field.visible)
+            put("page-" + sid + ".json", songsPage(sid, "search", "blinding lights", 20))
+            tryVerify(function () { return p.page && !p.page.loading && p.page.kind === "search" }, 4000)
+            compare(title.titleText, "Search Result")
+            compare(findChild(p, "patchmanNetSearchFieldText").text, "blinding lights")
+            verify(field.visible)
+            compare(field.y, title.y + title.height)
+            compare(list.y, field.y + field.height)
+            // the results start with their first label, under the field
+            compare(p.rows[0].type, "h")
+            verify(list.contentHeight > list.height)
+            var at = field.mapToItem(p, 0, 0).y
+            list.contentY = 600
+            wait(50)
+            compare(field.mapToItem(p, 0, 0).y, at)
+            verify(field.visible)
+            verify(field.z > list.z)
+            // flicked by a finger too
+            mouseDrag(list, 240, 400, 0, -300)
+            tryVerify(function () { return !list.moving }, 3000)
+            compare(field.mapToItem(p, 0, 0).y, at)
+            // a tap: the keyboard with the search in it, to edit it
+            mouseClick(field, 240, 40)
+            verify(p.ime !== null)
+            verify(p.editing)
+            compare(p.ime.initInputContent, "blinding lights")
+            p.ime.cancelButtonClicked()
+            verify(p.ime === null)
+            // the titles: Sony's translation has no such title (the table's)
+            Tr.force("zh_TW")
+            compare(NetText.t("Search Result"), "搜尋結果")
+            Tr.force("ja")
+            compare(NetText.t("Search Result"), "検索結果")
+            Tr.force("")
+            // Back: Home, no field
+            verify(!p.back())
+            compare(p.page.kind, "home")
+            verify(!field.visible)
+            compare(list.y, title.y + title.height)
+        }
+
+        // r42: Home at once from netplayd's kept Home (`cached`, `follow`), then its fresh versions in
+        // its place: the list stays where it is, a row changed meanwhile does not stop them, one that
+        // failed leaves the page (stale); the sign-in view is made when it first opens
+        function test_69_home_follow_ups() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            compare(findChild(p, "patchmanNetSignIn"), null)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", songsPage(id, "home", "", 12, { cached: true, follow: id + "n" }))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            verify(p.page.cached)
+            compare(p.page.title, "YouTube Music")
+            compare(p.pages.length, 1)
+            var list = findChild(p, "patchmanNetMusicList")
+            list.contentY = 250
+            // a row's favourite changed meanwhile (the page copied in place)
+            p.showOptions(0, 0)
+            p.chooseOption("fav")
+            verify(p.page.sections[0].items[0].fav)
+            // the fresh Home, first artwork: in its place, the list where it was
+            put("page-" + id + "n.json", songsPage(id + "n", "home", "", 14, { follow: id + "nn" }))
+            tryVerify(function () { return p.page.id === id + "n" }, 4000)
+            compare(p.pages.length, 1)
+            verify(!p.page.cached)
+            compare(p.page.title, "YouTube Music")
+            compare(p.rows.length, 4 + 1 + 14)
+            compare(list.contentY, 250)
+            // a later version while the list is flicked: it waits for the list to stop (the flick is not
+            // cut short), then takes Home's place where the list stopped
+            list.contentY = 0
+            list.flick(0, -4000)
+            verify(list.moving)
+            put("page-" + id + "nn.json", songsPage(id + "nn", "home", "", 60, { follow: id + "nnn" }))
+            tryVerify(function () { return p.held !== null }, 2000)
+            compare(p.page.id, id + "n")
+            verify(list.moving)
+            tryVerify(function () { return !list.moving }, 8000)
+            compare(p.page.id, id + "nn")
+            compare(p.held, null)
+            var stopped = list.contentY
+            verify(stopped > 0)
+            // with all its artwork, while an album's page is open over it: Home in its place under it,
+            // the album's page as it was
+            p.load("browse", "MPREb_X", "Album X")
+            compare(p.pages.length, 2)
+            put("page-" + id + "nnn.json", songsPage(id + "nnn", "home", "", 60, { follow: id + "nnnn" }))
+            tryVerify(function () { return p.pages[0].id === id + "nnn" }, 4000)
+            compare(p.pages.length, 2)
+            verify(p.page.loading)
+            compare(p.page.arg, "MPREb_X")
+            // a later version that failed: Home stays, marked stale (read again once Wi-Fi is back)
+            put("page-" + id + "nnnn.json", JSON.stringify({ id: id + "nnnn", kind: "home", error: "timed out" }))
+            tryVerify(function () { return p.pages[0].stale === true }, 4000)
+            compare(p.pages[0].id, id + "nnn")
+            verify(!p.pages[0].error)
+            // the sign-in view: made now
+            p.showSignIn = true
+            verify(findChild(p, "patchmanNetSignIn") !== null)
+            verify(findChild(p, "patchmanNetSignIn").visible)
+            compare(findChild(p, "patchmanNetSignIn").net, net)
+            p.showSignIn = false
+            verify(!findChild(p, "patchmanNetSignIn").visible)
+        }
+
+        // r42: the YouTube Music page compiled in the background (warm) and kept; a tap while it is
+        // still being compiled opens it once it is ready, on the screen it was tapped on only
+        function test_70_page_compiled_before_the_tap() {
+            put("state.json", stateJson({ st: "stopped" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            put("net-diag-70.txt", "")
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag-70.txt",
+                                                       screenControllerOverride: fakeScreens, warmDelay: 0, diagOn: true })
+            leftovers = [h]
+            compare(h.compiled["MusicPanel.qml"], undefined)
+            h.warm("MusicPanel.qml")
+            var c = h.compiled["MusicPanel.qml"]
+            verify(c !== undefined)
+            tryCompare(c, "status", Component.Ready, 3000)
+            // the tap makes it from the kept component
+            h.openPanel("music")
+            verify(h.isOpen)
+            compare(h.panel.objectName, "patchmanNetMusic")
+            compare(h.compiled["MusicPanel.qml"], c)
+            h.closePanel()
+            verify(!h.isOpen)
+            // tapped while compiling: nothing yet, then the page once it is ready
+            var compiling = Qt.createQmlObject('import QtQuick 2.3; QtObject { property int status: Component.Loading }', root)
+            h.openedOn = "MusicPlayerTop"
+            h.openWhenReady("music", false, compiling)
+            verify(!h.isOpen)
+            compiling.status = Component.Ready
+            verify(h.isOpen)
+            // (the open's times in the diagnostics: made, and how long the tap waited)
+            tryVerify(function () { fetch("net-diag-70.txt"); var d = files["net-diag-70.txt"] || ""
+                                    return d.indexOf("open music (made in ") >= 0 && d.indexOf("open music: waited ") >= 0 }, 3000)
+            h.closePanel()
+            // Sony went elsewhere meanwhile: not opened over it
+            compiling.status = Component.Loading
+            h.openedOn = "MusicPlayerTop"
+            h.openWhenReady("music", false, compiling)
+            fakeScreens.screenID = "AlbumList"
+            compiling.status = Component.Ready
+            verify(!h.isOpen)
+            fakeScreens.screenID = "MusicPlayerTop"
+            compiling.destroy()
         }
 
         function test_6_handoff() {
@@ -3185,6 +3469,75 @@ Item {
             fakeWindow.basicPlayerControls = ({ playState: true })
             tryVerify(function () { return cmd(0) === "yield\n" }, 3000)
             h.destroy()
+        }
+
+        // r42: Qt 5.3 keeps every XMLHttpRequest whose read fails for good (its error path never
+        // lets go of the object): state.json, a page and the meter's and the spectrum's files are
+        // read with one request object each, opened again for every read, not a new one a poll
+        function test_70_one_request_object_per_reader() {
+            var missing = Qt.resolvedUrl("no-such-folder/")
+            var net = stateComponent.createObject(root, { dir: missing })   // (polls every 150 ms)
+            leftovers = [net]
+            wait(1200)
+            verify(!net.installed)
+            compare(net.readers, 1, "every poll of a missing state.json on one object")
+            var got = null
+            net.requestPage("home", "", function (p) { got = p })
+            wait(1500)                                    // (tried every 100 ms, then every 400 ms)
+            compare(got, null)
+            compare(net.readers, 2, "one more for the page, for all its tries")
+            var fake = Qt.createQmlObject('import QtQuick 2.3; QtObject { property string dir: "' + missing
+                + '"; property bool playing: true; property real meterGain: 0; property int told: 0; function setSpectrum(on) { told++ } }', root)
+            var meter = Qt.createQmlObject('import QtQuick 2.3; import "net"; DigitalMeter { }', root)
+            meter.net = fake
+            var spectrum = Qt.createQmlObject('import QtQuick 2.3; import "net"; SpectrumView { }', root)
+            spectrum.net = fake
+            leftovers = [net, meter, spectrum, fake]
+            wait(1500)
+            verify(spectrum.reads > 10, "read again and again: " + spectrum.reads)
+            verify(meter.readers <= 2 && meter.readers > 0, "the meter's level-dsp and level: " + meter.readers)
+            verify(spectrum.readers <= 2 && spectrum.readers > 0, "the spectrum's two files: " + spectrum.readers)
+        }
+
+        // r42 (owner): the queue's songs are kept without a switch: Up next has Autoplay alone under its
+        // title (the first r42 builds had "Keep the queue's songs" under it), and nothing to netplayd
+        function test_71_up_next_no_cache_switch() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", autoplay: true, idx: 0, qlen: 1 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            findChild(p, "patchmanNetUpNext").clicked()
+            var auto = findChild(p, "patchmanNetAutoplay")
+            verify(auto !== null)
+            compare(findChild(p, "patchmanNetCache"), null)
+            var list = findChild(p, "patchmanNetQueueList")
+            compare(list.mapToItem(auto.parent, 0, 0).y, auto.height, "the list right under Autoplay")
+            verify(net.cacheOn === undefined && net.setCache === undefined)
+        }
+
+        // r42: Now Playing decodes the cover at the size it shows; the spinner also shows while
+        // playback waits for the network (netplayd's buffering)
+        function test_72_cover_size_and_buffering() {
+            put("state.json", stateJson({ st: "playing", src: "yt", buffering: false }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var jacket = findChild(p, "patchmanNetNowJacket")
+            var cover = null
+            for (var i = 0; i < jacket.children.length; i++) if (jacket.children[i].asynchronous) cover = jacket.children[i]
+            verify(cover !== null)
+            compare(cover.sourceSize.height, 340)
+            var mark = findChild(p, "patchmanNetLoading")
+            verify(!mark.visible)
+            put("state.json", stateJson({ st: "playing", src: "yt", buffering: true }))
+            tryCompare(mark, "visible", true, 3000)
+            put("state.json", stateJson({ st: "playing", src: "yt", buffering: false }))
+            tryCompare(mark, "visible", false, 3000)
         }
     }
 }

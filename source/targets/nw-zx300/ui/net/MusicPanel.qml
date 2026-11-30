@@ -10,11 +10,14 @@ import "NetText.js" as Tn
 // Sony's list: a category label per section ("Quick picks", "Albums", …) and rows with artwork,
 // title and the line under it. A song plays (from an album or playlist, the rest of it follows;
 // from Home or search, YouTube Music's radio of it); anything else opens its page. Search uses
-// Sony's keyboard, or Patchman's Zhuyin keyboard (the one the list search last used).
+// Sony's text popup, with the keyboards checked in Settings (r42: ui/search/PopupKeyboards.qml).
 // Back: the keyboard, then a row's options, then Now Playing (its Up next first), then the
 // sign-in view, then the page before, then this page.
 // r24: Recently played, Favorites and search history (netplayd's library.rs) on Home; press and
 // hold a row for Play next, Add to queue and favorites; pages slide in, Now Playing slides up.
+// r42: a search's results under "Search Result", the search pinned over them (searchField); Home at
+// once from netplayd's cache, then its fresh versions in its place (arrived); the sign-in view made
+// when it first opens.
 Rectangle {
     id: panel
     objectName: "patchmanNetMusic"
@@ -50,17 +53,20 @@ Rectangle {
     property bool showSignIn: false
     MouseArea { anchors.fill: parent }
     onShowSignInChanged: {
-        if (showSignIn) { signIn.shown(); return }
-        signIn.hidden()
+        // r42: the sign-in view is made the first time it opens (signInLoader)
+        if (showSignIn) { signInLoader.active = true; if (signInLoader.item) signInLoader.item.shown(); return }
+        var view = signInLoader.item
+        if (!view) return
+        view.hidden()
         // signed in or out: Home is the owner's own now (or no longer)
-        if (signIn.changed && pages.length && pages[0].kind === "home") { pages = []; load("home", "", "YouTube Music") }
+        if (view.changed && pages.length && pages[0].kind === "home") { pages = []; load("home", "", "YouTube Music") }
     }
 
     function shown() {
         if (pages.length === 0) load("home", "", "YouTube Music")
     }
     function back() {
-        if (ime || zhuyin) { closeKeyboard(); return false }
+        if (ime) { closeKeyboard(); return false }
         if (options.open) { options.close(); return false }
         if (showNow) { if (nowPlaying.back()) showNow = false; return false }
         if (showSignIn) { showSignIn = false; return false }
@@ -75,26 +81,53 @@ Rectangle {
         NumberAnimation { target: list; property: "x"; from: panel.slideFrom * 72; to: 0; duration: 200; easing.type: Easing.OutCubic }
         NumberAnimation { target: list; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
     }
+    // r42: each page loaded has its own slot number, which the versions netplayd sends of it keep
+    // (a row changed in place copies the page, slot and all: replaceItem)
+    property int slots: 0
+    // r42: NetHome writes these to its diagnostics (Home's versions and their times)
+    signal note(string text)
     function load(kind, arg, title, keyboardIfEmpty) {
-        var stub = { loading: true, title: title, kind: kind, arg: arg, sections: [] }
+        var stub = { loading: true, title: title, kind: kind, arg: arg, sections: [], slot: ++slots, asked: Date.now() }
         var p = pages.slice(0)
         p.push(stub)
         if (p.length > 1) slide(1)
         pages = p
-        net.requestPage(kind, arg, function (result) {
-            // replace the stub (if it is still on the stack) with what arrived
-            var i = panel.pages.indexOf(stub)
-            if (i < 0) return
-            if (!result.title || kind === "home") result.title = title
-            // (an answer that never came has no kind of its own: Try again asks for the same page)
-            if (!result.kind) { result.kind = kind; result.arg = arg }
-            var q = panel.pages.slice(0)
-            q[i] = result
-            panel.pages = q
-            if (i === q.length - 1) panel.slide(0)
-            // the search history is empty: straight to the keyboard
-            if (keyboardIfEmpty && i === q.length - 1 && !result.error && panel.itemCount(result) === 0) panel.openKeyboard()
-        })
+        net.requestPage(kind, arg, function (result) { if (panel) panel.arrived(stub.slot, result, kind, arg, title, keyboardIfEmpty) })
+    }
+    // What netplayd sent for the page in `slot` (if it is still on the stack), in its place: the
+    // answer for the loading stub, or r42 a later version of a page it sent with `follow` (the page
+    // file the next version goes to): Home from netplayd's cache at once, then the fresh Home, then
+    // with all its artwork. A later version keeps the list where it is, and waits while the list
+    // moves (`held`: a flick is not cut short); one that failed leaves the page as it is, marked
+    // stale (read again once Wi-Fi is back: NetNoWifi).
+    property var held: null
+    function arrived(slot, result, kind, arg, title, keyboardIfEmpty) {
+        var i = -1
+        for (var k = 0; k < pages.length; k++) if (pages[k].slot === slot) i = k
+        if (i < 0) return
+        var later = !pages[i].loading
+        if (result.asked === undefined) {
+            result.asked = pages[i].asked
+            if (kind === "home") note("home" + (result.error ? " failed" : result.cached ? " from netplayd's cache" : result.follow ? " (its first artwork)" : "")
+                                      + " " + (Date.now() - result.asked) + " ms after it was asked for")
+        }
+        if (later && result.error) { pages[i].stale = true; return }
+        if (later && i === pages.length - 1 && list.moving) { held = { slot: slot, result: result, kind: kind, arg: arg, title: title }; return }
+        if (!result.title || kind === "home") result.title = title
+        // (an answer that never came has no kind of its own: Try again asks for the same page)
+        if (!result.kind) { result.kind = kind; result.arg = arg }
+        result.slot = slot
+        var q = pages.slice(0)
+        q[i] = result
+        // (onModelChanged takes keepY if the rows change; otherwise it is not left for another change)
+        if (later) keepY = list.contentY
+        pages = q
+        keepY = -1
+        if (i === q.length - 1 && !later) slide(0)
+        if (result.follow && typeof net.awaitPage === "function")
+            net.awaitPage(result.follow, function (next) { if (panel) panel.arrived(slot, next, kind, arg, title, false) })
+        // the search history is empty: straight to the keyboard
+        if (keyboardIfEmpty && i === q.length - 1 && !result.error && itemCount(result) === 0) openKeyboard()
     }
     function itemCount(pg) {
         var n = 0, secs = pg.sections || []
@@ -108,8 +141,8 @@ Rectangle {
         var sec = page && page.sections ? page.sections[si] : null
         if (sec && sec.more) load("more", sec.more, sec.title)
     }
-    // r41: the search field over a search's results: the keyboard with that search in it, to change
-    // it and search again (the new search takes the place of this one)
+    // r41: the search field over a search's results (r42: pinned, searchField): the keyboard with
+    // that search in it, to change it and search again (the new search takes the place of this one)
     function editSearch() { if (page && page.kind === "search") openKeyboard(page.arg, true) }
     // r40: Try again. The failed page is read before it leaves the stack (taken off first, `page` was
     // the page under it, or nothing on Home: the button did nothing there)
@@ -143,8 +176,7 @@ Rectangle {
         }
         var searches = page.kind === "library" && page.arg === "searches"
         if (searches) r.push({ type: "newsearch" })
-        // r41: a search's results start with the search itself, as a search field: a tap edits it
-        if (page.kind === "search") r.push({ type: "query" })
+        // (r42: a search's results have the search itself pinned over them: searchField)
         if (page.kind === "browse" && (page.art || page.subtitle)) r.push({ type: "top" })
         var secs = page.sections || []
         for (var s = 0; s < secs.length; s++) {
@@ -239,17 +271,77 @@ Rectangle {
         objectName: "patchmanNetMusicTitle"
         z: 11
         // netplayd's page titles ("Home", "Recently played"…) are English: tm() translates them
-        titleText: (panel.showSignIn ? Tn.t("YouTube Sign-in") : panel.page ? (panel.page.kind === "search" ? "“" + panel.page.arg + "”" : Tn.tm(panel.page.title) || Tn.t("YouTube Music")) : Tn.t("YouTube Music")) + viewstyle.empty_string
+        // (r42: a search's results are "Search Result", the search itself in the field under it;
+        // Sony's translation has no such title, so it is the table's)
+        titleText: (panel.showSignIn ? Tn.t("YouTube Sign-in") : panel.page ? (panel.page.kind === "search" ? Tn.t("Search Result") : Tn.tm(panel.page.title) || Tn.t("YouTube Music")) : Tn.t("YouTube Music")) + viewstyle.empty_string
         // r39: no back button in the title (Sony's own Back, at the bottom, goes back)
         visibleMusicLibraryTopicon: false
         fontWeight: Font.Light
         visible: !panel.nowAlone        // r41
     }
 
+    // r42: on a search's results, the search pinned under the title as a text field, the results
+    // scrolling under it (r41 had it as the list's first row, which scrolled away with them). Drawn
+    // as the field of Sony's text popup (ImePanelPopup: #dcdcdc, a 1 px #686868 border, the text in
+    // black 20 px in), with the search row's magnifier, in a row of the list's 85 px; a tap opens the
+    // keyboard with the search in it (editSearch), as before.
+    Item {
+        id: searchField
+        objectName: "patchmanNetSearchField"
+        anchors.top: titleArea.bottom
+        width: 480
+        height: visible ? 85 : 0
+        z: 10
+        visible: !panel.nowAlone && !panel.showSignIn && !!panel.page && panel.page.kind === "search"
+        Rectangle { anchors.fill: parent; color: viewstyle.bgcolor.D1 }
+        Image { anchors.fill: parent; visible: fieldArea.pressed; source: "qrc:/list_full_pressed.png" }
+        Rectangle {
+            id: fieldBox
+            x: 16
+            y: 12
+            width: parent.width - 32
+            height: 61
+            color: fieldArea.pressed ? "#c4c4c4" : "#dcdcdc"
+            border { width: 1; color: "#686868" }
+            Canvas {
+                x: 14
+                anchors.verticalCenter: parent.verticalCenter
+                width: 30
+                height: 30
+                onPaint: {
+                    var c = getContext("2d")
+                    c.clearRect(0, 0, width, height)
+                    c.strokeStyle = "#505050"
+                    c.lineWidth = 3
+                    c.beginPath(); c.arc(12, 12, 9, 0, Math.PI * 2, false); c.stroke()
+                    c.beginPath(); c.moveTo(19, 19); c.lineTo(27, 27); c.stroke()
+                }
+            }
+            SCmnLabel {
+                objectName: "patchmanNetSearchFieldText"
+                x: 56
+                width: parent.width - x - 16
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: searchField.visible ? panel.page.arg : ""
+                color: "#000000"
+                font.pixelSize: viewstyle.textsize.M
+            }
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
+        MouseArea {
+            id: fieldArea
+            objectName: "patchmanNetEditSearch"
+            anchors.fill: parent
+            onClicked: panel.editSearch()
+        }
+    }
+
     ListView {
         id: list
         objectName: "patchmanNetMusicList"
-        anchors.top: titleArea.bottom
+        anchors.top: searchField.bottom
         anchors.bottom: nowBar.visible ? nowBar.top : parent.bottom
         width: 480
         clip: true
@@ -258,6 +350,8 @@ Rectangle {
         pixelAligned: true      // r41: rows on whole pixels as they move (no text shimmer)
         model: panel.rows
         visible: !panel.nowAlone && panel.page && !panel.page.loading && !panel.page.error
+        // r42: a page's later version that waited for the list to stop (arrived)
+        onMovementEnded: if (panel.held) { var h = panel.held; panel.held = null; panel.arrived(h.slot, h.result, h.kind, h.arg, h.title, false) }
         // a new page starts at its top; a row changed in place (favourite, removed) keeps the place
         onModelChanged: {
             if (panel.keepY >= 0) { contentY = Math.min(panel.keepY, Math.max(0, contentHeight - height)); panel.keepY = -1 }
@@ -265,7 +359,7 @@ Rectangle {
         }
         delegate: Loader {
             width: 480
-            sourceComponent: modelData.type === "top" ? topRow : modelData.type === "search" || modelData.type === "newsearch" || modelData.type === "query" ? searchRow
+            sourceComponent: modelData.type === "top" ? topRow : modelData.type === "search" || modelData.type === "newsearch" ? searchRow
                 : modelData.type === "account" ? accountRow : modelData.type === "lib" ? libRow : modelData.type === "clearsearch" ? clearRow
                 : modelData.type === "more" ? moreRow : itemRow
             property var row: modelData
@@ -410,9 +504,7 @@ Rectangle {
                 height: parent.height
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
-                // r41: on a search's results, the search itself (YouTube's search field shows it)
-                text: row.type === "query" ? (panel.page ? panel.page.arg : "")
-                    : Tn.t(row.type === "newsearch" ? "New search" : "Search") + viewstyle.empty_string
+                text: Tn.t(row.type === "newsearch" ? "New search" : "Search") + viewstyle.empty_string
                 color: viewstyle.textcolor.L1
                 font.pixelSize: viewstyle.textsize.L
                 font.weight: Font.Light
@@ -420,9 +512,9 @@ Rectangle {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
             MouseArea {
                 id: searchArea
-                objectName: row.type === "newsearch" ? "patchmanNetNewSearch" : row.type === "query" ? "patchmanNetEditSearch" : "patchmanNetSearch"
+                objectName: row.type === "newsearch" ? "patchmanNetNewSearch" : "patchmanNetSearch"
                 anchors.fill: parent
-                onClicked: if (row.type === "newsearch") panel.openKeyboard(); else if (row.type === "query") panel.editSearch(); else panel.openSearch()
+                onClicked: if (row.type === "newsearch") panel.openKeyboard(); else panel.openSearch()
             }
         }
     }
@@ -574,15 +666,20 @@ Rectangle {
         source: "qrc:/assets/images/separator_main.png"
         visible: !panel.nowAlone        // r41
     }
-    SignInView {
-        id: signIn
+    // r42: made the first time it opens, then kept (most owners never open it: it was made, and
+    // compiled, with every first open of the page)
+    Loader {
+        id: signInLoader
         anchors.top: titleArea.bottom
         anchors.bottom: parent.bottom
         width: parent.width
         z: 15
-        net: panel.net
+        active: false
+        source: "SignInView.qml"
         visible: panel.showSignIn && !panel.nowAlone
+        onLoaded: item.net = Qt.binding(function () { return panel.net })
     }
+    readonly property var signIn: signInLoader.item
     NowPlaying {
         id: nowPlaying
         width: parent.width
@@ -619,7 +716,8 @@ Rectangle {
         id: noWifi
         visible: shown && !panel.nowAlone   // r41
         onOpenWifi: panel.openWifi()
-        onConnectedAgain: if (panel.page && panel.page.error) panel.reload()
+        // (r42: or one shown from netplayd's cache whose fresh version failed: stale)
+        onConnectedAgain: if (panel.page && (panel.page.error || panel.page.stale)) panel.reload()
     }
     RowOptions {
         id: options
@@ -628,15 +726,12 @@ Rectangle {
         onChosen: panel.chooseOption(action)
     }
 
-    // ---- search keyboard: Sony's, or Patchman's Zhuyin (as the list search) -------------------
+    // ---- search keyboard: Sony's text popup --------------------------------------------------
+    // r42: its keyboards (Sony's and Zhuyin, as checked in Settings > Device Settings > Text Input)
+    // and the globe between them are the popup's own (ui/search/PopupKeyboards.qml), as in every
+    // text field; the 注音 key this page added to Sony's keyboard is gone.
     property var ime: null
-    property var imeToggle: null
-    property var zhuyin: null
     property var imeComponent: null
-    property var zhuyinComponent: null
-    property var keyComponent: null
-    property string keyboardMode: "sony"
-    property string keyboardModeUrl: "file:///data/sony-peq/runtime/search-keyboard.txt"
     function windowRoot() {
         var root = panel
         while (root.parent) root = root.parent
@@ -645,32 +740,6 @@ Rectangle {
     // r41: the keyboards go beside the page (NetHome puts it on Sony's main window, the window's root;
     // keyboardZ places them among the page's neighbours)
     function keyboardHost() { return panel.parent || windowRoot() }
-    function readKeyboardMode() {
-        var x = new XMLHttpRequest()
-        x.onreadystatechange = function () {
-            if (x.readyState !== XMLHttpRequest.DONE) return
-            var mode = String(x.responseText).replace(/\s+/g, "")
-            if (mode === "zhuyin" || mode === "sony") panel.keyboardMode = mode
-        }
-        x.open("GET", keyboardModeUrl + "?r=" + Date.now())
-        x.send()
-    }
-    function setKeyboardMode(mode) {
-        keyboardMode = mode
-        var x = new XMLHttpRequest()
-        x.open("PUT", keyboardModeUrl)
-        x.send(mode + "\n")
-    }
-    Component.onCompleted: readKeyboardMode()
-    function prepareZhuyin() {
-        if (zhuyinComponent && keyComponent) return true
-        var c = Qt.createComponent(Qt.resolvedUrl("../search/ZhuyinKeyboard.qml"))
-        var k = Qt.createComponent(Qt.resolvedUrl("../search/ZhuyinKey.qml"))
-        if (c.status !== Component.Ready || k.status !== Component.Ready) return false
-        zhuyinComponent = c
-        keyComponent = k
-        return true
-    }
     // r41: `replace`: an edited search (editSearch) takes the place of the results it edits, so Back
     // goes to the page before them, not to the old results
     function search(text, replace) {
@@ -694,11 +763,10 @@ Rectangle {
     // pageHost), so Sony's volume popup opens over them as over the page (z 1000 before)
     readonly property real keyboardZ: z + 0.9
     function openKeyboard(text, replace) {
-        if (ime || zhuyin) return
+        if (ime) return
         editText = text || ""
         editing = !!replace
-        if (keyboardMode === "zhuyin" && prepareZhuyin()) openZhuyin(editText)
-        else openSony(editText)
+        openSony(editText)
     }
     function openSony(text) {
         if (!imeComponent) {
@@ -719,42 +787,6 @@ Rectangle {
         if (text) cursorToEnd(popup, 0)
         popup.okButtonClicked.connect(function (value) { panel.accept(value) })
         popup.cancelButtonClicked.connect(function () { panel.closeKeyboard() })
-        if (prepareZhuyin()) {
-            var origin = popup.mapToItem(null, 0, 0)
-            var toggle = keyComponent.createObject(popup, { label: "注音", labelSize: 24, framed: true,
-                                                            x: root.width - 152 - origin.x, y: 342 - origin.y, width: 144, height: 58 })
-            if (toggle) {
-                toggle.z = 1001
-                toggle.tapped.connect(function () {
-                    // (r41: an edited search goes along to the other keyboard)
-                    var text = panel.editText, replace = panel.editing
-                    panel.closeKeyboard()
-                    panel.setKeyboardMode("zhuyin")
-                    panel.editText = text
-                    panel.editing = replace
-                    panel.openZhuyin(text)
-                })
-                imeToggle = toggle
-            }
-        }
-    }
-    function openZhuyin(text) {
-        var root = keyboardHost()
-        var top = 54
-        var z = zhuyinComponent.createObject(root, { text: text, x: 0, y: top, width: root.width, height: root.height - top })
-        if (!z) { openSony(text); return }
-        z.z = keyboardZ
-        zhuyin = z
-        z.accepted.connect(function (value) { panel.accept(value) })
-        z.canceled.connect(function () { panel.closeKeyboard() })
-        z.sonyKeyboard.connect(function (value) {
-            var replace = panel.editing
-            panel.closeKeyboard()
-            panel.setKeyboardMode("sony")
-            panel.editText = value
-            panel.editing = replace
-            panel.openSony(value)
-        })
     }
     // r41: the cursor of the first text field under `item` after its text
     function cursorToEnd(item, depth) {
@@ -764,15 +796,11 @@ Rectangle {
         return false
     }
     function closeKeyboard() {
-        var popup = ime, toggle = imeToggle, z = zhuyin
+        var popup = ime
         ime = null
-        imeToggle = null
-        zhuyin = null
         editing = false
         editText = ""
-        if (toggle) toggle.destroy()
         if (popup) popup.destroy()
-        if (z) z.destroy()
     }
     Component.onDestruction: { closeKeyboard(); if (showSignIn && net) net.signInStop() }
     // the page closed or left (another screen): the sign-in page on the Wi-Fi closes with it

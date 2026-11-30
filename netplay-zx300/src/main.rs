@@ -2,8 +2,10 @@
 //! `netplayd serve` is the daemon (serve.rs); the other commands are tests used on a computer.
 
 mod auth;
+mod cache;
 mod decode;
 mod dlna;
+mod homecache;
 mod http;
 mod jsc;
 mod library;
@@ -95,8 +97,9 @@ fn write_wav(path: &str, rate: u32, ch: u16, samples: &[i16]) -> std::io::Result
 
 fn decode_to_wav(src: http::HttpSource, url: &str, out: &str, secs: f64) -> Result<(), String> {
     let hint = decode::hint_from(src.content_type(), url);
+    let mime = src.content_type().to_string();
     let t0 = std::time::Instant::now();
-    let mut tr = decode::Track::open(Box::new(src), hint)?;
+    let mut tr = decode::Track::open_streaming(Box::new(src), hint, &mime)?;
     println!("open {:.2}s: {} {} Hz {} ch {} bit, {:.1}s", t0.elapsed().as_secs_f64(), tr.codec, tr.rate, tr.channels, tr.bits, tr.seconds);
     if secs > 5.0 {
         let landed = tr.seek(secs / 2.0)?;
@@ -171,11 +174,11 @@ fn main() {
         }),
         "yt-decode" if a.len() > 3 => (if c.signed_in() { c.stream_tv(&a[2]) } else { c.stream(&a[2]) }).and_then(|s| {
             println!("{} — {} ({}s) {} {} bytes", s.title, s.author, s.seconds, s.mime, s.length);
-            let src = http::HttpSource::open(c.agent().clone(), &s.url, vec![("User-Agent".into(), s.ua.clone())], Some(s.length))?;
+            let src = http::HttpSource::open(c.agent().clone(), &s.url, vec![("User-Agent".into(), s.ua.clone())], Some(s.length), None)?;
             let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
             decode_to_wav(src, &s.url, &a[3], secs)
         }),
-        "url-decode" if a.len() > 3 => http::HttpSource::open(c.agent().clone(), &a[2], vec![], None).and_then(|src| {
+        "url-decode" if a.len() > 3 => http::HttpSource::open(c.agent().clone(), &a[2], vec![], None, None).and_then(|src| {
             let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
             decode_to_wav(src, &a[2], &a[3], secs)
         }),

@@ -149,6 +149,8 @@ Rectangle {
     }
     // r39: Autoplay pinned at the top, under the title (it was the list's footer); a swipe across it
     // takes the list away too, a tap is the checkbox's
+    // (r42: the queue's songs are kept on the Walkman without a switch, as far as there is room:
+    // netplayd's cache.rs; the first r42 builds had one under Autoplay)
     Item {
         id: autoplayBar
         anchors.top: title.bottom
@@ -165,7 +167,8 @@ Rectangle {
             onClicked: view.net.setAutoplay(!view.net.autoplay)
         }
         SwipeArea {
-            anchors.fill: parent
+            width: parent.width
+            height: autoplayRow.height
             onTapped: autoplayRow.clicked()
             onSwipingChanged: view.tracking = swiping
             onDxChanged: view.dragX = swiping ? dx : 0

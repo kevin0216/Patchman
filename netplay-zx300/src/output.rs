@@ -48,10 +48,85 @@ impl Drop for WakeLock {
     }
 }
 
+/// r42: an open output is never left without sound. When the player writes nothing (a song ends
+/// and the next one loads, a skip, the network running dry under a song, a slow solve), Sony's
+/// sound service's music track ran out and repeated what it last had ("blop blop blop" after a
+/// song, the owner, 2026-12-01). While the pipe holds less than FEED_LOW of sound and nothing was
+/// written for FEED_IDLE, this thread writes FEED_STEP of silence, so the output keeps playing
+/// silence until the next song's sound comes (and a cut is clean). The meter and the spectrum are
+/// not fed it.
+struct Feeder {
+    pipe: std::sync::Arc<std::sync::Mutex<Option<ChildStdin>>>,
+    /// ms since `base` of the player's last write
+    last_write: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// frames of silence written (tests, the log)
+    fed: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    base: Instant,
+}
+
+const FEED_IDLE: Duration = Duration::from_millis(40);
+const FEED_LOW: Duration = Duration::from_millis(60);
+const FEED_STEP: Duration = Duration::from_millis(20);
+/// r42: at the end of the queue the last song's tail (in the pipe and the sound service's queue,
+/// up to ~0.6 s) is played out before the output closes (it was cut)
+const TAIL: Duration = Duration::from_millis(650);
+
+/// bytes waiting in a pipe (FIONREAD works on either end on Linux); None where it does not
+fn pipe_bytes(fd: i32) -> Option<usize> {
+    let mut n: libc::c_int = 0;
+    if unsafe { libc::ioctl(fd, libc::FIONREAD as _, &mut n) } == 0 { Some(n.max(0) as usize) } else { None }
+}
+
+impl Feeder {
+    fn start(pipe: ChildStdin, rate: u32) -> Feeder {
+        let f = Feeder {
+            pipe: std::sync::Arc::new(std::sync::Mutex::new(Some(pipe))),
+            last_write: Default::default(),
+            fed: Default::default(),
+            closed: Default::default(),
+            base: Instant::now(),
+        };
+        let (pipe, last, fed, closed, base) = (f.pipe.clone(), f.last_write.clone(), f.fed.clone(), f.closed.clone(), f.base);
+        let bytes_per_ms = rate as usize * 4 / 1000;
+        let step = vec![0u8; bytes_per_ms * FEED_STEP.as_millis() as usize];
+        let low = bytes_per_ms * FEED_LOW.as_millis() as usize;
+        std::thread::Builder::new().name("feeder".into()).stack_size(64 * 1024).spawn(move || {
+            use std::os::unix::io::AsRawFd;
+            while !closed.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+                let idle = base.elapsed().as_millis() as u64 - last.load(std::sync::atomic::Ordering::SeqCst).min(base.elapsed().as_millis() as u64);
+                if idle < FEED_IDLE.as_millis() as u64 {
+                    continue;
+                }
+                let Ok(mut g) = pipe.try_lock() else { continue };
+                let Some(p) = g.as_mut() else { return };
+                if pipe_bytes(p.as_raw_fd()).map_or(false, |n| n >= low) {
+                    continue;
+                }
+                if p.write_all(&step).is_err() {
+                    return;
+                }
+                fed.fetch_add((step.len() / 4) as u64, std::sync::atomic::Ordering::SeqCst);
+            }
+        }).ok();
+        f
+    }
+
+    fn mark(&self) {
+        self.last_write.store(self.base.elapsed().as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn since_write(&self) -> Duration {
+        Duration::from_millis((self.base.elapsed().as_millis() as u64).saturating_sub(self.last_write.load(std::sync::atomic::Ordering::SeqCst)))
+    }
+}
+
 pub struct Output {
     _awake: WakeLock,
     child: Child,
-    pipe: Option<ChildStdin>,
+    /// r42: the pipe, shared with the silence feeder
+    feeder: Feeder,
     pub rate: u32,
     /// "sony" (Sony's sound service, sstrack) or the ALSA device aplay plays to
     pub device: String,
@@ -192,10 +267,10 @@ impl Output {
             .spawn()
             .map_err(|e| OpenError::Refused(format!("aplay: {e}")))?;
         let pipe = child.stdin.take().ok_or(OpenError::Refused("aplay: no stdin".into()))?;
-        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: device.to_string(), frames: 0, restore_on_drop: false, lines: None, meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
+        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, feeder: Feeder::start(pipe, rate), rate, device: device.to_string(), frames: 0, restore_on_drop: false, lines: None, meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
         // aplay opens the device before it reads; a refusal shows as an early exit.
         let silence = vec![0u8; (rate as usize / 50) * 4]; // 20 ms
-        if let Some(p) = out.pipe.as_mut() { let _ = p.write_all(&silence); }
+        if let Some(p) = out.feeder.pipe.lock().unwrap().as_mut() { let _ = p.write_all(&silence); }
         let t = Instant::now();
         while t.elapsed() < Duration::from_millis(250) {
             if let Ok(Some(_)) = out.child.try_wait() {
@@ -285,7 +360,7 @@ impl Output {
             }
         });
         let ready = rx.recv_timeout(Duration::from_secs(3)).map(|l| l.trim() == "ready").unwrap_or(false);
-        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, pipe: Some(pipe), rate, device: "sony".into(), frames: 0, restore_on_drop: false, lines: Some(rx), meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
+        let mut out = Output { _awake: WakeLock::take("netplayd-output"), child, feeder: Feeder::start(pipe, rate), rate, device: "sony".into(), frames: 0, restore_on_drop: false, lines: Some(rx), meter: Meter::default(), spectrum: crate::spectrum::Analyzer::new(rate), counted: false };
         if !ready {
             let mut msg = String::new();
             if let Ok(Some(_)) = out.child.try_wait() {
@@ -330,8 +405,12 @@ impl Output {
     /// Write interleaved stereo S16 frames; blocks at the device's pace.
     pub fn write(&mut self, frames: &[i16]) -> Result<(), String> {
         let bytes: &[u8] = unsafe { std::slice::from_raw_parts(frames.as_ptr() as *const u8, frames.len() * 2) };
-        let pipe = self.pipe.as_mut().ok_or("output: closed")?;
-        pipe.write_all(bytes).map_err(|e| format!("output: {e}"))?;
+        {
+            let mut g = self.feeder.pipe.lock().unwrap();
+            let pipe = g.as_mut().ok_or("output: closed")?;
+            pipe.write_all(bytes).map_err(|e| format!("output: {e}"))?;
+            self.feeder.mark();
+        }
         self.frames += (frames.len() / 2) as u64;
         self.meter.feed(frames, self.rate);
         self.spectrum.feed(frames, self.rate);
@@ -370,6 +449,29 @@ impl Output {
     pub fn frames_written(&self) -> u64 {
         self.frames
     }
+
+    /// r42: frames of silence the feeder wrote (tests)
+    #[cfg(test)]
+    pub fn silence_fed(&self) -> u64 {
+        self.feeder.fed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// r42: the queue played to its end: what is still queued (the last song's tail) plays out,
+    /// followed by silence, before the output closes; a stop or a pause still cuts at once (drop)
+    pub fn finish(self) {
+        let left = TAIL.saturating_sub(self.feeder.since_write());
+        if !left.is_zero() {
+            let frames = self.rate as usize * left.as_millis() as usize / 1000;
+            let zeros = vec![0u8; frames * 4];
+            if let Some(p) = self.feeder.pipe.lock().unwrap().as_mut() {
+                let _ = p.write_all(&zeros);
+            }
+            // (written, the pipe and the queue hold only silence after the tail; it is heard
+            // while they drain)
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        drop(self);
+    }
 }
 
 impl Drop for Output {
@@ -382,10 +484,19 @@ impl Drop for Output {
             SONY_OUTS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             analyzer_update();
         }
+        // r42: the feeder stops; the pipe closes (the feeder writes only when the pipe is almost
+        // empty, so it never holds it long; if it does, sstrack's SIGTERM ends its write)
+        self.feeder.closed.store(true, std::sync::atomic::Ordering::SeqCst);
         if self.device == "sony" {
             // sstrack: end of input and SIGTERM, then time to drop, stop and delete its track;
             // SIGKILL only if it does not end (a killed sstrack would leave the track allocated)
-            self.pipe = None;
+            match self.feeder.pipe.try_lock() {
+                Ok(mut g) => { *g = None; }
+                Err(_) => {
+                    unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
+                    *self.feeder.pipe.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
+            }
             unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
             // one that never answered may still be inside its track request: given more time, it
             // ends by itself (and deletes a track it got); killed there, the track could stay taken
@@ -408,6 +519,7 @@ impl Drop for Output {
         // aplay: stop at once (a Stop or Pause should not play out ALSA's buffer)
         let _ = self.child.kill();
         let _ = self.child.wait();
+        *self.feeder.pipe.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -680,5 +792,69 @@ mod meter_tests {
         assert_eq!((m.pending[0].1, m.pending[0].2), (12000, 200));
         assert!(m.last.is_none());
         METER.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// r42: an open output is fed silence while nothing is written (the gap after a song, an
+/// underrun), never the last sound again, and the queue's end plays its tail out: a stand-in for
+/// sstrack records everything it is given
+#[cfg(test)]
+pub(crate) mod feeder_tests {
+    use super::*;
+
+    /// the recording as runs: (sample value, frames)
+    pub(crate) fn runs(rec: &[u8]) -> Vec<(i16, usize)> {
+        let mut out: Vec<(i16, usize)> = vec![];
+        for f in rec.chunks_exact(4) {
+            let v = i16::from_le_bytes([f[0], f[1]]);
+            match out.last_mut() {
+                Some((x, n)) if *x == v => *n += 1,
+                _ => out.push((v, 1)),
+            }
+        }
+        out
+    }
+
+    /// a stand-in sstrack that records its input to `rec` and notes its end in `mark`
+    pub(crate) fn recorder(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let (rec, mark) = (dir.join("rec.raw"), dir.join("ended"));
+        let script = dir.join("sstrack.sh");
+        std::fs::write(&script, format!("#!/bin/sh\ntrap '' TERM\necho ready\ncat > {r}\necho eof > {m}\n", r = rec.display(), m = mark.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("NETPLAY_SSTRACK", &script);
+        std::env::set_var("NETPLAY_APP", dir.join("no-hook"));
+        (rec, mark)
+    }
+
+    #[test]
+    fn silence_in_the_gaps_and_the_tail_at_the_end() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-feeder-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rec, mark) = recorder(&dir);
+        let mut o = Output::spawn_sony(44100).expect("the stand-in");
+        o.write(&[1000i16; 4410 * 2]).unwrap();          // 0.1 s of a song
+        std::thread::sleep(Duration::from_millis(400));   // the next one loads
+        let fed = o.silence_fed();
+        assert!(fed >= 441, "silence fed while nothing was written: {fed} frames");
+        o.write(&[2000i16; 4410 * 2]).unwrap();          // the next song
+        o.finish();                                       // the queue's end
+        let t = Instant::now();
+        while !mark.exists() {
+            assert!(t.elapsed() < Duration::from_secs(5), "the stand-in ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let r = runs(&std::fs::read(&rec).unwrap());
+        let values: Vec<i16> = r.iter().map(|x| x.0).collect();
+        assert_eq!(values, [1000, 0, 2000, 0], "the song, silence, the next one, silence: {r:?}");
+        assert_eq!((r[0].1, r[2].1), (4410, 4410), "each song's sound once, never again");
+        assert!(r[1].1 >= 882, "the gap is silence: {} frames", r[1].1);
+        assert!(r[3].1 as f64 >= 0.6 * 44100.0, "the tail played out, then silence: {} frames", r[3].1);
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

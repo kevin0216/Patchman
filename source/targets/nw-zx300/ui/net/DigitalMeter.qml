@@ -96,18 +96,25 @@ Item {
     // r39: the levels after Sony's sound processing (level-dsp, from pmlevel: what the DAC gets, as
     // Sony's own meters show it) while there are any; else netplayd's own (level: before it)
     function read() { readFile("level-dsp", true) }
+    // r42: two request objects, opened again for each read (level-dsp, and level when it is not
+    // there): Qt 5.3 keeps every XMLHttpRequest whose read fails for good, and level-dsp is missing
+    // whenever the sound does not go through Sony's sound service: a new one each read added up
+    // to 16 a second. `readers`: request objects made (tests)
+    property var dspReader: null
+    property var ownReader: null
+    property int readers: 0
     function readFile(name, orElse) {
-        var x = new XMLHttpRequest()
+        if (orElse && !dspReader) { dspReader = new XMLHttpRequest(); readers++ }
+        if (!orElse && !ownReader) { ownReader = new XMLHttpRequest(); readers++ }
+        var x = orElse ? dspReader : ownReader
         x.onreadystatechange = function () {
             if (x.readyState !== XMLHttpRequest.DONE || !meter) return   // (gone since: its page closed)
             var v = (x.responseText || "").split(" ")
             var l = parseFloat(v[0]), r = parseFloat(v[1])
             if (isNaN(l) || isNaN(r)) { if (orElse) meter.readFile("level", false); return }
-            // r41: YouTube's loudness normalisation taken off (netplayd's meterGain, 0 or less): the
-            // level YouTube's players play it at; silence stays silence
-            var g = meter.net ? Math.min(0, meter.net.meterGain || 0) : 0
-            l = l <= -100 ? -100 : Math.max(-100, l + g)
-            r = r <= -100 ? -100 : Math.max(-100, r + g)
+            // (r42, owner: the levels as they are; r41 took YouTube's loudness normalisation off them)
+            l = Math.max(-100, l)
+            r = Math.max(-100, r)
             meter.source = name
             var now = Date.now(), ms = meter.lastRead ? now - meter.lastRead : 60
             meter.lastRead = now

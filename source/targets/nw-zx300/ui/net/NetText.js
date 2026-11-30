@@ -18,6 +18,8 @@ var T = {
     "Search": ["搜尋", "検索"],
     "New search": ["新的搜尋", "新しい検索"],
     "Search YouTube Music": ["搜尋 YouTube Music", "YouTube Music を検索"],
+    // r42: the title over a search's results (Sony's translation has no such title)
+    "Search Result": ["搜尋結果", "検索結果"],
     "Clear search history": ["清除搜尋記錄", "検索履歴を消去"],
     "Recently played": ["最近播放", "最近再生した曲"],
     "Favorites": ["我的最愛", "お気に入り"],
@@ -51,6 +53,7 @@ var T = {
     // r39: Sony's setting rows do not wrap; each language breaks the line itself
     "Similar songs play when\nthe queue ends": ["播放佇列結束後\n播放類似的歌曲", "キューの最後まで再生すると\n似た曲を再生します"],
     "Nothing queued.": ["播放佇列中沒有歌曲。", "キューに曲がありません。"],
+    // r42: Up next's switch for netplayd's cache of the queue's songs (cache.rs)
     "No favorites yet.": ["我的最愛中還沒有項目。", "お気に入りはまだありません。"],
     // r39: the player options (Sony's Options button on Now Playing); Sony's wording where its own
     // menus have the term (オプション, サウンド設定; 選項, 音效設定)

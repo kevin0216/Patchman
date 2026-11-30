@@ -8,7 +8,8 @@ Item {
     property var net: null
     width: 58
     height: 58
-    visible: !!net && net.st === "loading"
+    // (r42: and while playback waits for the network, netplayd's buffering)
+    visible: !!net && (net.st === "loading" || !!net.buffering)
     Rectangle { anchors.fill: parent; radius: width / 2; color: "black" }
     Canvas {
         anchors.centerIn: parent

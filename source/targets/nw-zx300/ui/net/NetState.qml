@@ -56,15 +56,17 @@ Item {
     readonly property var pair: s.pair || ({})
     // r24: Autoplay (suggestions after a queue ends) and whether the current track is a favourite
     readonly property bool autoplay: s.autoplay === undefined ? true : !!s.autoplay
+    // r42: playback waiting for the network (the spinner shows)
+    readonly property bool buffering: !!s.buffering
+    // r42: netplayd writing a song to keep (cache.rs: the one playing as it downloads, or one fetched
+    // ahead): the status bar's activity mark shows (ui/topbar/ActivityMark.qml)
+    readonly property bool caching: !!s.caching
     readonly property bool meter: !!s.meter   // r39: the digital level meter on Now Playing
     // r41: what Now Playing shows in the artwork's place (Options ▸ Change Playback Screen): "cover",
     // "spectrum" (the spectrum analyzer) or "meter" (the digital level meter); an older netplayd has
     // only meter
     readonly property string display: s.display === "cover" || s.display === "spectrum" || s.display === "meter"
                                       ? s.display : (s.meter ? "meter" : "cover")
-    // r41: dB (0 or less) the meter and the spectrum take off: YouTube's loudness normalisation for
-    // the track, so they show what YouTube's players play (netplayd's meterGain; 0 for DLNA)
-    readonly property real meterGain: Math.min(0, s.meterGain || 0)
     readonly property bool favNow: !!s.favNow
     // r33: shuffle (the songs after the current one) and repeat (0 off, 1 the song, 2 all)
     readonly property bool shuffle: !!s.shuffle
@@ -115,8 +117,16 @@ Item {
         repeat: true
         onTriggered: { net.poll(); if (--left <= 0) stop() }
     }
+    // r42: one request object for every read of state.json (and one per page or queue asked for),
+    // opened again for each read: Qt 5.3 keeps every XMLHttpRequest whose read fails (a file not
+    // there yet) for good (its error path never lets go of the object), and a new one each poll
+    // made those add up. `readers`: request objects made (tests)
+    property var stateReader: null
+    property int readers: 0
+    function reader() { readers++; return new XMLHttpRequest() }
     function poll() {
-        var x = new XMLHttpRequest()
+        if (!stateReader) stateReader = reader()
+        var x = stateReader
         x.onreadystatechange = function () {
             if (x.readyState !== XMLHttpRequest.DONE) return
             var text = x.responseText
@@ -206,8 +216,8 @@ Item {
         var before = Date.now()
         send("queue")
         var tries = 0
+        var x = reader()   // (r42: one for every try)
         var poll = function () {
-            var x = new XMLHttpRequest()
             x.onreadystatechange = function () {
                 if (x.readyState !== XMLHttpRequest.DONE) return
                 var q = null
@@ -233,23 +243,33 @@ Item {
 
     // ---- YouTube Music pages ----------------------------------------------------------------
     property int pageSerial: 0
-    property var waiting: ({})   // id -> {cb, tries}
+    property var waiting: ({})   // id -> {cb, until}
     function requestPage(kind, arg, cb) {
         pageSerial++
         var id = "p" + (Date.now() % 1000000) + "x" + pageSerial
-        var w = waiting
-        w[id] = { cb: cb, tries: 0 }
-        waiting = w
+        awaitPage(id, cb)
         send("page\n" + id + "\n" + kind + "\n" + (arg || ""))
-        pageTimer.start()
         return id
+    }
+    // r42: cb(page) once page-<id>.json is there (or an error after 30 s), without asking netplayd
+    // for it: a page's later version (its `follow`, MusicPanel.arrived)
+    function awaitPage(id, cb) {
+        var w = waiting
+        w[id] = { cb: cb, until: Date.now() + 30000 }
+        waiting = w
+        pageTimer.quick = 5
+        pageTimer.restart()
     }
     function cancelPages() { waiting = ({}) }
     Timer {
         id: pageTimer
-        interval: 400
+        // r42: the first half second every 100 ms (netplayd answers Home from its cache, and its own
+        // lists, at once: the page waited 400 ms for them), then every 400 ms
+        property int quick: 0
+        interval: quick > 0 ? 100 : 400
         repeat: true
         onTriggered: {
+            if (quick > 0) quick--
             var any = false
             for (var id in net.waiting) {
                 any = true
@@ -261,13 +281,13 @@ Item {
     function fetchPage(id) {
         var w = waiting[id]
         if (!w) return
-        w.tries++
-        if (w.tries > 75) {   // 30 s
+        if (!w.x) w.x = reader()   // (r42: one for every try)
+        if (Date.now() > w.until) {   // 30 s
             delete waiting[id]
             w.cb({ id: id, error: "The network did not answer." })
             return
         }
-        var x = new XMLHttpRequest()
+        var x = w.x
         x.onreadystatechange = function () {
             if (x.readyState !== XMLHttpRequest.DONE) return
             if (!x.responseText || x.responseText.charAt(0) !== "{") return

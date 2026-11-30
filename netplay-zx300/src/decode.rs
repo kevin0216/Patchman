@@ -49,7 +49,71 @@ pub fn hint_from(mime: &str, url: &str) -> Hint {
     h
 }
 
+/// r42: a byte source that says it cannot seek while `probing` is set (it can: the flag is only
+/// what Symphonia's probe sees). Symphonia's MP4 reader walks every top-level atom of a seekable
+/// file before it plays: YouTube's audio is fragmented MP4 (a moof + mdat pair every few seconds),
+/// so opening a song fetched a 256 KiB range for each fragment's header, nearly the whole song,
+/// before the first sound (and again from the start to play it). Probed as a stream it stops at
+/// the first fragment and plays from there; seeking still works afterwards (fragments are read on
+/// as a seek needs them). Shared, so a file that needs the seekable probe (an MP4 with its index
+/// at the end, from a DLNA server) can be probed again.
+struct Gate {
+    inner: std::sync::Arc<std::sync::Mutex<Box<dyn MediaSource>>>,
+    probing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl std::io::Read for Gate {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.lock().unwrap().read(buf)
+    }
+}
+
+impl std::io::Seek for Gate {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.lock().unwrap().seek(to)
+    }
+}
+
+impl MediaSource for Gate {
+    fn is_seekable(&self) -> bool {
+        !self.probing.load(std::sync::atomic::Ordering::SeqCst) && self.inner.lock().unwrap().is_seekable()
+    }
+    fn byte_len(&self) -> Option<u64> {
+        self.inner.lock().unwrap().byte_len()
+    }
+}
+
+/// whether `hint` names MP4 audio (the format whose probe walks the whole file)
+fn is_mp4(hint_mime: &str) -> bool {
+    let m = hint_mime.to_ascii_lowercase();
+    m.contains("mp4") || m.contains("m4a") || m.contains("aac")
+}
+
 impl Track {
+    /// r42: MP4 audio (YouTube's) probed as a stream, so it plays once its first range is in (Gate);
+    /// anything else, or an MP4 that cannot be probed so, as before
+    pub fn open_streaming(src: Box<dyn MediaSource>, hint: Hint, mime: &str) -> Result<Track, String> {
+        if !is_mp4(mime) {
+            return Track::open(src, hint);
+        }
+        let inner = std::sync::Arc::new(std::sync::Mutex::new(src));
+        let probing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let gate = Gate { inner: inner.clone(), probing: probing.clone() };
+        let first = Track::open(Box::new(gate), hint.clone());
+        probing.store(false, std::sync::atomic::Ordering::SeqCst);
+        match first {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                // (an MP4 with its index after the sound: the whole-file probe, from the start)
+                let seekable = inner.lock().unwrap().is_seekable();
+                if !seekable || inner.lock().unwrap().seek(std::io::SeekFrom::Start(0)).is_err() {
+                    return Err(e);
+                }
+                Track::open(Box::new(Gate { inner, probing }), hint)
+            }
+        }
+    }
+
     pub fn open(src: Box<dyn MediaSource>, hint: Hint) -> Result<Track, String> {
         let mss = MediaSourceStream::new(src, MediaSourceStreamOptions { buffer_len: 64 * 1024 });
         let probed = symphonia::default::get_probe()

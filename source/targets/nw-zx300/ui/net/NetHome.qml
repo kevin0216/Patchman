@@ -21,6 +21,8 @@ import "NetText.js" as Tn
 // r39: as on Sony's own screens, the go-to-player button is greyed while the network player's
 // Now Playing is in front, and the Library button (grey on Home) is enabled while a page is open
 // over Home: it closes the page, back to Home.
+// r42: the YouTube Music page compiled in the background after start-up (warm), so its first open
+// only makes it; with /data/sony-peq/runtime/net-debug, net-diag.txt has the open's timings.
 Item {
     id: home
     objectName: "patchmanNetHome"
@@ -751,7 +753,6 @@ Item {
     // go-to-player catcher is down though it has a place; otherwise only the old pass's cheap steps
     function checkPlacement(full) {
         if (full || placementStale()) { placePlayerCatcher(); return }
-        ensurePowerMenu()
         if (isOpen) placePanel(lastNav)
         if (isEffectScreen(screenNow) || screenNow === "MusicPlayerTop") attachMiniBars()
     }
@@ -787,22 +788,9 @@ Item {
         onRejected: home.setDialogUp(false)
         onDialogInitialize: home.setDialogUp(false)
     }
-    // r39: the power menu (PowerMenu.qml) in Sony's dialog host, ready before Sony's power dialog opens
-    property var powerMenu: null
-    function ensurePowerMenu() {
-        if (powerMenu !== null) return      // (false: it could not be made; not again)
-        var m = sonyMain()
-        if (!m) return
-        var host = null
-        for (var i = 0; i < m.children.length; i++) if (isDialogLayer(m.children[i])) { host = m.children[i].item; break }
-        if (!host) return
-        var comp = Qt.createComponent(uiDir + "PowerMenu.qml")
-        if (comp.status !== Component.Ready) { diag("cannot make the power menu: " + comp.errorString(), true); powerMenu = false; return }
-        powerMenu = comp.createObject(host, { dialog: host })
-    }
+    // (r42: the power menu, PowerMenu.qml, is loaded by Sony's main window itself, for every screen)
     function setDialogUp(up) {
         forgetNav()
-        ensurePowerMenu()
         dialogUp = up
         if (backCatcher) backCatcher.enabled = !up
         if (libraryCatcher) libraryCatcher.enabled = !up
@@ -931,7 +919,6 @@ Item {
         placedStage = soundStage
         readHome()
         placedScreen = screenNow
-        ensurePowerMenu()
         // (after Sony's own layout of its screens: the page's size, and Sony's waiting player screen
         // hidden again, Sony shows it as it lays its screens out)
         if (isOpen) placePanel()
@@ -1257,23 +1244,66 @@ Item {
     }
 
     // ---- the pages ---------------------------------------------------------------------------
-    // the page `key` made (not shown), or the one there is; false if it cannot be made
-    function makePanel(key) {
+    // r42: the YouTube Music page is compiled in the background a few seconds after start-up (Home,
+    // and this file, are made with Sony's app) and kept, so its first open only makes it: before,
+    // the tap compiled it, MusicPanel.qml with all its parts (Now Playing, Up next, Favorites, the
+    // meters), holding the GUI thread meanwhile (Qt compiles on its loader thread; an asynchronous
+    // compile does not hold the GUI thread). A page tapped while it compiles opens once it is ready
+    // (openWhenReady); one tapped before is compiled on the tap, as before (on the host 22 ms where an
+    // asynchronous compile took 42: the loader thread hands it back later).
+    property int warmDelay: 4000          // (tests: 0, none)
+    property var compiled: ({})           // file -> its Component, kept
+    property real warmStart: 0
+    property int warmMs: -1               // (diag: the background compile's time)
+    Timer { id: warmUp; interval: Math.max(1, home.warmDelay); running: home.warmDelay > 0; onTriggered: home.warm("MusicPanel.qml") }
+    function warm(file) {
+        if (compiled[file]) return
+        warmStart = Date.now()
+        var c = Qt.createComponent(uiDir + file, Component.Asynchronous)
+        if (!c) return
+        keepComponent(file, c)
+        if (c.status === Component.Loading) c.statusChanged.connect(function () { if (c.status !== Component.Loading) home.warmMs = Date.now() - home.warmStart })
+        else warmMs = Date.now() - warmStart
+    }
+    function keepComponent(file, c) { var m = compiled; m[file] = c; compiled = m }
+    // the page's component: the one compiled before, or (`wait`) the one still being compiled in the
+    // background (Loading), or compiled now
+    function pageComponent(file, wait) {
+        var c = compiled[file]
+        if (c && (c.status === Component.Ready || (c.status === Component.Loading && wait))) return c
+        c = Qt.createComponent(uiDir + file)
+        if (c && (c.status === Component.Ready || c.status === Component.Loading)) keepComponent(file, c)
+        return c
+    }
+    property var compiling: null          // (makePanel: the page's component, still being compiled)
+    property string madeNote: ""          // (diag: how the page was made)
+    // the page `key` made (not shown), or the one there is; false if it cannot be made, or (`wait`:
+    // r42) is still being compiled (`compiling`)
+    function makePanel(key, wait) {
         var host = pageHost()
-        if (panel && panelKey !== key) { panel.destroy(); panel = null }
-        if (!panel) {
+        compiling = null
+        if (!panel || panelKey !== key) {
             var file = key === "dlna" ? "ReceiverPanel.qml" : "MusicPanel.qml"
-            var comp = Qt.createComponent(uiDir + file)
-            if (comp.status !== Component.Ready) {
+            var t0 = Date.now()
+            var comp = pageComponent(file, !!wait)
+            if (comp && comp.status === Component.Loading) { compiling = comp; return false }
+            var compileMs = Date.now() - t0
+            if (panel) { panel.destroy(); panel = null }
+            if (!comp || comp.status !== Component.Ready) {
                 // r39: in the diagnostics too (Sony's app shows no console)
-                console.log("[PatchmanNet] " + file + ": " + comp.errorString())
-                diag("cannot open " + file + ": " + comp.errorString(), true)
+                console.log("[PatchmanNet] " + file + ": " + (comp ? comp.errorString() : "no component"))
+                diag("cannot open " + file + ": " + (comp ? comp.errorString() : "no component"), true)
                 return false
             }
+            t0 = Date.now()
             panel = comp.createObject(host, { net: net, visible: false, dialogs: dm })
             if (!panel) return false
+            madeNote = "made in " + (Date.now() - t0) + " ms" + (compileMs > 1 ? ", compiled on the tap in " + compileMs + " ms"
+                       : warmMs >= 0 && file === "MusicPanel.qml" ? ", compiled " + warmMs + " ms in the background" : "")
             panelKey = key
             panel.closed.connect(function () { home.libraryTapped() })   // (the DLNA page's Library icon)
+            // r42: the page's own timings (Home from netplayd's cache, fresh, with all its artwork)
+            if (panel.note) panel.note.connect(function (text) { home.diagLine(text) })
             if (panel.soundSettings) panel.soundSettings.connect(function () { home.openSoundSettings() })
             if (panel.soundDrag) panel.soundDrag.connect(function (lift) { home.soundDrag(lift) })
             if (panel.systemSettings) panel.systemSettings.connect(function () { home.openSystemSettings() })
@@ -1288,15 +1318,46 @@ Item {
         stopFade()
         playerWindow = liveWindow || findWindow()
         openedOn = sc ? String(sc.screenID) : ""
-        if (!makePanel(key)) return
+        var tapped = Date.now()
+        madeNote = ""
+        if (!makePanel(key, true)) { if (compiling) openWhenReady(key, quiet, compiling); return }
         var host = pageHost()
         layout()
         var wasOpen = panel.visible
         panel.visible = true
         panel.shown()
         if (!wasOpen && !quiet) { openAnim.target = panel; openAnim.restart() }
-        diag("open " + key)
+        diag("open " + key + (madeNote !== "" ? " (" + madeNote + "; shown " + (Date.now() - tapped) + " ms after the tap)" : ""))
         diagLater.restart()
+    }
+    // r42: the page tapped while it was being compiled: opened once it is ready, if Sony is still on
+    // the screen it was tapped on (the last tap's page)
+    property string pendingKey: ""
+    property bool pendingQuiet: false
+    property string pendingOn: ""
+    property var pendingComp: null
+    property real pendingSince: 0
+    function openWhenReady(key, quiet, comp) {
+        pendingKey = key
+        pendingQuiet = !!quiet
+        pendingOn = openedOn
+        pendingSince = Date.now()
+        if (pendingComp === comp) return
+        if (pendingComp) pendingComp.statusChanged.disconnect(compileDone)
+        pendingComp = comp
+        comp.statusChanged.connect(compileDone)
+    }
+    function compileDone() {
+        var c = pendingComp
+        if (!c || c.status === Component.Loading) return
+        c.statusChanged.disconnect(compileDone)
+        pendingComp = null
+        var key = pendingKey
+        pendingKey = ""
+        if (key === "" || (sc && String(sc.screenID) !== pendingOn)) return
+        var waited = Date.now() - pendingSince
+        openPanel(key, pendingQuiet)
+        diagLine("open " + key + ": waited " + waited + " ms for its compile")
     }
     // the page comes in from the right, as Sony's screens do
     ParallelAnimation {
@@ -1324,6 +1385,15 @@ Item {
         x.send()
     }
     Component.onCompleted: readDiagFlag()
+    // r42: one line (the page's timings), without the state lines (they walk Sony's item tree, 100 to
+    // 350 ms on the GUI thread: more than what they would time)
+    function diagLine(text) {
+        if (!diagOn) return
+        diagText = diagText.split("\n").slice(-30).join("\n") + text + " @" + Date.now() + "\n"
+        var x = new XMLHttpRequest()
+        x.open("PUT", diagUrl)
+        x.send(diagText)
+    }
     function diag(tag, error) {
         if (!diagOn && !error) return
         forgetNav()
@@ -1570,6 +1640,7 @@ Item {
         return true
     }
     Component.onDestruction: {
+        if (pendingComp) pendingComp.statusChanged.disconnect(compileDone)
         restoreSonyImages()
         if (panel) panel.destroy()
         if (backCatcher) backCatcher.destroy()
@@ -1578,6 +1649,5 @@ Item {
         if (optionCatcher) optionCatcher.destroy()
         for (var i = 0; i < miniBars.length; i++) if (miniBars[i]) miniBars[i].destroy()
         if (picture) picture.destroy()
-        if (powerMenu) powerMenu.destroy()
     }
 }

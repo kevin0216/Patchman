@@ -29,6 +29,10 @@ pub struct QItem {
     /// once when Autoplay and radios add to the queue (without_repeats); not in queue.json
     #[serde(skip)]
     pub vt: String,
+    /// r42: added by Autoplay (not the owner's own, nor a radio's): turning Autoplay off takes the
+    /// ones after the current song out (Engine::autoplay); a song moved in Up next is the owner's
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -161,6 +165,9 @@ pub enum Cmd {
     /// is, as Sony's player does (the track, its position and the queue kept), with this owner,
     /// "sony", "usbdac" or "btrx" (serve.rs sets it first; again here, after a start that made it "net")
     Away(&'static str),
+    /// r42: Autoplay turned on (its suggestions fetched into the queue at once) or off (the ones it
+    /// added after the current song taken out at once); serve.rs keeps the setting
+    Autoplay(bool),
 }
 
 pub struct Shared {
@@ -178,6 +185,8 @@ pub struct Shared {
     /// r41: an Away sent (serve.rs) and not yet handled: a track still loading pauses at its start
     /// instead of taking the output inside Sony's other function
     pub away: std::sync::atomic::AtomicBool,
+    /// r42: the queue's songs kept on the Walkman's storage (cache.rs)
+    pub cache: Arc<crate::cache::AudioCache>,
 }
 
 /// r33: a pseudo-random number (xorshift, seeded from the clock): shuffling needs nothing better
@@ -220,7 +229,8 @@ pub fn edit_queue(q: &mut Vec<QItem>, idx: usize, from: usize, key: &str, remove
     if from == idx {
         return None;
     }
-    let it = q.remove(from);
+    let mut it = q.remove(from);
+    it.auto = false;   // (r42: moved: the owner's own now)
     let idx = if from < idx { idx - 1 } else { idx };
     if !remove {
         let at = (idx + 1).min(q.len());
@@ -245,7 +255,8 @@ pub fn move_queued(q: &mut Vec<QItem>, idx: usize, from: usize, key: &str, to: u
     if to == from {
         return None;
     }
-    let it = q.remove(from);
+    let mut it = q.remove(from);
+    it.auto = false;   // (r42: moved: the owner's own now)
     q.insert(to, it);
     Some(if from == idx {
         to
@@ -319,13 +330,20 @@ enum Flow {
     Ended,
 }
 
+/// (tests: the cache from NETPLAY_CACHE, else /contents)
+#[cfg(test)]
 pub fn spawn(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>) -> Arc<Shared> {
-    let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default() });
+    spawn_with(yt, rx, tx, Arc::new(crate::cache::AudioCache::from_env()))
+}
+
+/// r42: with the cache to keep the queue's songs in (serve.rs: set up from netplay.conf first)
+pub fn spawn_with(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>, cache: Arc<crate::cache::AudioCache>) -> Arc<Shared> {
+    let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(vec![]), unblock: Default::default(), autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default(), cache });
     let s2 = sh.clone();
     std::thread::Builder::new()
         .name("player".into())
         .stack_size(1024 * 1024)
-        .spawn(move || Engine { yt, sh: s2, rx, tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None }.run())
+        .spawn(move || Engine { yt, sh: s2, rx, tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, mem_waits: 0, ended_after: String::new() }.run())
         .expect("player thread");
     sh
 }
@@ -344,6 +362,10 @@ struct Engine {
     fails: u32,
     /// YouTube asked this player to prove it is not a bot: no stream requests until then
     yt_blocked_until: Option<Instant>,
+    /// r42: waits for memory for the song loading (wait_for_memory: two, then it stops as before)
+    mem_waits: u32,
+    /// r42: the last song suggestions were asked after as the queue's last song started (end_early)
+    ended_after: String,
 }
 
 /// YouTube's bot check ("Sign in to confirm you're not a bot") or a refused stream: playback stops
@@ -380,9 +402,76 @@ impl Engine {
     /// Rows added at the end: a radio's after its first song (start, restart), Autoplay's when the
     /// queue runs out; r41: without the tracks and songs already queued
     fn append(&self, items: Vec<QItem>) {
+        // r42: Autoplay's own, arriving after it was turned off: not added
+        let on = self.sh.autoplay.load(std::sync::atomic::Ordering::SeqCst);
+        let items: Vec<QItem> = items.into_iter().filter(|it| on || !it.auto).collect();
         let mut q = self.sh.queue.lock().unwrap();
         let fresh = without_repeats(&q, items);
         q.extend(fresh);
+    }
+
+    /// r42: the cache keeps the songs of the queue as it is now (a new queue, a song removed)
+    fn keep_cache(&self) {
+        let keys: Vec<String> = self.sh.queue.lock().unwrap().iter().filter(|q| q.src == "yt").map(|q| q.v.clone()).collect();
+        self.sh.cache.retain(&keys);
+    }
+
+    /// r42: YouTube Music's suggestions after `last` for the end of the queue, fetched on a thread
+    /// and added (Cmd::Append): Autoplay's marked as its own (QItem::auto), a radio's not
+    fn suggest_after(&self, last: String) {
+        let (yt, tx, sh, auto) = (self.yt.clone(), self.tx.clone(), self.sh.clone(), !self.radio);
+        std::thread::spawn(move || {
+            if let Ok(more) = yt.up_next(&last) {
+                fill_lengths(&sh, &more);
+                let items: Vec<QItem> = more.iter().filter(|i| i.v != last).map(|i| QItem { auto, ..yt_item(i) }).collect();
+                let _ = tx.send(Cmd::Append(items));
+            }
+        });
+    }
+
+    /// r42: Autoplay turned on: its suggestions after the queue's last song, at once (a queue that
+    /// a radio fills goes on by itself; repeat all plays the queue again instead); off: the songs
+    /// it added after the current one go at once (the current one plays on; those played stay)
+    fn autoplay(&mut self, on: bool) {
+        if on {
+            if let Some(last) = self.autoplay_after() {
+                self.suggest_after(last);
+            }
+            return;
+        }
+        let idx = self.idx;
+        let n = {
+            let mut q = self.sh.queue.lock().unwrap();
+            let before = q.len();
+            let mut i = 0;
+            q.retain(|it| { let keep = i <= idx || !it.auto; i += 1; keep });
+            if q.len() == before { return; }
+            q.len()
+        };
+        self.ended_after.clear();
+        self.set(|s| { s.qlen = n; s.qv += 1; });
+        self.keep_cache();
+    }
+
+    /// r42: the song Autoplay's suggestions follow when it is turned on: the queue's last, a
+    /// YouTube one (not for a radio's queue, nor with repeat all)
+    fn autoplay_after(&self) -> Option<String> {
+        let repeat_all = self.sh.repeat.load(std::sync::atomic::Ordering::SeqCst) == 2;
+        let last = self.sh.queue.lock().unwrap().last().filter(|q| q.src == "yt" && !q.v.is_empty()).map(|q| q.v.clone())?;
+        (!self.radio && !repeat_all).then_some(last)
+    }
+
+    /// r42: the queue's last song started: the songs to follow it (Autoplay's, or a radio's more)
+    /// asked for now, on a thread, rather than when it ends (the song after it can then be fetched
+    /// ahead, and Up next shows them meanwhile); at its end only if they did not come
+    fn end_early(&mut self) {
+        let repeat = self.sh.repeat.load(std::sync::atomic::Ordering::SeqCst);
+        let autoplay = self.sh.autoplay.load(std::sync::atomic::Ordering::SeqCst);
+        let (n, last) = { let q = self.sh.queue.lock().unwrap(); (q.len(), q.last().filter(|q| q.src == "yt").map(|q| q.v.clone()).unwrap_or_default()) };
+        if self.idx + 1 >= n && (self.radio || autoplay) && repeat == 0 && !last.is_empty() && last != self.ended_after {
+            self.ended_after = last.clone();
+            self.suggest_after(last);
+        }
     }
 
     /// Put tracks after the current one ("Play next") or at the end ("Add to queue").
@@ -412,6 +501,9 @@ impl Engine {
             self.idx = i;
             let n = self.qlen();
             self.set(|s| { s.qlen = n; s.idx = i; s.qv += 1; });
+            if remove {
+                self.keep_cache();   // (r42: a song out of Up next leaves the cache too)
+            }
         }
     }
 
@@ -425,6 +517,7 @@ impl Engine {
                     *self.sh.queue.lock().unwrap() = vec![it.clone()];
                     self.idx = 0;
                     self.set(|s| { s.uri = it.url.clone(); s.t = it.t.clone(); s.a = it.a.clone(); s.al = it.al.clone(); s.art = it.art.clone(); s.dur = it.d as f64; s.qlen = 1; s.idx = 0; s.seq += 1; s.st = "stopped".into(); s.pos = 0.0; });
+                    self.keep_cache();   // (r42: a DLNA controller's queue: none of YouTube's kept)
                     continue;
                 }
                 Ok(Cmd::Resume) | Ok(Cmd::Toggle) => {
@@ -445,6 +538,7 @@ impl Engine {
                 Ok(Cmd::Edit { from, key, remove, to }) => { self.edit(from, &key, remove, to); continue; }
                 // r41: nothing plays: only the owner (serve.rs set it)
                 Ok(Cmd::Away(o)) => { self.away(o); continue; }
+                Ok(Cmd::Autoplay(on)) => { self.autoplay(on); continue; }
                 Ok(_) => continue,
                 Err(_) => return,
             }
@@ -469,6 +563,8 @@ impl Engine {
     fn start(&mut self, items: Vec<QItem>, start: usize, radio: bool) {
         let n = items.len();
         *self.sh.queue.lock().unwrap() = items;
+        self.keep_cache();   // (r42: a new queue keeps only its own songs; playing on from Up next, all)
+        self.ended_after.clear();
         let start = self.shuffle_new(start);
         self.radio = radio;
         self.set(|s| s.qlen = n);
@@ -524,11 +620,16 @@ impl Engine {
                 }
             }
         }
-        self.out = None;
+        // r42: the queue's end: the last song's tail plays out (output.rs finish), then it closes
+        if let Some(o) = self.out.take() {
+            o.finish();
+        }
         self.set(|s| { s.st = "stopped".into(); s.pos = 0.0; s.msg.clear(); });
     }
 
-    fn resolve(&mut self, it: &QItem) -> Result<(String, Vec<(String, String)>, Option<u64>, QItem), String> {
+    /// The stream's address, its headers, its length, the entry with what the stream says filled in,
+    /// and r42: what the cache keeps with the song (YouTube's)
+    fn resolve(&mut self, it: &QItem) -> Result<(String, Vec<(String, String)>, Option<u64>, QItem, Option<crate::cache::Meta>), String> {
         if it.src == "yt" {
             if self.sh.unblock.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 self.yt_blocked_until = None;
@@ -559,9 +660,10 @@ impl Engine {
             if meta.d == 0 { meta.d = s.seconds; }
             let gain = s.meter_gain();
             self.set(|st| st.meter_gain = gain);
-            Ok((s.url, vec![("User-Agent".into(), s.ua)], Some(s.length).filter(|l| *l > 0), meta))
+            let keep = crate::cache::Meta::of(&s);
+            Ok((s.url, vec![("User-Agent".into(), s.ua)], Some(s.length).filter(|l| *l > 0), meta, Some(keep)))
         } else {
-            Ok((it.url.clone(), vec![("User-Agent".into(), "Walkman NW-ZX300 Patchman/1".into())], None, it.clone()))
+            Ok((it.url.clone(), vec![("User-Agent".into(), "Walkman NW-ZX300 Patchman/1".into())], None, it.clone(), None))
         }
     }
 
@@ -577,14 +679,60 @@ impl Engine {
             s.art = it.art.clone(); s.dur = it.d as f64; s.pos = 0.0; s.idx = i; s.msg.clear(); s.uri = it.url.clone(); s.seq += 1;
             s.meter_gain = 0.0;
         });
-        eprintln!("[netplayd] track {}: {}", i + 1, it.src);   // (r41: no title or address)
-        let opened = self.resolve(&it).and_then(|(url, headers, len, meta)| {
-            let src = HttpSource::open(self.yt.agent().clone(), &url, headers, len)?;
-            let bytes = src.len();
-            let hint = hint_from(if meta.mime.is_empty() { src.content_type() } else { &meta.mime }, &url);
-            let tr = Track::open(Box::new(src), hint)?;
-            Ok((tr, meta, bytes))
+        // r42: the song from this queue's cache (cache.rs): no YouTube request, no solve, no download
+        let cached = if it.src == "yt" { self.sh.cache.hit(&it.v) } else { None };
+        let from_cache = cached.and_then(|h| {
+            match Track::open_streaming(Box::new(crate::cache::FileSource::new(&h)), hint_from(&h.meta.mime, ""), &h.meta.mime) {
+                Ok(tr) => {
+                    let mut meta = it.clone();
+                    if meta.t.is_empty() { meta.t = h.meta.title.clone(); }
+                    if meta.a.is_empty() { meta.a = h.meta.author.clone(); }
+                    if meta.art.is_empty() { meta.art = h.meta.th.clone(); }
+                    if meta.d == 0 { meta.d = h.meta.seconds; }
+                    let gain = h.meta.meter_gain();
+                    self.set(|st| st.meter_gain = gain);
+                    eprintln!("[netplayd] track {}: from the cache", i + 1);
+                    Some((tr, meta, Some(h.len)))
+                }
+                Err(e) => {
+                    eprintln!("[netplayd] cache: a kept song did not open ({e})");
+                    self.sh.cache.forget(&it.v);
+                    None
+                }
+            }
         });
+        if from_cache.is_none() {
+            eprintln!("[netplayd] track {}: {}", i + 1, it.src);   // (r41: no title or address)
+        }
+        let opened = match from_cache {
+            Some(x) => Ok(x),
+            None => self.resolve(&it).and_then(|(url, headers, len, meta, keep)| {
+                // r42: a YouTube song is written to the cache as it comes (http.rs)
+                let sink = match (&keep, len) {
+                    (Some(k), Some(l)) if it.src == "yt" => {
+                        // (the prefetch fetching this very song lets go at its next range: the
+                        // song goes on from where it got)
+                        let mut w = self.sh.cache.begin(&it.v, l, k);
+                        for _ in 0..10 {
+                            if w.is_some() || !self.sh.cache.writing(&it.v) {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                            w = self.sh.cache.begin(&it.v, l, k);
+                        }
+                        w
+                    }
+                    _ => None,
+                };
+                let src = HttpSource::open(self.yt.agent().clone(), &url, headers, len, sink)?;
+                let bytes = src.len();
+                let mime = if meta.mime.is_empty() { src.content_type().to_string() } else { meta.mime.clone() };
+                let hint = hint_from(&mime, &url);
+                // (r42: an MP4 plays once its first range is in, not after a walk through the file)
+                let tr = Track::open_streaming(Box::new(src), hint, &mime)?;
+                Ok((tr, meta, bytes))
+            }),
+        };
         let (mut tr, meta, bytes) = match opened {
             Ok(x) => {
                 // r39: the stream knows the length: Up next shows it from now on
@@ -606,7 +754,13 @@ impl Engine {
                     self.set(|s| { s.st = "error".into(); s.msg = m.into(); });
                     return Flow::Stop;
                 }
-                if e == yt::NEED_PREPARE || e == crate::jsc::SHORT_OF_MEMORY {
+                // r42: short of memory for the solve: wait for it and try the song again (twice), as
+                // the owner would; then stop as before
+                if e == crate::jsc::SHORT_OF_MEMORY {
+                    self.fails = 0;
+                    return self.wait_for_memory(i);
+                }
+                if e == yt::NEED_PREPARE {
                     self.fails = 0;
                     self.set(|s| { s.st = "error".into(); s.msg = e.clone(); });
                     return Flow::Stop;
@@ -628,11 +782,13 @@ impl Engine {
                     Ok(Cmd::Append(v)) => { self.append(v); Flow::Next }
                     Ok(Cmd::Insert { items, next }) => { self.insert(items, next); Flow::Next }
                     Ok(Cmd::Edit { from, key, remove, to }) => { self.edit(from, &key, remove, to); Flow::Next }
+                    Ok(Cmd::Autoplay(on)) => { self.autoplay(on); Flow::Next }
                     _ => Flow::Next,
                 };
             }
         };
         self.fails = 0;
+        self.mem_waits = 0;
         let rate = output_rate(tr.rate);
         let mut conv = Converter::new(tr.rate, rate, tr.channels as usize, tr.bits);
         conv.volume = if self.mute { 0 } else { self.vol };
@@ -658,7 +814,9 @@ impl Engine {
         }
         // the output: reuse an open one at the same rate, otherwise ask Sony's player to let go
         if self.out.as_ref().map_or(true, |o| o.rate != rate) {
-            self.out = None;
+            if let Some(o) = self.out.take() {
+                o.finish();   // (r42: the last song's tail first, at its own rate)
+            }
             self.set(|s| s.want += 1);
             match Output::open(rate, Duration::from_secs(6), &|| true) {
                 Ok(o) => { let dev = o.device.clone(); self.out = Some(o); self.set(|s| s.out = dev); }
@@ -670,6 +828,7 @@ impl Engine {
         }
         drop(loading);
         self.set(|s| s.playing());   // (r41: and the player that played last)
+        self.end_early();            // (r42: the last song: what follows it, asked now)
         let mut base = start_at; // seconds at the last seek
         let mut frames = 0u64; // decoded since `base`
         let mut block = Vec::with_capacity(8192);
@@ -729,6 +888,7 @@ impl Engine {
                             self.set(|s| s.qlen = n);
                         }
                         Cmd::Play { items, start, radio } => { let j = self.restart(items, start, radio); return Flow::Jump(j); }
+                        Cmd::Autoplay(on) => self.autoplay(on),
                     },
                     Err(_) => break,
                 }
@@ -773,7 +933,9 @@ impl Engine {
                         if let Ok(more) = self.yt.up_next(&last) {
                             fill_lengths(&self.sh, &more);
                             // (r41: not the songs already queued; up_next keeps YouTube Music's song over its video)
-                            self.append(more.iter().map(yt_item).collect());
+                            // (r42: Autoplay's marked as its own)
+                            let auto = !self.radio;
+                            self.append(more.iter().map(|m| QItem { auto, ..yt_item(m) }).collect());
                             let n = self.qlen();
                             self.set(|s| s.qlen = n);
                         }
@@ -796,6 +958,8 @@ impl Engine {
     fn restart(&mut self, items: Vec<QItem>, _start: usize, radio: bool) -> usize {
         let n = items.len();
         *self.sh.queue.lock().unwrap() = items;
+        self.keep_cache();   // (r42: as start)
+        self.ended_after.clear();
         let _start = self.shuffle_new(_start);
         self.radio = radio;
         self.set(|s| s.qlen = n);
@@ -813,6 +977,48 @@ impl Engine {
             });
         }
         _start
+    }
+
+    /// r42: the song at `i` could not start for memory (its solve, jsc.rs): still loading, wait
+    /// until a solve could start (a second at least: a solve the killer took gives its memory back
+    /// then) and play it again; the commands are taken meanwhile. After 30 s, or a third time, it
+    /// stops with the message as before.
+    fn wait_for_memory(&mut self, i: usize) -> Flow {
+        self.mem_waits += 1;
+        if self.mem_waits > 2 {
+            self.mem_waits = 0;
+            self.set(|s| { s.st = "error".into(); s.msg = crate::jsc::SHORT_OF_MEMORY.into(); });
+            return Flow::Stop;
+        }
+        eprintln!("[netplayd] waiting for memory ({}/2)", self.mem_waits);
+        self.set(|s| { s.st = "loading".into(); s.msg.clear(); });
+        let t0 = Instant::now();
+        loop {
+            if t0.elapsed() >= Duration::from_secs(1) && crate::jsc::solve_memory_ok() {
+                return Flow::Jump(i);
+            }
+            if t0.elapsed() >= Duration::from_secs(30) {
+                self.mem_waits = 0;
+                self.set(|s| { s.st = "error".into(); s.msg = crate::jsc::SHORT_OF_MEMORY.into(); });
+                return Flow::Stop;
+            }
+            match self.rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(Cmd::Stop) | Ok(Cmd::Yield) | Ok(Cmd::Pause) | Ok(Cmd::Toggle) | Err(RecvTimeoutError::Disconnected) => { self.mem_waits = 0; return Flow::Stop; }
+                Ok(Cmd::Away(o)) => { self.away(o); self.mem_waits = 0; return Flow::Stop; }
+                Ok(Cmd::Next) => { self.mem_waits = 0; return Flow::Next; }
+                Ok(Cmd::Prev) => { self.mem_waits = 0; return Flow::Prev; }
+                Ok(Cmd::Play { items, start, radio }) => { self.mem_waits = 0; return Flow::Jump(self.restart(items, start, radio)); }
+                Ok(Cmd::Volume(v)) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); }
+                Ok(Cmd::Mute(m)) => { self.mute = m; self.set(|s| s.mute = m); }
+                Ok(Cmd::Append(v)) => { self.append(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
+                Ok(Cmd::Insert { items, next }) => self.insert(items, next),
+                Ok(Cmd::Edit { from, key, remove, to }) => self.edit(from, &key, remove, to),
+                Ok(Cmd::Autoplay(on)) => self.autoplay(on),
+                Ok(Cmd::SetNext(it)) => { let mut q = self.sh.queue.lock().unwrap(); q.truncate(self.idx + 1); q.push(it); }
+                Ok(Cmd::Resume) | Ok(Cmd::Seek(_)) => {}
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
     }
 
     /// Paused at `pos`: the output is released; wait for Resume (None), or a command that ends
@@ -838,6 +1044,7 @@ impl Engine {
                 Ok(Cmd::Edit { from, key, remove, to }) => self.edit(from, &key, remove, to),
                 Ok(Cmd::SetNext(it)) => { let mut q = self.sh.queue.lock().unwrap(); q.truncate(self.idx + 1); q.push(it); }
                 Ok(Cmd::Play { items, start, radio }) => { let j = self.restart(items, start, radio); return Some(Flow::Jump(j)); }
+                Ok(Cmd::Autoplay(on)) => self.autoplay(on),
                 Err(RecvTimeoutError::Timeout) => {
                     // a long pause: YouTube's stream URLs expire after some hours; stop after 2 h
                     if since.elapsed() > Duration::from_secs(7200) { return Some(Flow::Stop); }
@@ -1326,7 +1533,7 @@ mod shuffle_tests {
     use super::*;
 
     fn item(v: &str) -> QItem {
-        QItem { src: "yt".into(), v: v.into(), url: String::new(), mime: String::new(), t: v.into(), a: String::new(), al: String::new(), art: String::new(), d: 0, vt: String::new() }
+        QItem { src: "yt".into(), v: v.into(), url: String::new(), mime: String::new(), t: v.into(), a: String::new(), al: String::new(), art: String::new(), d: 0, vt: String::new(), auto: false }
     }
 
     #[test]
@@ -1342,5 +1549,216 @@ mod shuffle_tests {
         for _ in 0..1000 {
             assert!(random(7) < 7);
         }
+    }
+}
+
+/// r42: Autoplay's songs are its own: turning it off takes those after the current song out at
+/// once (not the owner's, not those played), turning it on asks for suggestions after the queue's
+/// last song at once (not for a radio's queue, nor with repeat all), suggestions that arrive after
+/// it was turned off are not added, and a song the owner moves is the owner's
+#[cfg(test)]
+mod autoplay_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    fn engine(queue: Vec<QItem>, idx: usize) -> Engine {
+        let (tx, rx) = channel();
+        let dir = std::env::temp_dir().join("netplay-autoplay-test-nocache");
+        let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(queue), unblock: Default::default(),
+            autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default(),
+            cache: Arc::new(crate::cache::AudioCache::new(dir.join("c"), Some(dir.join("no-mount")))) });
+        Engine { yt: Arc::new(yt::Client::new()), sh, rx, tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, mem_waits: 0, ended_after: String::new() }
+    }
+
+    fn song(v: &str, auto: bool) -> QItem {
+        QItem { src: "yt".into(), v: v.into(), t: v.into(), auto, ..Default::default() }
+    }
+
+    fn keys(e: &Engine) -> String {
+        e.sh.queue.lock().unwrap().iter().map(|q| q.v.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn off_takes_its_songs_out_at_once() {
+        // a1 (Autoplay's, played), b (playing), c1 c2 (Autoplay's), d (the owner's, added after), c3
+        let mut e = engine(vec![song("a1", true), song("b", false), song("c1", true), song("c2", true), song("d", false), song("c3", true)], 1);
+        e.sh.autoplay.store(false, std::sync::atomic::Ordering::SeqCst);
+        let qv = e.sh.state.lock().unwrap().qv;
+        e.autoplay(false);
+        assert_eq!(keys(&e), "a1 b d", "after the current song only Autoplay's go");
+        let s = e.sh.state.lock().unwrap().clone();
+        assert_eq!((s.qlen, s.qv), (3, qv + 1), "Up next reads the queue again");
+        // the current song itself stays even when Autoplay added it
+        let mut e = engine(vec![song("x", false), song("y", true), song("z", true)], 1);
+        e.autoplay(false);
+        assert_eq!(keys(&e), "x y");
+        // nothing of Autoplay's: nothing changes, not even the version
+        let mut e = engine(vec![song("x", false), song("y", false)], 0);
+        e.autoplay(false);
+        assert_eq!((keys(&e).as_str(), e.sh.state.lock().unwrap().qv), ("x y", 0));
+    }
+
+    #[test]
+    fn late_suggestions_are_not_added_once_off() {
+        let e = engine(vec![song("x", false)], 0);
+        e.sh.autoplay.store(false, std::sync::atomic::Ordering::SeqCst);
+        e.append(vec![song("s1", true), song("r1", false)]);
+        assert_eq!(keys(&e), "x r1", "Autoplay's dropped, a radio's kept");
+        e.sh.autoplay.store(true, std::sync::atomic::Ordering::SeqCst);
+        e.append(vec![song("s2", true)]);
+        assert_eq!(keys(&e), "x r1 s2");
+        assert!(e.sh.queue.lock().unwrap()[2].auto);
+    }
+
+    #[test]
+    fn on_asks_after_the_last_song() {
+        let mut e = engine(vec![song("a", false), song("b", false)], 0);
+        assert_eq!(e.autoplay_after(), Some("b".to_string()));
+        e.radio = true;
+        assert_eq!(e.autoplay_after(), None, "a radio goes on by itself");
+        e.radio = false;
+        e.sh.repeat.store(2, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(e.autoplay_after(), None, "repeat all plays the queue again");
+        e.sh.repeat.store(0, std::sync::atomic::Ordering::SeqCst);
+        e.sh.queue.lock().unwrap().push(QItem { src: "url".into(), url: "http://x/y.flac".into(), ..Default::default() });
+        assert_eq!(e.autoplay_after(), None, "a DLNA entry last: nothing of YouTube's after it");
+        let e = engine(vec![], 0);
+        assert_eq!(e.autoplay_after(), None);
+    }
+
+    #[test]
+    fn a_moved_song_is_the_owners() {
+        let mut q = vec![song("a", false), song("b", true), song("c", true)];
+        edit_queue(&mut q, 0, 2, "c", false);
+        assert_eq!(q.iter().map(|x| (x.v.as_str(), x.auto)).collect::<Vec<_>>(), [("a", false), ("c", false), ("b", true)]);
+        move_queued(&mut q, 0, 2, "b", 1);
+        assert!(!q[1].auto);
+        // queue.json: "auto" only on Autoplay's
+        assert_eq!(serde_json::to_value(song("s", true)).unwrap()["auto"], true);
+        assert!(serde_json::to_value(song("s", false)).unwrap().get("auto").is_none());
+    }
+}
+
+/// r42: the output between songs and under a stalled stream: a stand-in for sstrack records what it
+/// is given (output.rs feeder_tests): a song, silence while the next one loads (never the end of
+/// the last one again), the next song, and the last song's tail played out at the queue's end; a
+/// stream that stalls in the middle of a song gives silence until its next range is in, and the
+/// song goes on from there
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    use crate::http::test_server::{serve, Opts};
+    use crate::output::feeder_tests::{recorder, runs};
+    use std::sync::mpsc::channel;
+
+    /// 44.1 kHz, 16 bit, stereo, every sample `v`
+    fn wav(secs: f64, v: i16) -> Vec<u8> {
+        let frames = (44100.0 * secs) as u32;
+        let data = frames * 4;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        for x in [16u32.to_le_bytes(), [1, 0, 2, 0], 44100u32.to_le_bytes(), (44100u32 * 4).to_le_bytes()] {
+            out.extend_from_slice(&x);
+        }
+        out.extend_from_slice(&[4, 0, 16, 0]);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data.to_le_bytes());
+        for _ in 0..frames * 2 {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+
+    fn wait_for(sh: &Shared, what: &str, secs: u64, f: impl Fn(&State) -> bool) -> State {
+        let t = Instant::now();
+        loop {
+            let s = sh.state.lock().unwrap().clone();
+            if f(&s) {
+                return s;
+            }
+            assert!(t.elapsed() < Duration::from_secs(secs), "{what}: {s:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn item(url: &str, mime: &str) -> QItem {
+        QItem { src: "url".into(), url: url.into(), mime: mime.into(), t: "song".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn songs_end_cleanly() {
+        let _env = crate::output::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-ends-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rec, mark) = recorder(&dir);
+        let one = serve(wav(1.0, 1000), "audio/wav", Opts::default());
+        // the next song takes 0.8 s to come (a solve, a slow network)
+        let two = serve(wav(1.0, 2000), "audio/wav", Opts { delay: Duration::from_millis(800), ..Default::default() });
+        let (tx, rx) = channel();
+        let sh = spawn(Arc::new(yt::Client::new()), rx, tx.clone());
+        tx.send(Cmd::Play { items: vec![item(&one.url, "audio/wav"), item(&two.url, "audio/wav")], start: 0, radio: false }).unwrap();
+        wait_for(&sh, "the second song", 10, |s| s.idx == 1 && s.st == "playing");
+        wait_for(&sh, "the queue's end", 10, |s| s.st == "stopped");
+        let t = Instant::now();
+        while !mark.exists() {
+            assert!(t.elapsed() < Duration::from_secs(5), "the output closed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let r: Vec<(i16, usize)> = runs(&std::fs::read(&rec).unwrap()).into_iter().skip_while(|x| x.0 == 0).collect();
+        let values: Vec<i16> = r.iter().map(|x| x.0).collect();
+        assert_eq!(values, [1000, 0, 2000, 0], "{r:?}");
+        assert_eq!((r[0].1, r[2].1), (44100, 44100), "each song whole, and once");
+        assert!(r[1].1 >= 882, "silence while the next song loaded: {} frames", r[1].1);
+        assert!(r[3].1 as f64 >= 0.6 * 44100.0, "the tail played out, then silence: {}", r[3].1);
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stalled_stream_gives_silence_and_goes_on() {
+        let _env = crate::output::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-stall-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rec, mark) = recorder(&dir);
+        let data = std::fs::read(format!("{}/testdata/frag-sine-60s.m4a", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        // the song's second range comes 2 s late (the buffer runs dry about 43 s in)
+        let s = serve(data, "audio/mp4", Opts { stall: Some((crate::http::CHUNK, Duration::from_secs(2))), ..Default::default() });
+        let (tx, rx) = channel();
+        let sh = spawn(Arc::new(yt::Client::new()), rx, tx.clone());
+        tx.send(Cmd::Play { items: vec![item(&s.url, "audio/mp4")], start: 0, radio: false }).unwrap();
+        let t = Instant::now();
+        let mut seen_stall = false;
+        loop {
+            let st = sh.state.lock().unwrap().clone();
+            seen_stall |= crate::http::stalled() && st.st == "playing";
+            if st.st == "stopped" && t.elapsed() > Duration::from_millis(200) {
+                assert!(st.msg.is_empty(), "no error: {}", st.msg);
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(30), "{st:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(seen_stall, "the player said it waited for the network");
+        while !mark.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // frames of sound and the silent stretches of 20 ms or more within the song
+        let r = runs(&std::fs::read(&rec).unwrap());
+        let sound: usize = r.iter().filter(|x| x.0 != 0 || x.1 < 882).map(|x| x.1).sum();
+        let first = r.iter().position(|x| x.0 != 0).unwrap();
+        let last = r.iter().rposition(|x| x.0 != 0).unwrap();
+        let gaps: Vec<usize> = r[first..last].iter().filter(|x| x.0 == 0 && x.1 >= 882).map(|x| x.1).collect();
+        assert_eq!(gaps.len(), 1, "one silence, under the stall: {gaps:?}");
+        assert!((sound as f64 / 44100.0 - 60.0).abs() < 0.5, "the whole song, once: {} s", sound as f64 / 44100.0);
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
