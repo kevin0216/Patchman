@@ -3,21 +3,26 @@ import QtQuick 2.3
 // A key of Patchman's Zhuyin keyboard, in the colours of Sony's 12-key
 // keyboard (black, grey grid lines, white label); with `framed`, a button in
 // Sony's standard button frame (btn_default, as GeneralSimpleButton).
+// r42: drawn keys for the globe (the next keyboard), shift and space; `on` lights a key
+// (shift held, caps lock).
 Item {
     id: key
     property string label: ""
     property int labelSize: 28
     property bool framed: false
-    property string glyph: ""          // "backspace": drawn (the player's fonts have no ⌫)
+    property bool on: false
+    property string glyph: ""          // "backspace", "globe", "shift", "space": drawn (the player's fonts have none of them)
     property string sonyImages: "qrc:/"
     property string fontFamily: typeof viewstyle !== "undefined" ? viewstyle.font_family : ""
     signal tapped()
     readonly property bool pressed: area.pressed
+    readonly property color ink: key.on ? "black" : "white"
+    onGlyphChanged: drawn.requestPaint()
 
     Rectangle {
         anchors.fill: parent
         visible: !key.framed
-        color: key.pressed ? "#3a3a3a" : "black"
+        color: key.pressed ? "#3a3a3a" : key.on ? "#dcdcdc" : "black"
         border.width: 1
         border.color: "#333333"
     }
@@ -41,20 +46,36 @@ Item {
         border.color: "#4d4d4d"
     }
     Canvas {
+        id: drawn
         anchors.centerIn: parent
-        width: 34
-        height: 24
-        visible: key.glyph === "backspace"
+        width: 36
+        height: 28
+        visible: key.glyph !== ""
+        property color ink: key.ink
+        onInkChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
         onPaint: {
             var g = getContext("2d")
             g.clearRect(0, 0, width, height)
-            g.strokeStyle = "white"
+            g.strokeStyle = ink
             g.lineWidth = 2
             g.beginPath()
-            g.moveTo(10, 1); g.lineTo(33, 1); g.lineTo(33, 23); g.lineTo(10, 23); g.lineTo(1, 12); g.closePath()
-            g.stroke()
-            g.beginPath()
-            g.moveTo(16, 7); g.lineTo(26, 17); g.moveTo(26, 7); g.lineTo(16, 17)
+            if (key.glyph === "backspace") {
+                g.moveTo(11, 3); g.lineTo(34, 3); g.lineTo(34, 25); g.lineTo(11, 25); g.lineTo(2, 14); g.closePath()
+                g.moveTo(17, 9); g.lineTo(27, 19); g.moveTo(27, 9); g.lineTo(17, 19)
+            } else if (key.glyph === "globe") {
+                g.arc(18, 14, 12, 0, Math.PI * 2, false)
+                g.moveTo(6, 14); g.lineTo(30, 14)
+                g.moveTo(8, 8); g.lineTo(28, 8)
+                g.moveTo(8, 20); g.lineTo(28, 20)
+                g.moveTo(18, 2); g.quadraticCurveTo(8, 14, 18, 26)
+                g.moveTo(18, 2); g.quadraticCurveTo(28, 14, 18, 26)
+            } else if (key.glyph === "shift") {
+                g.moveTo(18, 2); g.lineTo(32, 15); g.lineTo(24, 15); g.lineTo(24, 26)
+                g.lineTo(12, 26); g.lineTo(12, 15); g.lineTo(4, 15); g.closePath()
+            } else if (key.glyph === "space") {
+                g.moveTo(4, 14); g.lineTo(4, 21); g.lineTo(32, 21); g.lineTo(32, 14)
+            }
             g.stroke()
         }
     }
@@ -62,7 +83,7 @@ Item {
         anchors.centerIn: parent
         visible: key.glyph === ""
         text: key.label
-        color: "white"
+        color: key.enabled ? key.ink : "#666666"
         font.family: key.fontFamily
         font.pixelSize: key.labelSize
         font.weight: key.framed ? Font.Light : Font.Normal

@@ -1,13 +1,351 @@
 {
-  "description": "NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).",
+  "description": "NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612). r42: the Text Input row's description names the keyboards checked in Text Input (ui/search/KeyboardNames.qml), Sony's own without Patchman's list; the row shows in every language (Sony: only its Chinese ones), and where Sony has no Text Input screen it opens Patchman's page with the same list, which Back closes; comments removed to fit the slot.",
   "before_sha256": "1c4cb812194900f5bc1dcd3dc8a8239507f87b896784442ae7fe2d7d29fb91d2",
-  "after_sha256": "9f3b22976efd50936a8761c6db0be6b6c20db6d8a95ebdf0d9099f68b93bcad5",
+  "after_sha256": "6c96704f7e4584a6dd0414291e88f5b04baa19cefd1974b346f2c3c6113e7c93",
   "edits": [
     {
-      "start": 63,
+      "start": 0,
+      "delete": 4,
+      "insert": []
+    },
+    {
+      "start": 9,
       "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 11,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 16,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 20,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 32,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 36,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 40,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 44,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 59,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 62,
+      "delete": 3,
       "insert": [
         "    readonly property int flickableAreaMaxHeight: 574\n"
+      ]
+    },
+    {
+      "start": 68,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 72,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 74,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 76,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 78,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 80,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 82,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 84,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 88,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 100,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 102,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 105,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 108,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 111,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 117,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 121,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 125,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 128,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 134,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 142,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 144,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 148,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 152,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 156,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 159,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 182,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 185,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 191,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 197,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 203,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 209,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 217,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 230,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 234,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 249,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 261,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 273,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 284,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 297,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 308,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 319,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 331,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 344,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 357,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 370,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 381,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 393,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 396,
+      "delete": 1,
+      "insert": [
+        "              visible: isNotSettingForDac && is_not_setting_for_bt_receiver\n"
+      ]
+    },
+    {
+      "start": 398,
+      "delete": 2,
+      "insert": [
+        "              description: pmKbNames.item&&pmKbNames.item.names?pmKbNames.item.names:selectedIMEName\n",
+        "              onClicked: if(isAvailableIME||!pmKbNames.item)imeSettingClicked();else pmKbNames.item.open()\n"
+      ]
+    },
+    {
+      "start": 405,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 418,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 431,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 437,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 446,
+      "delete": 2,
+      "insert": []
+    },
+    {
+      "start": 455,
+      "delete": 0,
+      "insert": [
+        "Loader{id:pmKbNames;source:\"file:///system/vendor/sony-peq/ui/search/KeyboardNames.qml\"}\n",
+        "function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())}\n"
       ]
     }
   ]

@@ -2,24 +2,34 @@ import QtQuick 2.3
 import QtTest 1.0
 import "../../targets/nw-zx300/ui/search/Zhuyin.js" as Zhuyin
 
-// Host test for the search bar's Zhuyin keyboard (targets/nw-zx300/ui/search):
+// Host test for the Zhuyin keyboard (targets/nw-zx300/ui/search):
 // Zhuyin -> pinyin as Sony's dictionary spells it, and the keyboard's typing,
-// candidates (through a stand-in for the listsearch helper) and buttons.
+// candidates (through a stand-in for the listsearch helper) and keys.
+// r42: the keyboard types into a TextInput (Sony's input field in Sony's text popup), and has
+// the 26-key English and the numbers and symbols layouts and the globe key.
 // Needs QML_XHR_ALLOW_FILE_READ=1 and QML_XHR_ALLOW_FILE_WRITE=1 (Qt 5.15).
 Item {
     id: root
     width: 480
     height: 800
 
+    // Sony's input field: a TextInput with a maximum length.
+    TextInput {
+        id: field
+        y: 170
+        width: 480
+        height: 105
+        maximumLength: 64
+    }
     Loader {
         id: loader
-        y: 54
+        y: 335
         width: 480
-        height: 746
+        height: 393                 // Sony's keyboard area in the popup (y 335 to 728)
         source: "../../targets/nw-zx300/ui/search/ZhuyinKeyboard.qml"
+        onLoaded: item.target = field
     }
-    SignalSpy { id: accepted; target: loader.item; signalName: "accepted" }
-    SignalSpy { id: toSony; target: loader.item; signalName: "sonyKeyboard" }
+    SignalSpy { id: globe; target: loader.item; signalName: "globe" }
 
     TestCase {
         name: "Zhuyin"
@@ -52,14 +62,37 @@ Item {
         function typeAll(symbols) {
             for (var i = 0; i < symbols.length; i++) kb.type(symbols[i])
         }
+        function key(name) { wait(50); return findChild(kb, name) }
+        // The key showing `label` in the letter rows (once the rows have placed their keys).
+        function letterKey(label) {
+            wait(50)
+            var rows = findChild(kb, "zhuyinLetterKeys")
+            var found = null
+            function walk(item) {
+                for (var i = 0; i < item.children.length && !found; i++) {
+                    var c = item.children[i]
+                    if (c.label === label && c.visible && c.width > 0) found = c
+                    else walk(c)
+                }
+            }
+            walk(rows)
+            return found
+        }
         function init() {
             kb.requestUrl = dir + "-req"
             kb.resultUrl = dir + "-result.json"
             writeFile(kb.resultUrl, "{}")
+            kb.seq = 0                                        // an earlier test's request is not this one's
+            kb.target = field
+            field.text = ""
+            field.cursorPosition = 0
             kb.text = ""
             kb.clearSyllable()
-            accepted.clear()
-            toSony.clear()
+            kb.allowZhuyin = true
+            kb.allowLetters = true
+            kb.globeVisible = false
+            kb.setLayout("zhuyin")
+            globe.clear()
         }
 
         function test_pinyin() {
@@ -80,18 +113,45 @@ Item {
             var all = 0
             for (i = 0; i < Zhuyin.ROWS.length; i++) all += Zhuyin.ROWS[i].length
             compare(all, 41)                                  // 37 symbols + 4 tone marks
+            var letters = Zhuyin.LETTERS.join(",").replace(/[,'-]/g, "")
+            compare(letters.length, 26)                       // the 26 letters, once each
+            compare(letters.split("").sort().join(""), "abcdefghijklmnopqrstuvwxyz")
         }
         function test_type_and_choose() {
             typeAll(["ㄓ", "ㄨ", "ㄥ"])
             compare(kb.composing, "ㄓㄨㄥ")
             compare(kb.pinyin, "zhong")
+            compare(findChild(kb, "zhuyinComposing").text, "ㄓㄨㄥ")   // in the strip, left of the candidates
             answer("zhong", ["中", "鐘", "種"])
             var list = findChild(kb, "zhuyinCandidates")
             compare(list.count, 3)
             tryVerify(function () { return list.itemAt(70, 30) !== null }, 2000)
             mouseClick(list, 70, 30)                          // second candidate
-            compare(kb.text, "鐘")
+            compare(field.text, "鐘")
+            compare(field.cursorPosition, 1)
             compare(kb.composing, "")
+        }
+        function test_inserts_at_the_cursor() {
+            field.text = "周倫"
+            field.cursorPosition = 1
+            typeAll(["ㄐ", "ㄧ", "ㄝ"])
+            answer("jie", ["杰", "傑"])
+            kb.choose("杰")
+            compare(field.text, "周杰倫")
+            compare(field.cursorPosition, 2)
+            kb.backspace()                                    // deletes before the cursor
+            compare(field.text, "周倫")
+            compare(field.cursorPosition, 1)
+        }
+        function test_field_keeps_its_maximum_length() {
+            field.maximumLength = 3
+            field.text = "ab"
+            field.cursorPosition = 2
+            kb.setLayout("english")
+            kb.typeText("c")
+            kb.typeText("d")
+            compare(field.text, "abc")
+            field.maximumLength = 64
         }
         function test_same_kind_replaces() {
             typeAll(["ㄅ", "ㄆ", "ㄚ"])
@@ -106,7 +166,7 @@ Item {
             typeAll(["ㄊ", "ㄞ", "ˊ"])
             answer("tai2", ["臺", "台"])
             typeAll(["ㄨ", "ㄢ"])
-            compare(kb.text, "臺")
+            compare(field.text, "臺")
             compare(kb.composing, "ㄨㄢ")
         }
         function test_tone_asks_again() {
@@ -122,24 +182,42 @@ Item {
             kb.backspace()                                        // the tone goes: back to the toneless list
             compare(kb.query, "qi")
         }
+        function test_space_key() {
+            var space = key("zhuyinSpace")
+            mouseClick(space)                                 // nothing typed: a space
+            compare(field.text, " ")
+            typeAll(["ㄇ", "ㄚ"])
+            compare(space.label, "一聲")
+            mouseClick(space)                                 // a syllable: its first tone
+            compare(kb.tone, "ˉ")
+            compare(kb.query, "ma1")
+            compare(space.label, "選字")
+            mouseClick(space)                                 // no candidates yet: nothing is lost
+            compare(kb.composing, "ㄇㄚ")
+            answer("ma1", ["媽", "嗎"])
+            mouseClick(space)                                 // then the first candidate
+            compare(field.text, " 媽")
+        }
         function test_backspace() {
-            kb.text = "台"
+            field.text = "台"
+            field.cursorPosition = 1
             typeAll(["ㄨ", "ㄢ", "ˋ"])
             kb.backspace()
             compare(kb.composing, "ㄨㄢ")
             kb.backspace(); kb.backspace()
             compare(kb.composing, "")
             kb.backspace()
-            compare(kb.text, "")
-            mouseClick(findChild(kb, "zhuyinBackspace"))      // nothing left: no error
+            compare(field.text, "")
+            mouseClick(key("zhuyinBackspace"))                // nothing left: no error
         }
-        function test_ok_takes_pending_syllable() {
-            kb.text = "周"
+        function test_commit_takes_pending_syllable() {
+            field.text = "周"
+            field.cursorPosition = 1
             typeAll(["ㄐ", "ㄧ", "ㄝ"])
             answer("jie", ["杰", "傑"])
-            mouseClick(findChild(kb, "zhuyinOk"))
-            compare(accepted.count, 1)
-            compare(accepted.signalArguments[0][0], "周杰")
+            kb.commit()                                       // Sony's OK (or Cancel) pressed
+            compare(field.text, "周杰")
+            compare(kb.composing, "")
         }
         function test_no_dictionary() {
             kb.answerTimeout = 200
@@ -147,15 +225,111 @@ Item {
             tryCompare(kb, "dictionaryMissing", true, 2000)
             kb.answerTimeout = 1500
         }
-        function test_back_to_sony_keyboard() {
-            kb.text = "愛"
-            mouseClick(findChild(kb, "zhuyinSony"))
-            compare(toSony.count, 1)
-            compare(toSony.signalArguments[0][0], "愛")
-        }
         function test_keys_type_symbols() {
-            mouseClick(kb, 2 + Math.floor(480 / 11) * 0.5, 296 + 10)   // first key: ㄅ
+            mouseClick(kb, 2 + Math.floor(480 / 11) * 0.5, 60 + 10)   // first key: ㄅ
             compare(kb.initial, "ㄅ")
+        }
+        function test_keys_fit_the_area() {
+            var bottom = key("zhuyinBackspace")
+            var p = bottom.mapToItem(kb, 0, 0)
+            verify(p.y + bottom.height <= kb.height, "bottom row inside the keyboard")
+            verify(bottom.height >= 60, "keys at least 60 px tall: " + bottom.height)
+        }
+        // r42: 英 / 中 switch between Zhuyin and the 26-key English layout; both type into the same field.
+        function test_english_layout() {
+            typeAll(["ㄐ", "ㄧ", "ㄝ"])
+
+            answer("jie", ["杰", "傑"])
+            var lang = key("zhuyinLang")
+            compare(lang.label, "英")
+            mouseClick(lang)                                  // the syllable typed goes in first
+            compare(kb.layout, "english")
+            compare(field.text, "杰")
+            verify(findChild(kb, "zhuyinLetterKeys").visible)
+            mouseClick(letterKey("q"))
+            mouseClick(letterKey("w"))
+            mouseClick(key("zhuyinSpace"))
+            compare(field.text, "杰qw ")
+            compare(lang.label, "中")
+            mouseClick(lang)
+            compare(kb.layout, "zhuyin")
+        }
+        function test_qwerty_rows() {
+            kb.setLayout("english")
+            var q = letterKey("q"), p = letterKey("p"), a = letterKey("a"), z = letterKey("z")
+            verify(q && p && a && z)
+            compare(q.width, 48)
+            var qy = q.mapToItem(kb, 0, 0).y, ay = a.mapToItem(kb, 0, 0).y, zy = z.mapToItem(kb, 0, 0).y
+            verify(qy < ay && ay < zy, "three rows: qwerty, asdf, zxcv")
+            compare(p.mapToItem(kb, 0, 0).x + p.width, 480)   // ten keys fill the row
+            verify(q.height >= 75, "English keys are taller: " + q.height)
+        }
+        function test_shift() {
+            kb.setLayout("english")
+            var shift = key("zhuyinShift")
+            verify(shift.visible)
+            mouseClick(shift)                                 // one letter
+            mouseClick(letterKey("A"))
+            mouseClick(letterKey("b"))
+            compare(field.text, "Ab")
+            mouseClick(shift); mouseClick(shift)              // twice: caps lock
+            mouseClick(letterKey("C"))
+            mouseClick(letterKey("D"))
+            compare(field.text, "AbCD")
+            mouseClick(shift)
+            mouseClick(letterKey("e"))
+            compare(field.text, "AbCDe")
+        }
+        function test_numbers_and_symbols() {
+            var numbers = key("zhuyinNumbers")
+            compare(numbers.label, "123")
+            mouseClick(numbers)
+            compare(kb.layout, "symbols")
+            compare(numbers.label, "ㄅㄆㄇ")                  // back to Zhuyin
+            compare(key("zhuyinShift"), null)                  // no shift here
+            mouseClick(letterKey("1"))
+            mouseClick(letterKey("9"))
+            mouseClick(letterKey("&"))
+            compare(field.text, "19&")
+            mouseClick(numbers)
+            compare(kb.layout, "zhuyin")
+            kb.setLayout("english")
+            mouseClick(numbers)
+            compare(numbers.label, "ABC")
+            mouseClick(numbers)
+            compare(kb.layout, "english")
+        }
+        // Fields for Latin text or numbers only (Sony's inputPanelImh, PopupKeyboards.qml)
+        function test_latin_and_number_fields() {
+            kb.allowZhuyin = false
+            kb.setLayout("zhuyin")
+            compare(kb.layout, "english")
+            verify(!key("zhuyinLang").visible)
+            kb.allowZhuyin = true
+            kb.allowLetters = false
+            kb.setLayout("english")
+            compare(kb.layout, "symbols")
+            verify(!key("zhuyinNumbers").visible)
+            verify(!key("zhuyinLang").visible)
+        }
+        function test_globe() {
+            verify(!key("zhuyinGlobe").visible)
+            kb.globeVisible = true
+            verify(key("zhuyinGlobe").visible)
+            typeAll(["ㄇ", "ㄚ"])
+            answer("ma", ["媽"])
+            mouseClick(key("zhuyinGlobe"))                    // the syllable goes in, then the next keyboard
+            compare(field.text, "媽")
+            compare(globe.count, 1)
+        }
+        function test_without_target() {
+            kb.target = null
+            kb.setLayout("english")
+            kb.typeText("h")
+            kb.typeText("i")
+            compare(kb.text, "hi")
+            kb.backspace()
+            compare(kb.text, "h")
         }
     }
 }

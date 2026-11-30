@@ -139,8 +139,6 @@ Item {
             s.serviceBroken = false
             s.nativeRowsEnabled = true
             s.closeKeyboard()
-            s.keyboardModeUrl = dir + "-keyboard.txt"
-            s.keyboardMode = "sony"
             s.clear()
             if (!rowsModel.get(5).IsExistContentsCacheRole) lazyLoad.restart()
         }
@@ -222,36 +220,22 @@ Item {
             compare(root.events, ["touch 5 Lazy One"])
             compare(list.itemAt(100, 40).width, list.width)
         }
-        function test_zhuyin_keyboard_mode() {
-            s.keyboardMode = "zhuyin"
+        // r42: the search opens Sony's popup like any text field; its keyboards (Zhuyin among them,
+        // and the globe) are the popup's own (ui/search/PopupKeyboards.qml, tst_keyboards): the search
+        // adds no 注音 key and has no keyboard of its own.
+        function test_no_keyboard_of_its_own() {
             mouseClick(child("patchmanSearchBar"), 60, 25)
-            tryVerify(function () { return s.zhuyin !== null }, 1000)
-            compare(s.ime, null)
-            compare(s.zhuyin.objectName, "patchmanZhuyinKeyboard")
-            verify(child("patchmanSearchResults").visible)
-            s.zhuyin.text = "藍"
-            s.zhuyin.finish()
-            compare(s.zhuyin, null)
-            compare(s.query, "藍")
-        }
-        function test_switch_between_keyboards() {
-            mouseClick(child("patchmanSearchBar"), 60, 25)
-            tryVerify(function () { return s.ime !== null && s.imeToggle !== null }, 1000)
-            compare(s.imeToggle.label, "注音")
-            s.imeToggle.tapped()                              // Sony's keyboard -> Zhuyin
-            compare(s.ime, null)
-            verify(s.zhuyin !== null)
-            compare(s.keyboardMode, "zhuyin")
-            tryVerify(function () { return readFile(s.keyboardModeUrl) === "zhuyin\n" }, 2000, "mode saved")
-            s.zhuyin.text = "A"
-            s.zhuyin.sonyKeyboard("A")                        // and back
-            compare(s.zhuyin, null)
-            verify(s.ime !== null)
-            compare(s.ime.initInputContent, "A")
-            compare(s.keyboardMode, "sony")
+            tryVerify(function () { return s.ime !== null }, 1000)
+            compare(findChild(s.ime, "patchmanZhuyinToggle"), null)
+            var extra = 0
+            for (var i = 0; i < s.ime.children.length; i++)
+                if (s.ime.children[i].label !== undefined) extra++          // a ZhuyinKey
+            compare(extra, 0)
+            compare(s.zhuyin, undefined)
+            compare(s.keyboardMode, undefined)
+            compare(s.ime.imeType, "")
             s.ime.cancelButtonClicked()
             compare(s.ime, null)
-            compare(s.imeToggle, null)
         }
         function test_keyboard_flow() {
             mouseClick(child("patchmanSearchBar"), 60, 25)

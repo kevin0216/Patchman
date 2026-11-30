@@ -107,10 +107,7 @@ Item {
     function fitTitle() {
         if (titleLabel && ready) titleLabel.anchors.rightMargin = bar.width + 32
     }
-    onReadyChanged: {
-        fitTitle()
-        if (ready) readKeyboardMode()
-    }
+    onReadyChanged: fitTitle()
 
     // ---- matching -------------------------------------------------------
 
@@ -342,12 +339,15 @@ Item {
         xhr.send(body)
         serviceTimer.restart()
     }
+    property var serviceReader: null
     function pollService() {
         if (engine !== "service" || !scanning) { serviceTimer.stop(); return }
         if (Date.now() - serviceAsked > serviceTimeout) { serviceFailed("no answer"); return }
         if (serviceReading) return
         serviceReading = true
-        var xhr = new XMLHttpRequest()
+        // r42: one request object, reopened for each read (Qt 5.3 keeps every request whose file:// read fails)
+        var xhr = serviceReader || new XMLHttpRequest()
+        serviceReader = xhr
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             search.serviceReading = false
@@ -406,6 +406,10 @@ Item {
     // Sony's own text popup: the player's 12-key keyboard with kana-kanji
     // conversion. Its navigation bar needs Sony's C++ object, so it is hidden;
     // the popup's Cancel and OK buttons are used instead.
+    // r42: the popup opens with the keyboard used last among those checked in Settings > Device
+    // Settings > Text Input (Zhuyin among them), with a globe key to the next (ui/search/
+    // PopupKeyboards.qml, loaded by Sony's popup), as every text field does; the search's own
+    // Zhuyin keyboard and its 注音 key on Sony's keyboard are gone.
     //
     // Responsiveness: the popup is compiled once, in the background, shortly
     // after the list opens. A tap shows the search panel at once and creates
@@ -426,19 +430,16 @@ Item {
     Timer {
         id: warmup
         interval: 700
-        running: search.ready && (search.imeComponent === null || search.zhuyinComponent === null)
-        onTriggered: {
-            search.prepareKeyboard()
-            search.prepareZhuyin()
-        }
+        running: search.ready && search.imeComponent === null
+        onTriggered: search.prepareKeyboard()
     }
     Timer {
         id: openLater
         interval: 16
-        onTriggered: search.createKeyboard()
+        onTriggered: search.createSonyKeyboard(search.query)
     }
     function openKeyboard() {
-        if (ime || zhuyin || opening) return
+        if (ime || opening) return
         opening = true
         openLater.restart()
     }
@@ -446,10 +447,6 @@ Item {
         var root = search
         while (root.parent) root = root.parent
         return root
-    }
-    function createKeyboard() {
-        if (keyboardMode === "zhuyin") { createZhuyin(query); return }
-        createSonyKeyboard(query)
     }
     function createSonyKeyboard(text) {
         var root = windowRoot()
@@ -467,100 +464,11 @@ Item {
         })
         popup.cancelButtonClicked.connect(function () { search.closeKeyboard() })
         popup.inputTitle = PmText.t("Search")
-        // "注音" switches to Patchman's Zhuyin keyboard. It sits in the strip
-        // where Sony's (hidden) navigation bar would be, between Sony's
-        // Cancel/OK row and the keys (y 342 on the 800 px screen). It is a
-        // child of Sony's popup, so it is drawn in the popup's own layer.
-        if (prepareZhuyin()) {
-            var origin = popup.mapToItem(null, 0, 0)
-            var toggle = keyComponent.createObject(popup, {label: "注音", labelSize: 24, framed: true,
-                                                           x: root.width - 152 - origin.x, y: 342 - origin.y, width: 144, height: 58})
-            if (toggle) {
-                toggle.z = 1001
-                toggle.objectName = "patchmanZhuyinToggle"
-                toggle.tapped.connect(function () {
-                    search.closeKeyboard()
-                    search.setKeyboardMode("zhuyin")
-                    search.createZhuyin(search.query)
-                })
-                imeToggle = toggle
-            }
-        }
     }
     function closeKeyboard() {
-        var popup = ime, toggle = imeToggle, z = zhuyin
+        var popup = ime
         ime = null
-        imeToggle = null
-        zhuyin = null
-        if (toggle) toggle.destroy()
         if (popup) popup.destroy()
-        if (z) z.destroy()
-    }
-
-    // ---- Patchman's Zhuyin keyboard ---------------------------------------
-    //
-    // ZhuyinKeyboard.qml (same folder). The keyboard last used is kept in
-    // search-keyboard.txt ("sony" or "zhuyin") for the next search.
-    property var zhuyin: null
-    property var imeToggle: null
-    property var zhuyinComponent: null
-    property var keyComponent: null
-    property string keyboardMode: "sony"
-    property string keyboardModeUrl: "file:///data/sony-peq/runtime/search-keyboard.txt"
-    property string diagnosticUrl: "file:///data/sony-peq/runtime/search-diag.txt"
-    function prepareZhuyin() {
-        if (zhuyinComponent && keyComponent) return true
-        var c = Qt.createComponent(Qt.resolvedUrl("ZhuyinKeyboard.qml"))
-        var k = Qt.createComponent(Qt.resolvedUrl("ZhuyinKey.qml"))
-        if (c.status !== Component.Ready || k.status !== Component.Ready) {
-            // The player's console output is not logged: keep the reason in a file.
-            var why = "Zhuyin keyboard unavailable: " + c.errorString() + k.errorString()
-            console.log("[PatchmanSearch] " + why)
-            var xhr = new XMLHttpRequest()
-            xhr.open("PUT", diagnosticUrl)
-            xhr.send(why + "\n")
-            return false
-        }
-        zhuyinComponent = c
-        keyComponent = k
-        return true
-    }
-    function createZhuyin(text) {
-        var root = windowRoot()
-        if (!prepareZhuyin()) { opening = false; createSonyKeyboard(text); return }
-        var top = 54                                   // Sony's status bar stays visible
-        var z = zhuyinComponent.createObject(root, {text: text, x: 0, y: top, width: root.width, height: root.height - top})
-        opening = false
-        if (!z) return
-        z.z = 1000
-        zhuyin = z
-        z.accepted.connect(function (value) {
-            search.setQuery(value)
-            search.closeKeyboard()
-        })
-        z.canceled.connect(function () { search.closeKeyboard() })
-        z.sonyKeyboard.connect(function (value) {
-            search.closeKeyboard()
-            search.setKeyboardMode("sony")
-            search.opening = true
-            search.createSonyKeyboard(value)
-        })
-    }
-    function setKeyboardMode(mode) {
-        keyboardMode = mode
-        var xhr = new XMLHttpRequest()
-        xhr.open("PUT", keyboardModeUrl)
-        xhr.send(mode + "\n")
-    }
-    function readKeyboardMode() {
-        var xhr = new XMLHttpRequest()
-        xhr.onreadystatechange = function () {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
-            var mode = String(xhr.responseText).replace(/\s+/g, "")
-            if (mode === "zhuyin" || mode === "sony") search.keyboardMode = mode
-        }
-        xhr.open("GET", keyboardModeUrl + "?r=" + Date.now())
-        xhr.send()
     }
 
     Component.onDestruction: closeKeyboard()
@@ -570,7 +478,7 @@ Item {
     Rectangle {
         id: panel
         objectName: "patchmanSearchResults"
-        visible: search.ready && (search.active || search.opening || search.ime !== null || search.zhuyin !== null)
+        visible: search.ready && (search.active || search.opening || search.ime !== null)
         x: search.listView ? search.listView.x : 0
         y: search.listView ? search.listView.y : 0
         width: search.listView ? search.listView.width : 0

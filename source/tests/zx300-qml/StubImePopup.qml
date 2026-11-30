@@ -7,6 +7,7 @@ Rectangle {
     property string initInputContent
     property string inputTitle
     property int inputMaxLength: 255
+    property int inputPanelImh: Qt.ImhNone          // r42: as Sony's (a field's input hints)
     property string imeType
     property bool hasVolumeBar
     property var navigation
