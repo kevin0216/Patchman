@@ -1,0 +1,21 @@
+{
+  "description": "NW-ZX300 r41: the player screen's title at Sony's own size (34 px on a 47 px row, as on the digital level meter screen), also in v1.5.1's compact metadata.",
+  "before_sha256": "c25cbd9f22e3ea1af0643577c8910bc9b24efee37d06ce6bf3dfca096ab6ca6b",
+  "after_sha256": "3d02a70344909230acd86dd54144b9316cdc2217ed81a522419f6e1b933a1fee",
+  "edits": [
+    {
+      "start": 30,
+      "delete": 1,
+      "insert": [
+        "property int labelTitleHeight: 47\n"
+      ]
+    },
+    {
+      "start": 38,
+      "delete": 1,
+      "insert": [
+        "property int pixelSizeTitle: 34\n"
+      ]
+    }
+  ]
+}
