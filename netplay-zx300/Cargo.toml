@@ -1,0 +1,22 @@
+[package]
+name = "netplayd"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "NW-ZX300 network player for Patchman: signed-out YouTube Music and a DLNA renderer"
+
+[dependencies]
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4", "flac", "mp3", "wav", "pcm", "ogg", "vorbis", "alac"] }
+tiny_http = "0.12"
+socket2 = "0.5"
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

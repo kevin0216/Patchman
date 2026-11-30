@@ -1,0 +1,1331 @@
+import QtQuick 2.3
+import "NetText.js" as Tn
+
+// NW-ZX300 port r16: the network player's host on the Home screen (qrc:/sid_0901_library/
+// Contents.qml, 0x633519, loads it once). It
+//   * opens the YouTube Music and DLNA pages (MusicPanel.qml, ReceiverPanel.qml) when a Home tile
+//     is tapped (LibraryTiles.qml calls Contents' openNetPanel), from under the top bar to Sony's
+//     navigation bar, so Sony's Back, Now Playing and Library buttons keep working; Back closes
+//     the page's keyboard, its inner page, then the page;
+//   * shares the headphone output with Sony's player: when netplayd is about to take it (its
+//     state's `want` goes up) and Sony's player is playing, Sony's play button is pressed (the
+//     same signal Sony's own button sends, a pause); when Sony's player starts while the network
+//     player plays, netplayd lets the output go.
+// r24: Sony's navigation bar (drawn in C++, configured by each screen) shows Back grey on Home;
+// while a page is open, Sony's own enabled Back image is drawn over it. The page slides in.
+// r25: the page sits in Sony's main window between its screens and its popup, dialog and overlay
+// layers (qrc:/framework/Dialog.qml), so Sony's Options menu and other dialogs open over the
+// page as over Sony's own screens (r24 hid the page meanwhile); while a dialog is open the
+// catchers over Sony's buttons stand aside. Sony's go-to-player button opens the network player's
+// Now Playing on any screen, whenever the player played last was the network player.
+// r39: as on Sony's own screens, the go-to-player button is greyed while the network player's
+// Now Playing is in front, and the Library button (grey on Home) is enabled while a page is open
+// over Home: it closes the page, back to Home.
+Item {
+    id: home
+    objectName: "patchmanNetHome"
+    property var contents: null
+    property var playerWindow: null
+    property var panel: null
+    property string panelKey: ""
+    property string uiDir: "file:///system/vendor/sony-peq/ui/net/"
+    // (r39: not while its picture stands in Sony's grid: Sony's screens are what is on screen)
+    // (r39: nor while it fades away to Home: Library)
+    readonly property bool isOpen: panel !== null && panel.visible && !standing && !leaving
+
+    NetState { id: net }
+    property alias netState: net
+
+    // ---- the player window and Sony's controls -----------------------------------------------
+    function findWindow() {
+        if (typeof cassetteMainWindow !== "undefined" && cassetteMainWindow && cassetteMainWindow.cassettePlayerWindow)
+            return cassetteMainWindow.cassettePlayerWindow
+        var p = home.parent
+        while (p) {
+            if (p.basicPlayerControls !== undefined) return p
+            p = p.parent
+        }
+        return null
+    }
+    function findChild(item, test, depth) {
+        if (!item || depth > 6) return null
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (test(c)) return c
+            var r = findChild(c, test, depth + 1)
+            if (r) return r
+        }
+        return null
+    }
+    function sonyControls() {
+        var w = liveWindow || findWindow()
+        return findChild(w, function (c) { return typeof c.playButtonClicked === "function" && c.playState !== undefined }, 0)
+    }
+    function isNavigationBar(c) {
+        return typeof c.library === "function" && typeof c.play === "function" && c.properties !== undefined
+    }
+    // Sony's navigation bar on the player window (the hand-off's, and the tests')
+    function navigationBar() {
+        var w = liveWindow || findWindow()
+        return findChild(w, isNavigationBar, 0)
+    }
+    // The navigation bar on screen now, whichever screen shows it (r25): the lowest visible one
+    // under Sony's main window; invisible branches are skipped.
+    function currentNavigationBar() {
+        var best = null, bestY = -1
+        var walk = function (item, depth) {
+            if (!item || depth > 12 || !item.visible || item.opacity === 0) return
+            if (item !== panel && isNavigationBar(item)) {
+                var g = item.mapToItem(null, 0, 0)
+                if (item.height > 0 && g.y > bestY) { best = item; bestY = g.y }
+                return
+            }
+            for (var i = 0; i < item.children.length; i++) {
+                var c = item.children[i]
+                if (c === panel || c === backCatcher || c === playerCatcher || c === libraryCatcher || c === optionCatcher) continue
+                walk(c, depth + 1)
+            }
+        }
+        walk(sonyMain() || windowRoot(), 0)
+        return best || navigationBar()
+    }
+    // Sony's current player window, looked up live (r18): when Home first loads, the window in
+    // place is Sony's hidden InitialWindow, so a window kept from then has no controls in it.
+    property var windowOverride: null   // tests
+    readonly property var liveWindow: windowOverride ? windowOverride
+        : pickWindow(typeof cassetteMainWindow !== "undefined" && cassetteMainWindow ? cassetteMainWindow.cassettePlayerWindow : null)
+    // a window without Sony's player controls: Sony's "Player" window instead (as FrameWork's
+    // cassette code does)
+    function pickWindow(w) {
+        if (w && w.basicPlayerControls !== undefined) return w
+        try { if (typeof windowArea !== "undefined" && windowArea.cache["Player"]) return windowArea.cache["Player"] } catch (e) { }
+        return w
+    }
+    // r40: Wi-Fi and Bluetooth share the ZX300's 2.4 GHz radio: while Bluetooth is Sony's audio
+    // output, Patchman's Wi-Fi daemon moves to the network's 5 GHz access point (native/wifid.c,
+    // its "bluetooth" verb in its own command file, cmd.9; the Wi-Fi panel uses cmd.0 to cmd.7).
+    // Told on every change, and again every 30 s while Bluetooth is on (wifid may start later).
+    property string wifiCommandUrl: "file:///tmp/patchman-wifi/ui/cmd.9"
+    readonly property bool bluetoothOut: !!liveWindow && !!liveWindow.headerArea && liveWindow.headerArea.outputType === "Bluetooth"
+    onBluetoothOutChanged: tellWifi()
+    function tellWifi() {
+        var x = new XMLHttpRequest()
+        x.open("PUT", wifiCommandUrl)
+        x.send("bluetooth\n" + (bluetoothOut ? "1" : "0") + "\n")
+    }
+    Timer { interval: 30000; repeat: true; running: home.bluetoothOut; onTriggered: home.tellWifi() }
+    readonly property bool sonyPlaying: liveWindow && liveWindow.basicPlayerControls ? !!liveWindow.basicPlayerControls["playState"] : false
+
+    function attach(c) {
+        contents = c
+    }
+
+    // Which player played last, Sony's or the network player ("sony" / "net"): Sony's
+    // go-to-player button goes to the one that did (r25).
+    property string lastSource: ""
+    // Sony's player started: the network player lets the output go (it would otherwise hold it).
+    onSonyPlayingChanged: {
+        if (sonyPlaying) {
+            lastSource = "sony"
+            if (net.playing) net.yieldOutput()
+        }
+        placePlayerCatcher()
+    }
+    // netplayd is about to open the output: pause Sony's player first.
+    property int lastWant: -1
+    Connections {
+        target: net
+        onWantChanged: {
+            if (home.lastWant >= 0 && net.want !== home.lastWant && home.sonyPlaying) {
+                var c = home.sonyControls()
+                if (c && c.playState) c.playButtonClicked()
+            }
+            home.lastWant = net.want
+        }
+        onPlayingChanged: if (net.playing) home.lastSource = "net"
+    }
+
+    // ---- where the page goes ------------------------------------------------------------------
+    function windowRoot() {
+        var root = home
+        while (root.parent) root = root.parent
+        return root
+    }
+    function isDialogLayer(c) {
+        return c && c.source !== undefined && String(c.source).indexOf("framework/Dialog.qml") >= 0
+    }
+    // Sony's main window (qrc:/framework/…): the item holding its screens and, after them, its
+    // popups, its dialog layer (Dialog.qml) and its overlay. Found from Home upwards.
+    function sonyMain() {
+        var p = home.parent
+        while (p) {
+            for (var i = 0; i < p.children.length; i++) if (isDialogLayer(p.children[i])) return p
+            p = p.parent
+        }
+        return null
+    }
+    // The page and the catchers go on Sony's main window at z 1; Sony's popup, dialog and overlay
+    // layers (z 0, stacked by order) are put at z 2, keeping their order, so they stay above.
+    function pageHost() {
+        var m = sonyMain()
+        if (!m) return windowRoot()
+        var k = m.children, at = -1
+        for (var i = 0; i < k.length; i++) if (isDialogLayer(k[i])) { at = i; break }
+        for (var j = Math.max(0, at - 1); at >= 0 && j < k.length; j++) {
+            var c = k[j]
+            if (c === panel || c === backCatcher || c === playerCatcher || c === libraryCatcher || c === optionCatcher) continue
+            if (c.z < 2) c.z = 2
+        }
+        return m
+    }
+
+    // ---- leaving the screen, and Back -------------------------------------------------------
+    // The page closes whenever Sony leaves the screen it was opened on (Now Playing, Library, a
+    // Settings choice, or Sony's own Back). While it is open, a touch area over Sony's Back button
+    // takes Back for the page: up a level, then closed.
+    property var screenControllerOverride: null   // tests
+    readonly property var sc: screenControllerOverride ? screenControllerOverride
+        : (typeof screenController !== "undefined" ? screenController : null)
+    property string openedOn: ""
+    Connections {
+        target: home.sc
+        ignoreUnknownSignals: true
+        onScreenIDChanged: { home.readHome(); home.leaveIfAway(); placeLater.restart() }
+        onUpdateScreen: { home.readHome(); home.leaveIfAway(); placeLater.restart() }
+    }
+    function leaveIfAway() {
+        if (soundStage !== "" && sc) soundStep(String(sc.screenID))
+        if (sonySettingsWanted && sc) sonySettingsStep(String(sc.screenID))
+        if (isOpen && sc && String(sc.screenID) !== openedOn && !soundCovering) closePanel()
+    }
+    // ---- r39: Sony's sound settings, and Now Playing in Sony's player screen's place ----------
+    // Sony's screens move by named actions (screenController.DoAction) in the table
+    // /system/vendor/sony/bin/ScreenSettings.json. Its sound settings are the sound effect last used
+    // (6- or 10-band EQ, Tone, VPT, DSEE HX, DC Phase, Dynamic Normalizer, Vinyl: "…FromPlayer"),
+    // reached only from its player screen by SwipeUp, or by dragging that screen up (the others
+    // beside it, Sony's mini player under it); SwipeDown, or a drag down, goes back. From Home,
+    // SwipeUp goes to the player screen.
+    //
+    // The page takes the player screen's place in those slides: its picture (a ShaderEffectSource of
+    // the page) is put into the player screen's item in Sony's grid, where the page is on screen.
+    // Sony animates its grid with a YAnimator, on the render thread (gridArea.y itself changes only
+    // at the end), so a picture drawn anywhere else could not follow; in the screen's item it moves
+    // with Sony's slide frame by frame, and Sony's screens over it (the effect is drawn over the
+    // player screen; its screen area is 536 px, not 706) cover it as they cover the player screen.
+    // Meanwhile the page itself is hidden (hideSource) ("standing").
+    //
+    // While Now Playing is in front, Sony waits on its player screen under the page (SwipeUp from
+    // Home, NowPlaying from elsewhere, half a second after Now Playing comes; SwipeDown back when it
+    // goes), so its effect is always right under it: Now Playing dragged up moves Sony's grid with
+    // the finger (the picture in the player screen, the effect coming up under it), and let go far
+    // enough (a quarter, or flicked) Sony's own slide finishes it (SwipeUp, from where the grid is);
+    // short of it, it slides back. Options ▸ Sound settings is Sony's slide at once. Back on the effect
+    // (Sony's Back or go-to-player button: SwipeDown; or the effect dragged down) brings the page down
+    // in the player screen, where it is the page again. A swipe up on Home while the network player
+    // has the output brings Now Playing up the same way. (r39 first faded; before that a picture over
+    // Sony's screens followed gridArea.y, which stopped mid-air; Sony went to its player screen only
+    // while the Options menu was open.)
+    readonly property var playerScreens: ["MusicPlayer", "MusicPlayerSpectrum", "MusicPlayerLevelMeter",
+                                          "MusicPlayerDigitalLevelMeter", "SensMePlayer"]
+    function isPlayerScreen(id) { return playerScreens.indexOf(id) >= 0 }
+    function isEffectScreen(id) { return /FromPlayer$/.test(id) }
+    // "" | "prep" (to Sony's player screen under Now Playing) | "ready" (there) | "unprep" (Now
+    // Playing gone: back under the page) | "drag" (Now Playing dragged up: the grid with the finger)
+    // | "effect" (Sony's slide up, the picture in the player screen) | "shown" (the effect on screen) |
+    // "back" (Back on it: SwipeDown) | "up" (Home swiped up: the picture coming up)
+    property string soundStage: ""
+    property string soundKey: ""        // the page (music, dlna)
+    property string soundFrom: ""       // the screen the page is on, for Sony (where it goes back to)
+    property string soundSeen: ""       // a change is told twice (screenIDChanged, updateScreen): once
+    property bool wantSound: false      // Sound settings asked before Sony reached its player screen
+    // while Sony is under it the page stays up (not closed for leaving its screen)
+    readonly property bool soundCovering: soundStage !== "" && soundStage !== "shown"
+    // Sony moving under the page (its buttons Sony's meanwhile)
+    readonly property bool soundMoving: soundCovering && soundStage !== "ready"
+    property var screenActionOverride: null   // tests (a QML object cannot have Sony's DoAction)
+    function screenAction(name) {
+        if (screenActionOverride) { screenActionOverride(name); return true }
+        if (!sc || typeof sc.DoAction !== "function") return false
+        sc.DoAction(name)
+        return true
+    }
+
+    // -- the page's picture in Sony's grid
+    property bool standing: false
+    property var picture: null
+    property var swipeGrid: null
+    Component {
+        id: pictureComponent
+        // (a still of the page, taken as it goes in and again as Sony starts a slide: drawn live it
+        // cost the page's drawing twice over while it waited in Sony's grid). `on`, not `visible`,
+        // keeps the page hidden: `visible` also goes false when Sony hides the screen it is in (its
+        // settings window hides its player screen), and the page then showed over Sony's settings.
+        ShaderEffectSource {
+            property var page: null
+            property bool on: false
+            visible: on
+            sourceItem: on ? page : null
+            hideSource: on
+            live: false
+        }
+    }
+    function findGrid() {
+        if (swipeGrid && swipeGrid.cache) return swipeGrid
+        // in Sony's main window (with its dialog layers), not in the player window
+        var w = sonyMain() || windowRoot()
+        swipeGrid = findChild(w, function (c) { return c.deployScreen !== undefined && c.cache !== undefined && c.baseY !== undefined }, 0)
+        return swipeGrid
+    }
+    // the page's picture into Sony's screen `screen`, where the page is on screen; the page hidden
+    // (and its touches off, unless a finger on it is dragging: `keepTouch`)
+    function standIn(screen, keepTouch) {
+        hideWaiting(false)
+        var g = findGrid()
+        var cell = g && g.cache ? g.cache[screen] : null
+        if (!g || !cell || !panel) { diag("sound settings: no grid" + (g ? " cell for " + screen : "")); return false }
+        if (!picture) picture = pictureComponent.createObject(home)
+        if (!picture) return false
+        var area = g.parent ? g.parent.mapToItem(panel.parent, 0, 0) : { x: 0, y: 0 }
+        picture.parent = cell
+        picture.x = panel.x - area.x
+        picture.y = panel.y - area.y
+        picture.width = panel.width
+        picture.height = panel.height
+        picture.z = 10000
+        picture.page = panel
+        standing = true                 // (isOpen false: Sony's screens are what is on screen)
+        panel.visible = true
+        if (!keepTouch) panel.enabled = false
+        picture.on = true
+        picture.scheduleUpdate()
+        hideCatchers()
+        return true
+    }
+    // the picture out of Sony's grid: the page itself again, in front, or closed
+    function standDown(show) {
+        if (picture) { picture.on = false; picture.page = null; picture.parent = home }
+        if (!standing) return
+        standing = false
+        if (!panel) return
+        if (show) {
+            openPanel(soundKey, true)
+            if (soundFrom !== "") openedOn = soundFrom   // (the page's screen: where Sony goes back to)
+            panel.enabled = true
+        } else {
+            panel.visible = false
+            panel.enabled = true
+            closePanel()
+        }
+    }
+
+    // -- Sony on its player screen while Now Playing is in front
+    // Meanwhile that screen is not drawn (it is under the page; its picture or the page is what is
+    // seen): with Sony's Digital Level Meter screen there the player grew sluggish. Shown again before
+    // Sony moves (any other stage), and by Sony's own layout after a transition.
+    property var waitingCell: null
+    onSoundStageChanged: hideWaiting(soundStage === "ready")
+    function hideWaiting(hide) {
+        if (waitingCell && (!hide || waitingCell !== currentCell())) { waitingCell.visible = true; waitingCell = null }
+        if (!hide) return
+        var c = currentCell()
+        if (c && c.visible) { c.visible = false; waitingCell = c }
+    }
+    function currentCell() {
+        var g = findGrid()
+        return g && g.cache && sc ? g.cache[String(sc.screenID)] || null : null
+    }
+    property bool prepGaveUp: false     // Sony did not go (nothing to play): not again until Now Playing comes again
+    onNowShownChanged: {
+        placePlayerCatcher()
+        if (nowShown && !standing) prepGaveUp = false
+        if (nowShown) { unprepLater.stop(); if (soundStage === "" || soundStage === "unprep") prepLater.restart() }
+        else { prepLater.stop(); if (soundStage === "prep" || soundStage === "ready") unprepLater.restart() }
+    }
+    Timer { id: prepLater; interval: 500; onTriggered: home.soundPrep() }
+    function soundPrep() {
+        prepLater.stop()
+        if (soundStage === "unprep") { soundStage = isPlayerScreen(screenNow) ? "ready" : "prep"; soundGuard.restart(); return }
+        if (soundStage !== "" || !nowShown || dialogUp || prepGaveUp) return
+        readHome()
+        var screen = screenNow
+        if (screen === "" || isEffectScreen(screen)) return
+        soundKey = panelKey
+        soundFrom = screen
+        soundSeen = screen
+        wantSound = false
+        if (isPlayerScreen(screen)) { soundStage = "ready"; return }
+        soundStage = "prep"
+        if (!screenAction(screen === "MusicPlayerTop" ? "SwipeUp" : "NowPlaying")) { soundStage = ""; return }
+        soundGuard.restart()
+    }
+    Timer {
+        id: unprepLater
+        interval: 80
+        onTriggered: {
+            if ((home.soundStage !== "prep" && home.soundStage !== "ready") || home.wantSound || home.nowShown) return
+            var there = home.soundStage === "ready"
+            home.soundStage = "unprep"
+            if (there) home.soundLater(home.screenNow, "SwipeDown")
+            soundGuard.restart()
+        }
+    }
+    function soundMenu(open) { }        // (the menu no longer moves Sony: Now Playing does)
+    // Options ▸ Sound settings
+    function openSoundSettings() {
+        unprepLater.stop()
+        if (soundStage === "ready") { soundGo(); return }
+        if (soundStage === "prep") { wantSound = true; return }
+        if (soundStage !== "" || !isOpen) { diag("sound settings: not now (" + soundStage + ")"); return }
+        soundPrep()
+        if (soundStage === "ready") soundGo()
+        else if (soundStage === "prep") wantSound = true
+        else diag("sound settings: not from " + screenNow)
+    }
+    // Sony on its player screen under the page: the page's picture there, and Sony's slide
+    function soundGo() {
+        wantSound = false
+        readHome()
+        if (!standIn(screenNow, false)) { soundDone(screenNow); return }
+        soundStage = "effect"
+        if (!screenAction("SwipeUp")) { standDown(true); soundStage = "ready"; return }
+        diag("sound settings from " + soundFrom)
+        soundGuard.restart()
+    }
+
+    // -- Now Playing dragged up: Sony's grid with the finger
+    function soundDrag(lift) {
+        if (soundStage === "") { soundPrep(); return }          // (not there yet: on release)
+        if (soundStage === "ready") {
+            readHome()
+            if (!standIn(screenNow, true)) return
+            soundStage = "drag"
+        }
+        if (soundStage !== "drag") return
+        var g = findGrid()
+        var h = g && g.parent ? g.parent.height : 706
+        g.y = g.baseY - Math.max(0, Math.min(h, lift))
+    }
+    function soundDragEnd(lift, speed) {
+        var g = findGrid()
+        var h = g && g.parent ? g.parent.height : 706
+        var far = lift > h / 4 || (lift > 30 && speed > 0.5)
+        if (soundStage !== "drag") {
+            if (far && (soundStage === "prep" || soundStage === "ready")) openSoundSettings()
+            return
+        }
+        if (panel) panel.enabled = false
+        if (far) {
+            soundStage = "effect"
+            screenAction("SwipeUp")                     // Sony's slide, from where the grid is
+            diag("sound settings dragged from " + soundFrom)
+            soundGuard.restart()
+        } else {
+            dragBack.target = g
+            dragBack.from = g.y
+            dragBack.to = g.baseY
+            dragBack.duration = Math.max(60, Math.min(220, Math.abs(g.y - g.baseY) / 2))
+            dragBack.start()
+        }
+    }
+    NumberAnimation {
+        id: dragBack
+        property: "y"
+        easing.type: Easing.OutCubic
+        onRunningChanged: if (!running && home.soundStage === "drag") { home.standDown(true); home.soundStage = "ready"; placeLater.restart() }
+    }
+
+    // Options ▸ Settings (Sony's): from Sony's player screen under Now Playing (SettingTop; there is no
+    // way to them from an effect but back to the player screen first), the page's picture in it, so
+    // Sony's transition takes it away and Sony's Back from its settings brings it back
+    property bool wantSettings: false
+    function openSystemSettings() {
+        unprepLater.stop()
+        if (soundStage === "shown") { wantSettings = true; soundBack(); return }
+        if (soundStage === "prep") { wantSettings = true; return }
+        if (soundStage === "") {
+            soundPrep()
+            if (soundStage === "prep") { wantSettings = true; return }
+        }
+        if (soundStage !== "ready") { diag("settings: not now (" + soundStage + ")"); return }
+        settingsGo()
+    }
+    function settingsGo() {
+        wantSettings = false
+        readHome()
+        if (!standIn(screenNow, false)) return
+        soundStage = "settings"
+        if (!screenAction("SettingTop")) { standDown(true); soundStage = "ready"; return }
+        diag("settings from " + soundFrom)
+        soundGuard.restart()
+    }
+    // Sony's Back or go-to-player button on the effect: Sony's slide down
+    function soundBack() {
+        if (soundStage !== "shown") return
+        soundStage = "back"
+        screenAction("SwipeDown")
+        soundGuard.restart()
+    }
+    function soundStep(screen) {
+        if (screen === soundSeen) return
+        soundSeen = screen
+        var player = isPlayerScreen(screen), effect = isEffectScreen(screen)
+        if (soundStage === "prep" && player) {
+            soundGuard.stop()
+            soundStage = "ready"
+            if (wantSettings) soundLater(screen, "settings")
+            else if (wantSound) soundLater(screen, "go")
+            else if (!nowShown) unprepLater.restart()
+        } else if (soundStage === "library" && !player && !effect) {
+            // (Library: Sony's slide down done) the page goes
+            soundGuard.stop()
+            soundStage = ""
+            standDown(false)
+            openedOn = screen
+            placeLater.restart()
+        } else if (soundStage === "settings" && player) {
+            // back from Sony's settings: Now Playing again (r40: or the page, Sony then back to Home
+            // under it, as after Now Playing: Back and Library on the page are Home's again)
+            soundGuard.stop()
+            standDown(true)
+            soundStage = "ready"
+            placeLater.restart()
+            if (!nowShown) unprepLater.restart()
+        } else if (soundStage === "settings" && screen === "MusicPlayerTop") {
+            soundGuard.stop()                           // (Library from Sony's settings: the page goes)
+            soundStage = ""
+            standDown(false)
+            placeLater.restart()
+        } else if (soundStage === "settings") {
+            soundGuard.stop()                           // Sony's settings screens
+        } else if (soundStage === "unprep" && player) {
+            soundLater(screen, "SwipeDown")             // (arrived on the way back)
+            soundGuard.restart()
+        } else if (soundStage === "unprep" && !effect) {
+            soundDone(screen)
+        } else if ((soundStage === "effect" || soundStage === "shown") && effect) {
+            soundStage = "shown"                        // the effect (or the next one, swiped to)
+            soundGuard.stop()
+            readHome()
+            attachMiniBars()
+            placeLater.restart()
+        } else if ((soundStage === "shown" || soundStage === "back" || soundStage === "up") && player && wantSettings) {
+            // on the way to Sony's settings from an effect: on, the picture still in the player screen
+            soundStage = "settings"
+            wantSettings = false
+            soundLater(screen, "SettingTop")
+            soundGuard.restart()
+        } else if ((soundStage === "shown" || soundStage === "back" || soundStage === "up") && player) {
+            // on Sony's player screen: the page itself there, Now Playing in front (Sony stays under it)
+            soundGuard.stop()
+            standDown(true)
+            soundStage = "ready"
+            placeLater.restart()
+            if (!nowShown) unprepLater.restart()
+        } else if (soundStage === "prep" && screen === soundFrom) {
+            // (still where it was)
+        } else if (soundStage === "shown" || soundStage === "back" || soundStage === "up") {
+            // Sony went elsewhere (its Library button on the effect, …): the page is not there
+            soundStage = ""
+            soundGuard.stop()
+            standDown(false)
+            placeLater.restart()
+        } else if (soundStage === "ready" || soundStage === "prep") {
+            // Sony left its player screen by itself (its Library button there): as Sony would, the
+            // page goes too (back where it was: it stays)
+            var back = screen === soundFrom
+            if (!back) diag("sound settings: Sony went to " + screen + " (" + soundStage + ")")
+            standDown(true)
+            soundDone(screen)
+            if (!back) closePanel()
+        } else if (soundStage !== "") {
+            diag("sound settings: Sony went to " + screen + " (" + soundStage + ")")
+            if (swipeGrid && swipeGrid.y !== swipeGrid.baseY && soundStage === "drag") swipeGrid.y = swipeGrid.baseY
+            standDown(true)
+            soundDone(screen)
+        }
+    }
+    // the page is the screen's again (in front where Sony is now, as it was)
+    function soundDone(screen) {
+        soundStage = ""
+        wantSound = false
+        wantSettings = false
+        soundGuard.stop()
+        unprepLater.stop()
+        if (panel && isOpen) panel.enabled = true
+        if (screen !== "") openedOn = screen
+        if (closeWhenBack) {
+            closeWhenBack = false
+            if (fadeHeld) { fadeHeld = false; endFade() }    // (the fade done: Home now)
+            else fadeToHome()                                 // (no-op while it fades)
+        }
+        placeLater.restart()
+        if (nowShown) prepLater.restart()
+    }
+
+    // -- a swipe up on Home: Now Playing comes up in Sony's player screen's place
+    Connections {
+        target: home.sc
+        ignoreUnknownSignals: true
+        onStartedSwipe: home.homeSwipe(direction)
+        onChangedSwipeDirection: home.homeSwipe(direction)
+        onFinishedSwipeAction: {
+            if (!completed && home.soundStage === "up") { home.soundStage = ""; home.standDown(false) }
+            // r40: Sony's swipes end here, not in screenIDChanged / updateScreen: its buttons' catchers
+            // are placed again once it has settled (the Options catcher was missing on the sound
+            // settings page a swipe up from Sony's player landed on)
+            if (completed) { home.readHome(); home.leaveIfAway(); placeLater.restart() }
+        }
+    }
+    function homeSwipe(direction) {
+        if (standing && picture) picture.scheduleUpdate()     // (the page as it is now, for the slide)
+        if (soundStage === "up" && direction !== 2 && direction !== 0) { soundStage = ""; standDown(false); return }
+        if (soundStage !== "" || direction !== 2 || isOpen || !netOwns) return
+        readHome()
+        if (screenNow !== "MusicPlayerTop" || !sc || !sc.lowerController) return
+        var lower = String(sc.lowerController.screenID)
+        if (!isPlayerScreen(lower)) return
+        var key = net.src === "url" ? "dlna" : "music"
+        if (!makePanel(key)) return
+        soundKey = key
+        soundFrom = "MusicPlayerTop"
+        soundSeen = screenNow
+        openedOn = "MusicPlayerTop"
+        if (panel.showNowAtOnce) panel.showNowAtOnce()
+        if (standIn(lower, false)) soundStage = "up"
+    }
+
+    property string soundNextOn: ""
+    property string soundNextAction: ""
+    // (after Sony's transition has settled: an action asked mid-transition may be dropped)
+    function soundLater(on, action) { soundNextOn = on; soundNextAction = action; soundNext.restart() }
+    Timer {
+        id: soundNext
+        interval: 150
+        onTriggered: {
+            if (!home.sc || String(home.sc.screenID) !== home.soundNextOn) return
+            if (home.soundNextAction === "go") home.soundGo()
+            else if (home.soundNextAction === "settings") home.settingsGo()
+            else home.screenAction(home.soundNextAction)
+        }
+    }
+    // Sony did not move as asked (nothing in its player, a dialog): where it stayed, as it would be
+    Timer {
+        id: soundGuard
+        interval: 2500
+        onTriggered: {
+            var screen = home.sc ? String(home.sc.screenID) : ""
+            home.diag("sound settings: Sony stayed on " + screen + " (" + home.soundStage + ")")
+            home.soundSeen = screen
+            // (r40: a fade to Home waiting for Sony: not longer)
+            if (home.closeWhenBack && home.leaving) { home.closeWhenBack = false; home.fadeHeld = false; home.endFade() }
+            var g = home.swipeGrid
+            if (g && g.y !== g.baseY && home.soundStage === "effect") g.y = g.baseY   // (a drag left mid-way)
+            if (home.isEffectScreen(screen) && home.standing) {
+                home.soundStage = "shown"
+            } else if (home.isPlayerScreen(screen)) {
+                home.wantSettings = false
+                home.standDown(true)
+                home.soundStage = "ready"
+                if (!home.nowShown) unprepLater.restart()
+            } else {
+                if (home.soundStage === "prep") home.prepGaveUp = true
+                home.standDown(true)
+                home.soundDone(screen)
+            }
+        }
+    }
+    function hideCatchers() {
+        if (backCatcher) backCatcher.visible = false
+        if (playerCatcher) playerCatcher.visible = false
+        if (libraryCatcher) libraryCatcher.visible = false
+        if (optionCatcher) optionCatcher.visible = false
+        restoreSonyImages()
+        playerImage = null
+        optionImage = null
+        backImage = null
+        libraryImage = null
+    }
+    // Sony's screens settle after their transition: the go-to-player catcher is placed again then,
+    // and now and then while it is shown (a screen may change its navigation bar by itself)
+    Timer { id: placeLater; interval: 450; onTriggered: home.placePlayerCatcher() }
+    Timer { interval: 1500; repeat: true; running: home.takesPlayerButton; onTriggered: home.placePlayerCatcher() }
+
+    // ---- Sony's dialogs (Options menu, …): they open over the page; meanwhile the catchers over
+    // Sony's buttons stand aside, so Sony's Back closes the dialog
+    property bool dialogUp: false
+    readonly property var dm: dialogManagerOverride ? dialogManagerOverride : (typeof dialogManager !== "undefined" ? dialogManager : null)
+    property var dialogManagerOverride: null   // tests
+    Connections {
+        target: home.dm
+        ignoreUnknownSignals: true
+        onDialogOpen: home.setDialogUp(true)
+        onClosed: home.setDialogUp(false)
+        onAccepted: home.setDialogUp(false)
+        onRejected: home.setDialogUp(false)
+        onDialogInitialize: home.setDialogUp(false)
+    }
+    // r39: the power menu (PowerMenu.qml) in Sony's dialog host, ready before Sony's power dialog opens
+    property var powerMenu: null
+    function ensurePowerMenu() {
+        if (powerMenu !== null) return      // (false: it could not be made; not again)
+        var m = sonyMain()
+        if (!m) return
+        var host = null
+        for (var i = 0; i < m.children.length; i++) if (isDialogLayer(m.children[i])) { host = m.children[i].item; break }
+        if (!host) return
+        var comp = Qt.createComponent(uiDir + "PowerMenu.qml")
+        if (comp.status !== Component.Ready) { diag("cannot make the power menu: " + comp.errorString()); powerMenu = false; return }
+        powerMenu = comp.createObject(host, { dialog: host })
+    }
+    function setDialogUp(up) {
+        ensurePowerMenu()
+        dialogUp = up
+        if (backCatcher) backCatcher.enabled = !up
+        if (libraryCatcher) libraryCatcher.enabled = !up
+        placePlayerCatcher()
+        diag(up ? "dialog open" : "dialog closed")
+    }
+
+    // ---- catchers over Sony's navigation buttons ------------------------------------------------
+    property var backCatcher: null
+    property var playerCatcher: null
+    property var libraryCatcher: null
+    property var optionCatcher: null
+    // A touch area over one of Sony's navigation buttons, drawing Sony's own enabled image for it.
+    Component {
+        id: backCatcherComponent
+        MouseArea {
+            id: catcher
+            property var owner: null
+            property string normalImage: ""
+            property string pressedImage: ""
+            property string disabledImage: ""
+            property bool active: true       // false: Sony's disabled image, taps caught and dropped
+            property real imageX: -1   // where Sony draws its image, if found; else centred
+            property real imageY: -1
+            signal tappedButton()
+            onClicked: if (active) tappedButton()
+            Image {
+                x: catcher.imageX >= 0 ? catcher.imageX : (catcher.width - width) / 2
+                y: catcher.imageY > -1000 && catcher.imageX >= 0 ? catcher.imageY : (catcher.height - height) / 2
+                source: !catcher.active && catcher.disabledImage !== "" ? catcher.disabledImage
+                    : catcher.pressed ? catcher.pressedImage : catcher.normalImage
+            }
+        }
+    }
+    // Sony's image item for a navigation button (`part` of its source) on `nav`, if it has one.
+    function sonyNavImage(nav, part) {
+        return findChild(nav, function (c) { return c.source !== undefined && String(c.source).indexOf(part) >= 0 }, 0)
+    }
+    property var hiddenSonyImages: []
+    function hideSonyImage(img) {
+        if (!img || img.opacity === 0) return
+        var h = hiddenSonyImages.slice(0)
+        h.push({ item: img, opacity: img.opacity })
+        hiddenSonyImages = h
+        img.opacity = 0
+    }
+    function restoreSonyImages(only) {
+        var keep = []
+        for (var i = 0; i < hiddenSonyImages.length; i++) {
+            var h = hiddenSonyImages[i]
+            if (only && h.item !== only) { keep.push(h); continue }
+            try { h.item.opacity = h.opacity } catch (e) { }
+        }
+        hiddenSonyImages = keep
+    }
+    // place `catcher` over `nav`'s button `part` (slot `slot` of 120 px when its image is not
+    // found and `fallback` allows); the image item found, or null
+    function placeCatcher(catcher, nav, part, slot, fallback, host) {
+        var bottom = nav && nav.height > 0 ? nav.height : 72
+        catcher.width = 120
+        catcher.height = bottom
+        catcher.x = slot * 120
+        catcher.y = host.height - bottom
+        catcher.imageX = -1
+        catcher.imageY = -1
+        var img = nav ? sonyNavImage(nav, part) : null
+        if (img && img.width > 0 && img.visible) {
+            var g = img.mapToItem(host, 0, 0)
+            var n = nav.mapToItem(host, 0, 0)
+            catcher.height = Math.max(nav.height, 1)
+            catcher.y = n.y
+            catcher.x = Math.max(0, Math.min(host.width - catcher.width, Math.round(g.x + img.width / 2 - catcher.width / 2)))
+            catcher.imageX = Math.round(g.x - catcher.x)
+            catcher.imageY = Math.round(g.y - catcher.y)
+            return img
+        }
+        return fallback ? null : undefined
+    }
+
+    // ---- go to the network player's Now Playing (Sony's go-to-player button) -------------------
+    // r39: read when it matters, not bound: Sony's screenID does not tell a binding it changed (on the
+    // player the page found itself "not on Home" on Home, as the screen was another while it loaded)
+    property bool onHome: true
+    property string screenNow: ""        // r39: Sony's screen, as last read (for the mini bar)
+    function readHome() {
+        var id = sc ? String(sc.screenID) : ""
+        screenNow = id
+        onHome = id === "MusicPlayerTop" || id === ""
+        return onHome
+    }
+    readonly property bool takesPlayerButton: netOwns && !dialogUp
+    // the network player has the output (it plays, or played last and Sony's player has not since)
+    readonly property bool netOwns: (lastSource === "net" || net.active) && net.src !== "" && !sonyPlaying
+    onTakesPlayerButtonChanged: placePlayerCatcher()
+    // the network player's own Now Playing is in front (the page it would open, showing it)
+    readonly property bool nowShown: isOpen && panel.showNow === true && panelKey === (net.src === "url" ? "dlna" : "music")
+    onIsOpenChanged: placePlayerCatcher()
+    property var playerImage: null
+    function placePlayerCatcher() {
+        readHome()
+        ensurePowerMenu()
+        // (after Sony's own layout of its screens: the page's size, and Sony's waiting player screen
+        // hidden again, Sony shows it as it lays its screens out)
+        if (isOpen) placePanel()
+        if (soundStage === "ready") hideWaiting(true)
+        if (isEffectScreen(screenNow) || screenNow === "MusicPlayerTop") attachMiniBars()
+        if (soundMoving) {
+            // Sony moving under the page: its buttons are Sony's meanwhile, but while Now Playing is
+            // in front Back stays the page's
+            var menu = soundStage === "prep" || soundStage === "unprep"
+            if (!menu) { hideCatchers(); return }
+            if (playerCatcher) playerCatcher.visible = false
+            if (libraryCatcher) libraryCatcher.visible = false
+            if (optionCatcher) optionCatcher.visible = false
+            if (playerImage) restoreSonyImages(playerImage)
+            if (optionImage) restoreSonyImages(optionImage)
+            playerImage = null
+            optionImage = null
+            return
+        }
+        var host = pageHost()
+        if (!playerCatcher) {
+            playerCatcher = backCatcherComponent.createObject(host, { owner: home, objectName: "patchmanNetPlayerCatcher",
+                normalImage: "qrc:/btn_audio_navi_player_normal.png", pressedImage: "qrc:/btn_audio_navi_player_pressed.png",
+                disabledImage: "qrc:/btn_audio_navi_player_disable.png" })
+            if (!playerCatcher) return
+            playerCatcher.tappedButton.connect(function () { home.goToNowPlaying() })
+        }
+        if (playerCatcher.parent !== host) playerCatcher.parent = host
+        playerCatcher.z = 1.5
+        var placed = undefined
+        if (takesPlayerButton) {
+            // over the go-to-player image of the navigation bar on screen; on Home, Sony's slot
+            // when its image is not found
+            placed = placeCatcher(playerCatcher, currentNavigationBar(), "navi_player", 1, onHome || isOpen, host)
+        }
+        if (playerImage && playerImage !== placed) { restoreSonyImages(playerImage); playerImage = null }
+        if (placed !== undefined) {
+            if (placed) { hideSonyImage(placed); playerImage = placed }
+            playerCatcher.active = !nowShown
+            playerCatcher.visible = true
+        } else {
+            playerCatcher.visible = false
+        }
+        // r39: Library too (a page opened again is made visible after layout() placed things)
+        placeLibraryCatcher()
+        placeOptionCatcher()
+        placeEffectBack(host)
+    }
+    // r39: on Sony's sound effect (the page faded out), Sony's Back fades the page in again and goes
+    // back under it, as Sony's go-to-player button there does (the go-to-player catcher)
+    property var backImage: null
+    function placeEffectBack(host) {
+        if (!backCatcher) return
+        var img = soundStage === "shown" && !dialogUp && !isOpen
+            ? placeCatcher(backCatcher, currentNavigationBar(), "navi_back", 0, false, host) : undefined
+        if (backImage && backImage !== img) { restoreSonyImages(backImage); backImage = null }
+        if (img) {
+            if (backCatcher.parent !== host) backCatcher.parent = host
+            backCatcher.z = 1.5
+            hideSonyImage(img)
+            backImage = img
+            backCatcher.enabled = true
+            backCatcher.visible = true
+        } else if (!isOpen) {
+            backCatcher.visible = false
+        }
+    }
+    // r39: while the network player's Now Playing is in front, Sony's Options button opens its player
+    // options (the digital level meter, Sony's sound settings), as on Sony's player screen
+    function placeOptionCatcher() {
+        var host = panel ? panel.parent : pageHost()
+        if (!optionCatcher) {
+            optionCatcher = backCatcherComponent.createObject(host, { owner: home, objectName: "patchmanNetOptionCatcher",
+                normalImage: "qrc:/btn_navi_option_normal.png", pressedImage: "qrc:/btn_navi_option_pressed.png" })
+            if (!optionCatcher) return
+            optionCatcher.tappedButton.connect(function () { home.optionTapped() })
+        }
+        if (optionCatcher.parent !== host) optionCatcher.parent = host
+        optionCatcher.z = 1.5
+        // (r40: also on Sony's own player's sound settings, where Sony's menu had no Settings)
+        var effect = (soundStage === "shown" || soundStage === "") && isEffectScreen(screenNow) && !isOpen
+        var img = (nowShown || effect) && !dialogUp ? placeCatcher(optionCatcher, currentNavigationBar(), "navi_option", 3, true, host) : undefined
+        if (optionImage && optionImage !== img) { restoreSonyImages(optionImage); optionImage = null }
+        if (img !== undefined) {
+            if (img) { hideSonyImage(img); optionImage = img }
+            optionCatcher.visible = true
+        } else {
+            optionCatcher.visible = false
+        }
+    }
+    property var optionImage: null
+    function optionTapped() {
+        if (soundStage === "shown" || (soundStage === "" && isEffectScreen(screenNow) && !isOpen)) { openEffectOptions(); return }
+        if (panel && panel.showPlayerOptions) panel.showPlayerOptions()
+    }
+    // r39: on Sony's sound effect (Sony's sound settings, the page's picture waiting above), Sony's
+    // Options menu for it with Settings added: Sony's own rows (its navigation bar's model, the one
+    // Sony's Options button opens) passed through as they are, and one of Patchman's after them;
+    // a row of Sony's goes back to Sony as its navigation bar's option(listIndex)
+    QtObject {
+        id: effectMenu
+        property var sony: null
+        property int sonyCount: 0
+        property var extra: []
+        function count() { return sonyCount + extra.length }
+        function level(i) { return i < sonyCount ? sony.level(i) : 1 }
+        function listData(i) { return i < sonyCount ? sony.listData(i) : extra[i - sonyCount].label }
+        function listIndex(i) { return i < sonyCount ? sony.listIndex(i) : 200 + i - sonyCount }
+        function parentIndex(i) { return i < sonyCount ? sony.parentIndex(i) : -1 }
+        function type(i) { return i < sonyCount ? sony.type(i) : 0 }
+        function coverIcon(i) { return i < sonyCount ? sony.coverIcon(i) : extra[i - sonyCount].icon }
+    }
+    property bool effectMenuOpen: false
+    property var effectNav: null
+    function openEffectOptions() {
+        if (!dm || typeof dm.open !== "function") return
+        var nav = currentNavigationBar()
+        var model = nav && nav.optionMenuModel ? nav.optionMenuModel : null
+        var n = 0
+        try { n = model && typeof model.count === "function" ? model.count() : 0 } catch (e) { n = 0 }
+        effectMenu.sony = model
+        effectMenu.sonyCount = n
+        effectMenu.extra = [{ label: Tn.t("Settings"), icon: "qrc:/ic_option_settings.png", action: "settings" }]
+        var shown = dm.open("kMid9211", "", "", effectMenu)
+        if (!shown || shown === "NoneDialog") return
+        effectNav = nav
+        effectMenuOpen = true
+        dm.selected.connect(effectSelected)
+        dm.closed.connect(effectClosed)
+        dm.accepted.connect(effectClosed)
+        dm.rejected.connect(effectClosed)
+    }
+    function effectSelected(id) {
+        var i = parseInt(id), nav = effectNav
+        effectClosed()
+        if (i >= 200) {
+            var row = effectMenu.extra[i - 200]
+            if (row && row.action === "settings") {
+                if (soundStage === "") sonySettings()      // (Sony's own player's sound settings)
+                else openSystemSettings()
+            }
+        } else if (nav && typeof nav.option === "function") {
+            nav.option(i)
+        }
+    }
+    function effectClosed() {
+        if (!effectMenuOpen) return
+        effectMenuOpen = false
+        effectNav = null
+        dm.selected.disconnect(effectSelected)
+        dm.closed.disconnect(effectClosed)
+        dm.accepted.disconnect(effectClosed)
+        dm.rejected.disconnect(effectClosed)
+    }
+    // r40: Settings from the sound settings of Sony's own player (no page of the network player
+    // involved): Sony's SettingTop straight from the effect, which Patchman adds to Sony's screen
+    // table (ScreenSettings.json: the entry Sony's player screen has, on the eight "…FromPlayer"
+    // effects), so Sony's Back from its settings comes back to the effect. Where the table has no
+    // such entry Sony stays: then by way of its player screen (Sony's slide down, SettingTop there).
+    property bool sonySettingsWanted: false
+    property string sonySettingsFrom: ""
+    function sonySettings() {
+        readHome()
+        sonySettingsFrom = screenNow
+        screenAction("SettingTop")
+        if (isEffectScreen(screenNow)) sonySettingsDirect.restart()
+        diag("settings from Sony's " + screenNow)
+    }
+    Timer {
+        id: sonySettingsDirect
+        interval: 700
+        onTriggered: {
+            home.readHome()
+            if (home.screenNow !== home.sonySettingsFrom || !home.isEffectScreen(home.screenNow)) return
+            home.diag("settings: Sony stayed on " + home.screenNow + ", by way of its player screen")
+            home.sonySettingsWanted = true
+            sonySettingsGuard.restart()
+            if (!home.screenAction("SwipeDown")) { home.sonySettingsWanted = false; sonySettingsGuard.stop() }
+        }
+    }
+    function sonySettingsStep(screen) {
+        if (!isPlayerScreen(screen)) return
+        sonySettingsWanted = false
+        sonySettingsGuard.stop()
+        soundLater(screen, "SettingTop")                  // (once Sony's slide has settled)
+    }
+    Timer { id: sonySettingsGuard; interval: 2500; onTriggered: home.sonySettingsWanted = false }
+    property string diagLib: ""
+    function goToNowPlaying() {
+        if (soundStage === "shown") { soundBack(); return }   // on Sony's sound effect: back from it
+        var key = net.src === "url" ? "dlna" : "music"
+        if (!isOpen || panelKey !== key) openPanel(key)
+        if (panel && panel.showNow !== undefined) panel.showNow = true
+        diag("go to now playing " + key)
+    }
+
+    // ---- r39: Sony's mini player, the network player's ------------------------------------------
+    // Sony's music window shows a bar under its sound effect screens (basicPlayerControls: the
+    // playing song's title, shuffle, previous, play/pause, next, repeat), fed by Sony's player: with
+    // the network player playing, it showed Sony's song, and its play button started Sony's player.
+    // NetMiniBar.qml goes into each such bar (a child filling it, above Sony's own parts, so it moves,
+    // changes height and fades with it, under Sony's dialogs) and shows the network player's song
+    // and buttons there while the network player has the output.
+    property var miniBars: []
+    property string miniLookedOn: ""     // (not found there: not looked for again on that screen)
+    function isSonyBar(c) {
+        return c && c.shuffleButtonClicked !== undefined && c.repeatButtonClicked !== undefined
+            && c.prevButtonClicked !== undefined && c.properties !== undefined
+    }
+    function findAll(item, test, depth, out) {
+        if (!item || depth > 14) return out
+        for (var i = 0; i < item.children.length; i++) {
+            var c = item.children[i]
+            if (test(c)) out.push(c)
+            else findAll(c, test, depth + 1, out)
+        }
+        return out
+    }
+    function attachMiniBars() {
+        var kept = []
+        for (var i = 0; i < miniBars.length; i++) if (miniBars[i] && miniBars[i].parent) kept.push(miniBars[i])
+        if (kept.length && kept.length === miniBars.length) return
+        if (!kept.length && miniLookedOn === screenNow) return
+        miniBars = kept
+        var bars = findAll(sonyMain() || windowRoot(), isSonyBar, 0, [])
+        var made = []
+        for (var j = 0; j < bars.length; j++) {
+            var have = false
+            for (var k = 0; k < kept.length; k++) if (kept[k].parent === bars[j]) have = true
+            if (have) continue
+            var comp = Qt.createComponent(uiDir + "NetMiniBar.qml")
+            if (comp.status !== Component.Ready) { diag("cannot make the mini bar: " + comp.errorString()); return }
+            var b = comp.createObject(bars[j], { net: net })
+            if (!b) continue
+            b.z = 100
+            b.visible = Qt.binding(function () { return home.netOwns && (home.isEffectScreen(home.screenNow) || home.screenNow === "MusicPlayerTop") })
+            // on Home, as Sony's: a swipe up on it (or a tap on its title) goes to the player
+            // screen, which brings Now Playing up in its place
+            b.openPlayer.connect(function () { if (home.screenNow === "MusicPlayerTop" && home.soundStage === "" && !home.isOpen) home.screenAction("SwipeUp") })
+            made.push(b)
+            var g = bars[j].mapToItem(null, 0, 0)
+            diag("mini bar over Sony's at " + Math.round(g.x) + "," + Math.round(g.y) + " " + Math.round(bars[j].width) + "x" + Math.round(bars[j].height)
+                 + (bars[j].visible ? "" : " (hidden)"))
+        }
+        miniBars = kept.concat(made)
+        miniLookedOn = miniBars.length ? "" : screenNow
+        if (!bars.length) diag("mini bar: Sony's not found on " + screenNow)
+    }
+
+    // ---- the pages ---------------------------------------------------------------------------
+    // the page `key` made (not shown), or the one there is; false if it cannot be made
+    function makePanel(key) {
+        var host = pageHost()
+        if (panel && panelKey !== key) { panel.destroy(); panel = null }
+        if (!panel) {
+            var file = key === "dlna" ? "ReceiverPanel.qml" : "MusicPanel.qml"
+            var comp = Qt.createComponent(uiDir + file)
+            if (comp.status !== Component.Ready) {
+                // r39: in the diagnostics too (Sony's app shows no console)
+                console.log("[PatchmanNet] " + file + ": " + comp.errorString())
+                diag("cannot open " + file + ": " + comp.errorString())
+                return false
+            }
+            panel = comp.createObject(host, { net: net, visible: false, dialogs: dm })
+            if (!panel) return false
+            panelKey = key
+            panel.closed.connect(function () { home.libraryTapped() })   // (the DLNA page's Library icon)
+            if (panel.soundSettings) panel.soundSettings.connect(function () { home.openSoundSettings() })
+            if (panel.soundDrag) panel.soundDrag.connect(function (lift) { home.soundDrag(lift) })
+            if (panel.systemSettings) panel.systemSettings.connect(function () { home.openSystemSettings() })
+            if (panel.openWifi) panel.openWifi.connect(function () { home.openWifi() })
+            if (panel.soundDragEnd) panel.soundDragEnd.connect(function (lift, speed) { home.soundDragEnd(lift, speed) })
+            placePanel()
+        }
+        if (panel.parent !== host) panel.parent = host
+        return true
+    }
+    function openPanel(key, quiet) {
+        stopFade()
+        playerWindow = liveWindow || findWindow()
+        openedOn = sc ? String(sc.screenID) : ""
+        if (!makePanel(key)) return
+        var host = pageHost()
+        layout()
+        var wasOpen = panel.visible
+        panel.visible = true
+        panel.shown()
+        if (!wasOpen && !quiet) { openAnim.target = panel; openAnim.restart() }
+        diag("open " + key)
+        diagLater.restart()
+    }
+    // the page comes in from the right, as Sony's screens do
+    ParallelAnimation {
+        id: openAnim
+        property var target: null
+        NumberAnimation { target: openAnim.target; property: "x"; from: 64; to: 0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: openAnim.target; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
+    }
+    // What opened, where, and whether everything above it is visible: written to the runtime
+    // folder (exported as sony_net-diag.txt), because the player's console output is not kept.
+    property string diagUrl: "file:///data/sony-peq/runtime/net-diag.txt"
+    property string diagText: ""
+    function diag(tag) {
+        var lines = [tag + " @" + Date.now()]
+        var w = playerWindow
+        lines.push("playerWindow " + (w ? String(w).substring(0, 48) + " " + w.width + "x" + w.height + " visible " + w.visible : "none"))
+        var nav = currentNavigationBar()
+        lines.push("navigationBar " + (nav ? nav.height + " visible " + nav.visible : "none") + "; " + diagNav
+                   + "; player catcher " + (playerCatcher && playerCatcher.visible ? "at " + playerCatcher.x + (playerImage ? " over Sony's image" : " (slot)") : "hidden")
+                   + "; dialogManager " + (dm ? "found" : "none") + "; host " + (sonyMain() ? "Sony's main window" : "window root")
+                   + "; last " + lastSource)
+        // r39: the screen and the Library and Options catchers
+        lines.push("screen " + (sc ? String(sc.screenID) : "none") + " onHome " + onHome + " open " + isOpen + " nowShown " + nowShown
+                   + " sound " + (soundStage || "-") + (standing ? " standing" : "")
+                   + "; library " + diagLib
+                   + "; options " + (optionCatcher && optionCatcher.visible ? "at " + optionCatcher.x : "hidden"))
+        if (panel) {
+            var chain = [], p = panel
+            while (p) {
+                chain.push(String(p).substring(0, 40) + " " + Math.round(p.x) + "," + Math.round(p.y) + " " + Math.round(p.width) + "x" + Math.round(p.height)
+                           + " v" + (p.visible ? 1 : 0) + " o" + p.opacity + " z" + p.z)
+                p = p.parent
+            }
+            lines.push("chain " + chain.join(" | "))
+        }
+        diagText = diagText.split("\n").slice(-30).join("\n") + lines.join("\n") + "\n"
+        var x = new XMLHttpRequest()
+        x.open("PUT", diagUrl)
+        x.send(diagText)
+    }
+    Timer { id: diagLater; interval: 1000; onTriggered: home.diag("open+1s") }
+    // Sony's status bar stays visible (as the list search keyboard leaves it), and so does
+    // Sony's navigation bar at the bottom (its Back, Now Playing and Library buttons).
+    // (r39: the bar's height even while Sony has it hidden, in a transition: coming back from Sony's
+    // settings the page took 72 px for it, not 40, and Sony's player screen showed under it)
+    property real navHeight: 0
+    function placePanel() {
+        if (!panel) return null
+        var host = panel.parent
+        var top = 54
+        var nav = currentNavigationBar()
+        if (nav && nav.height > 0) navHeight = nav.height
+        var bottom = navHeight > 0 ? navHeight : 72
+        panel.z = 1
+        if (!openAnim.running) panel.x = 0
+        panel.y = top
+        panel.width = host.width
+        panel.height = host.height - top - bottom
+        return nav
+    }
+    function layout() {
+        if (!panel) return
+        var host = panel.parent
+        var nav = placePanel()
+        if (!backCatcher) {
+            backCatcher = backCatcherComponent.createObject(host, { owner: home, objectName: "patchmanNetBackCatcher",
+                normalImage: "qrc:/btn_navi_back_normal.png", pressedImage: "qrc:/btn_navi_back_pressed.png" })
+            if (backCatcher) backCatcher.tappedButton.connect(function () { home.back() })
+        }
+        if (backCatcher) {
+            if (backCatcher.parent !== host) backCatcher.parent = host
+            backCatcher.z = 1.5
+            // over Sony's Back button, with Sony's enabled image for it (Sony greys it on Home)
+            var img = placeCatcher(backCatcher, nav, "navi_back", 0, true, host)
+            hideSonyImage(img)
+            backCatcher.enabled = !dialogUp
+            backCatcher.visible = true
+            diagNav = "nav back image " + (img ? "found at " + backCatcher.x + "," + backCatcher.imageX + "/" + backCatcher.imageY : "not found (slot 0)")
+        }
+        placeLibraryCatcher()
+    }
+    // r39: Sony greys its Library button on Home; while a page is open over Home it is enabled (Sony's
+    // own image) and closes the page. Elsewhere Sony's button works by itself (leaving the screen
+    // closes the page).
+    function placeLibraryCatcher() {
+        readHome()
+        var host = panel ? panel.parent : pageHost()
+        if (!libraryCatcher) {
+            libraryCatcher = backCatcherComponent.createObject(host, { owner: home, objectName: "patchmanNetLibraryCatcher",
+                normalImage: "qrc:/btn_audio_navi_library_normal.png", pressedImage: "qrc:/btn_audio_navi_library_pressed.png" })
+            if (!libraryCatcher) return
+            libraryCatcher.tappedButton.connect(function () { home.libraryTapped() })
+        }
+        if (libraryCatcher.parent !== host) libraryCatcher.parent = host
+        libraryCatcher.z = 1.5
+        var nav = currentNavigationBar()
+        // (r39: also while Sony waits on its player screen under a page of Home's)
+        var homes = onHome || (soundStage === "ready" && soundFrom === "MusicPlayerTop")
+        var img = isOpen && homes ? placeCatcher(libraryCatcher, nav, "navi_library", 2, true, host) : undefined
+        if (libraryImage && libraryImage !== img) { restoreSonyImages(libraryImage); libraryImage = null }
+        if (img !== undefined) {
+            if (img) { hideSonyImage(img); libraryImage = img }
+            libraryCatcher.enabled = !dialogUp
+            libraryCatcher.visible = true
+        } else {
+            libraryCatcher.visible = false
+        }
+        diagLib = (libraryCatcher.visible ? "at " + libraryCatcher.x + "," + libraryCatcher.y + " " + libraryCatcher.width + "x" + libraryCatcher.height
+                   + (img ? " over Sony's image" : " (slot)") + " z" + libraryCatcher.z + " in " + String(libraryCatcher.parent).substring(0, 30)
+                   : "hidden") + (nav ? "" : " (no navigation bar)")
+    }
+    onOnHomeChanged: if (isOpen) placeLibraryCatcher()
+    property var libraryImage: null
+    // Library closes the page (Home's): while Sony waits on its player screen under it, once Sony is
+    // back on Home under the page
+    property bool closeWhenBack: false
+    function libraryTapped() {
+        // r39: Now Playing in front, Sony waiting on its player screen: Sony's own slide down to Home,
+        // the page's picture in the player screen going down with it, as Library on Sony's player
+        // screen does. (r40: only for Now Playing; the page's lists fade, pageToHome)
+        if (soundStage === "ready" && nowShown) {
+            readHome()
+            if (standIn(screenNow, false)) {
+                soundStage = "library"
+                soundGuard.restart()
+                if (!screenAction("SwipeDown")) { soundGuard.stop(); standDown(true); soundStage = "ready" }
+                return
+            }
+        }
+        pageToHome()
+    }
+    // r40: Home's page away to Home, by Library or Back, always Sony's fade (fadeToHome). While Sony
+    // is on its player screen under the page (back from Sony's settings or a sound effect, or Now
+    // Playing just gone), Sony goes back to Home under it meanwhile (its slide down, unseen behind
+    // the page and then the black); the black stays until Sony is there (soundDone). (Before, Back
+    // then showed Sony's player screen, and Library slid the page down.)
+    readonly property bool sonyUnderPage: soundFrom === "MusicPlayerTop"
+                                          && (soundStage === "ready" || soundStage === "prep" || soundStage === "unprep")
+    function pageToHome() {
+        if (soundStage === "ready" || soundStage === "prep" || soundStage === "unprep") {
+            closeWhenBack = true
+            prepLater.stop()
+            unprepLater.stop()
+            if (soundStage !== "unprep") {
+                var there = soundStage === "ready"
+                soundStage = "unprep"
+                soundGuard.restart()
+                if (there) screenAction("SwipeDown")
+            }
+        }
+        fadeToHome()
+    }
+    // r39: the page away to Home as Library goes back to Home from Sony's own lists (filmed on the
+    // player, 2026-11-30, at 60 fps: the list is black two frames after the tap, the screen between
+    // the status bar and the navigation bar stays black, and Home, its mini player too, is there at
+    // once about 230 ms after the tap). That is Sony's fade within a window (TransitFaderAnimation,
+    // 0x613474, faderScreenAnim: 100 ms, the screen leaving fading out with OutCirc, the next one
+    // shown only at the end) plus Sony's own time to put Home up. Home is already under the page, so
+    // a black curtain over it, under the page, stands for the black; the page fades out over it,
+    // then both go at once.
+    property bool leaving: false
+    Rectangle { id: curtain; objectName: "patchmanNetCurtain"; color: "#000000"; visible: false }
+    function fadeToHome() {
+        if (leaving) return
+        if (!panel || !panel.visible || standing) { closePanel(); return }
+        leaving = true
+        panel.enabled = false
+        if (openAnim.running) { openAnim.stop(); panel.x = 0 }   // (Library as it came in: from where it is)
+        hideCatchers()
+        curtain.parent = panel.parent
+        curtain.x = 0
+        curtain.y = panel.y
+        curtain.width = panel.width
+        curtain.height = panel.height
+        curtain.z = panel.z - 0.01
+        curtain.visible = true
+        fadePage.from = panel.opacity
+        toHome.restart()
+        diag("library: fade to Home")
+    }
+    function stopFade() {
+        if (!leaving) return
+        closeWhenBack = false
+        fadeHeld = false
+        toHome.stop()
+        endFade()
+    }
+    // (Sony still on its way back to Home under the page: the black held until it is there)
+    property bool fadeHeld: false
+    function endFade() {
+        if (!leaving) return
+        if (closeWhenBack) { fadeHeld = true; return }
+        leaving = false
+        curtain.visible = false
+        curtain.parent = home
+        if (panel) { panel.visible = false; panel.opacity = 1; panel.enabled = true }
+        closePanel()
+    }
+    SequentialAnimation {
+        id: toHome
+        NumberAnimation { id: fadePage; target: home.panel; property: "opacity"; to: 0; duration: 100; easing.type: Easing.OutCirc }
+        PauseAnimation { duration: 130 }          // (black, as Sony putting Home up)
+        onRunningChanged: if (!running) home.endFade()
+    }
+    property string diagNav: ""
+    // r40: Patchman's Wi-Fi page (ui/wifi/WifiPanel.qml, as Settings ▸ Wi-Fi has it) over the page,
+    // from the page's "Wi-Fi settings" button (NetNoWifi.qml); Sony's Back closes it first
+    property var wifiPage: null
+    function openWifi() {
+        if (wifiPage || !panel) return
+        var c = Qt.createComponent(uiDir + "../wifi/WifiPanel.qml")
+        if (c.status !== Component.Ready) { diag("cannot open the Wi-Fi page: " + c.errorString()); return }
+        wifiPage = c.createObject(panel.parent, { x: 0, y: panel.y, width: panel.width, height: panel.height, z: 1.2 })
+        if (!wifiPage) return
+        wifiPage.closed.connect(closeWifi)
+        diag("Wi-Fi page")
+    }
+    function closeWifi() {
+        if (!wifiPage) return
+        wifiPage.destroy()
+        wifiPage = null
+    }
+    function closePanel() {
+        closeWifi()
+        if (panel) panel.visible = false
+        if (backCatcher) backCatcher.visible = false
+        if (libraryCatcher) libraryCatcher.visible = false
+        if (optionCatcher) optionCatcher.visible = false
+        optionImage = null
+        restoreSonyImages()
+        playerImage = null
+        placePlayerCatcher()
+    }
+    // Back: the panel's own layers first, then the panel. False when no panel is open.
+    function back() {
+        if (soundStage === "shown") { soundBack(); return true }   // Sony's Back on its sound effect
+        if (!isOpen) return false
+        if (wifiPage) { if (wifiPage.close()) closeWifi(); return true }
+        if (panel.back()) {
+            // r40: out of the page to Home as Library does it: Sony's fade (pageToHome), also while
+            // Sony waits on its player screen under Home's page
+            readHome()
+            if (onHome || sonyUnderPage) pageToHome()
+            else closePanel()
+        }
+        return true
+    }
+    Component.onDestruction: {
+        restoreSonyImages()
+        if (panel) panel.destroy()
+        if (backCatcher) backCatcher.destroy()
+        if (playerCatcher) playerCatcher.destroy()
+        if (libraryCatcher) libraryCatcher.destroy()
+        if (optionCatcher) optionCatcher.destroy()
+        for (var i = 0; i < miniBars.length; i++) if (miniBars[i]) miniBars[i].destroy()
+        if (picture) picture.destroy()
+        if (powerMenu) powerMenu.destroy()
+    }
+}

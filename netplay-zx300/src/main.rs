@@ -1,0 +1,179 @@
+//! netplayd — Patchman's network player for the NW-ZX300 (signed-out YouTube Music, DLNA renderer).
+//! `netplayd serve` is the daemon (serve.rs); the other commands are tests used on a computer.
+
+mod auth;
+mod decode;
+mod dlna;
+mod http;
+mod jsc;
+mod library;
+mod output;
+mod pair;
+mod player;
+mod resample;
+mod serve;
+mod yt;
+
+pub const NAME: &str = "Walkman NW-ZX300";
+
+use std::io::Write;
+
+/// `netplayd serve` runs the daemon in a child and starts it again if it is killed (2026-11-29:
+/// the kernel's low-memory killer took netplayd with its solver, and the page waited for it for
+/// good). A child that ends normally (another daemon holds the lock) ends the supervisor too; a
+/// child that keeps dying is given up after 5 starts in 10 minutes.
+fn supervise() {
+    let exe = std::env::current_exe().unwrap_or_else(|_| "/system/vendor/patchman/netplayd".into());
+    let mut starts: Vec<std::time::Instant> = vec![];
+    loop {
+        starts.retain(|t| t.elapsed() < std::time::Duration::from_secs(600));
+        if starts.len() >= 5 {
+            eprintln!("[netplayd] stopped 5 times in 10 minutes; not starting it again");
+            return;
+        }
+        starts.push(std::time::Instant::now());
+        let status = match std::process::Command::new(&exe).arg("serve").env("NETPLAYD_CHILD", "1").status() {
+            Ok(s) => s,
+            Err(e) => { eprintln!("[netplayd] cannot start: {e}"); return; }
+        };
+        if status.success() {
+            return;
+        }
+        eprintln!("[netplayd] daemon ended ({status}); starting it again");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+fn usage() -> ! {
+    eprintln!(
+        "usage: netplayd serve | yt-home | yt-search QUERY | yt-browse ID | yt-next VIDEO\n\
+         \x20      netplayd yt-player | jsc-store PLAYER FILE | jsc-solve PLAYER N [SIG]\n\
+         \x20      netplayd yt-decode VIDEO OUT.wav [SECONDS] | url-decode URL OUT.wav [SECONDS]"
+    );
+    std::process::exit(2)
+}
+
+fn print_page(p: &yt::Page) {
+    println!("# {} | {}", p.title, p.subtitle);
+    for s in &p.sections {
+        println!("== {} ({} items)", if s.title.is_empty() { "-" } else { &s.title }, s.items.len());
+        for i in s.items.iter().take(4) {
+            println!("   [{}] {} | {} | v={} b={} d={}", i.k, trunc(&i.t, 40), trunc(&i.s, 40), i.v, i.b, i.d);
+        }
+    }
+}
+
+fn trunc(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+fn write_wav(path: &str, rate: u32, ch: u16, samples: &[i16]) -> std::io::Result<()> {
+    let mut f = std::fs::File::create(path)?;
+    let data = (samples.len() * 2) as u32;
+    f.write_all(b"RIFF")?;
+    f.write_all(&(36 + data).to_le_bytes())?;
+    f.write_all(b"WAVEfmt ")?;
+    f.write_all(&16u32.to_le_bytes())?;
+    f.write_all(&1u16.to_le_bytes())?;
+    f.write_all(&ch.to_le_bytes())?;
+    f.write_all(&rate.to_le_bytes())?;
+    f.write_all(&(rate * ch as u32 * 2).to_le_bytes())?;
+    f.write_all(&(ch * 2).to_le_bytes())?;
+    f.write_all(&16u16.to_le_bytes())?;
+    f.write_all(b"data")?;
+    f.write_all(&data.to_le_bytes())?;
+    for s in samples {
+        f.write_all(&s.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+fn decode_to_wav(src: http::HttpSource, url: &str, out: &str, secs: f64) -> Result<(), String> {
+    let hint = decode::hint_from(src.content_type(), url);
+    let t0 = std::time::Instant::now();
+    let mut tr = decode::Track::open(Box::new(src), hint)?;
+    println!("open {:.2}s: {} {} Hz {} ch {} bit, {:.1}s", t0.elapsed().as_secs_f64(), tr.codec, tr.rate, tr.channels, tr.bits, tr.seconds);
+    if secs > 5.0 {
+        let landed = tr.seek(secs / 2.0)?;
+        println!("seek to {:.1}s landed at {:.2}s", secs / 2.0, landed);
+    }
+    let mut buf = vec![];
+    let mut pcm: Vec<i16> = vec![];
+    let want = (secs.min(30.0) * tr.rate as f64 * tr.channels as f64) as usize;
+    while pcm.len() < want {
+        match tr.next(&mut buf)? {
+            Some(()) => pcm.extend(buf.iter().map(|s| (*s >> 16) as i16)),
+            None => break,
+        }
+    }
+    write_wav(out, tr.rate, tr.channels, &pcm).map_err(|e| e.to_string())?;
+    println!("decoded {:.1}s in {:.2}s total", pcm.len() as f64 / (tr.rate as f64 * tr.channels as f64), t0.elapsed().as_secs_f64());
+    Ok(())
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    if a.len() < 2 {
+        usage()
+    }
+    if a[1] == "serve" {
+        if std::env::var_os("NETPLAYD_CHILD").is_some() {
+            serve::run();
+        } else {
+            supervise();
+        }
+        return;
+    }
+    let c = yt::Client::new();
+    let r = match a[1].as_str() {
+        "yt-home" => c.home().map(|p| print_page(&p)),
+        "yt-search" if a.len() > 2 => c.search(&a[2]).map(|p| print_page(&p)),
+        "yt-browse" if a.len() > 2 => c.browse(&a[2]).map(|p| print_page(&p)),
+        "jsc-store" if a.len() > 3 => std::fs::read_to_string(&a[3]).map_err(|e| e.to_string()).and_then(|t| {
+            // a prepared player, or a solver result holding one (`preprocessed_player`)
+            let code = serde_json::from_str::<serde_json::Value>(&t).ok()
+                .and_then(|v| v["preprocessed_player"].as_str().map(str::to_string)).unwrap_or(t);
+            jsc::store_prepared(&a[2], &code).map(|_| println!("stored; sts {:?}", jsc::sts(&a[2])))
+        }),
+        "jsc-solve" if a.len() > 3 => jsc::solve(&a[2], &[a[3].clone()], &a[4..].to_vec()).map(|(n, s)| {
+            println!("n {:?}", n);
+            println!("sig {:?}", s);
+        }),
+        "yt-ids" => {
+            // which signed-in sources carry the session's ids (field presence only, no values)
+            let r = c.account().map(|a| println!("account menu: account {}", if a.is_some() { "named" } else { "none" }));
+            if let Err(e) = r { println!("account menu: {e}"); }
+            for (url, ua) in [("https://www.youtube.com/tv", "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"),
+                              ("https://music.youtube.com/", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")] {
+                match c.page_ids(url, ua) {
+                    Ok((ids, li, n)) => println!("{url}: {n} bytes, logged in {li}, DATASYNC_ID {}, VISITOR_DATA {}, user session {}",
+                        !ids.datasync.is_empty(), !ids.visitor.is_empty(), ids.sessions().1.is_some()),
+                    Err(e) => println!("{url}: {e}"),
+                }
+            }
+            Ok(())
+        }
+        "yt-player" => c.player_id().map(|id| println!("player {id}; prepared {}", jsc::has_prepared(&id))),
+        "yt-next" if a.len() > 2 => c.up_next(&a[2]).map(|q| {
+            for i in q.iter().take(8) {
+                println!("[{}] {} | {} | {} d={}", i.k, trunc(&i.t, 40), trunc(&i.s, 40), i.v, i.d);
+            }
+            println!("{} in the queue", q.len());
+        }),
+        "yt-decode" if a.len() > 3 => (if c.signed_in() { c.stream_tv(&a[2]) } else { c.stream(&a[2]) }).and_then(|s| {
+            println!("{} — {} ({}s) {} {} bytes", s.title, s.author, s.seconds, s.mime, s.length);
+            let src = http::HttpSource::open(c.agent().clone(), &s.url, vec![("User-Agent".into(), s.ua.clone())], Some(s.length))?;
+            let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
+            decode_to_wav(src, &s.url, &a[3], secs)
+        }),
+        "url-decode" if a.len() > 3 => http::HttpSource::open(c.agent().clone(), &a[2], vec![], None).and_then(|src| {
+            let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
+            decode_to_wav(src, &a[2], &a[3], secs)
+        }),
+        _ => usage(),
+    };
+    if let Err(e) = r {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}

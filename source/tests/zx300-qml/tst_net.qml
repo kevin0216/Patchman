@@ -1,0 +1,1904 @@
+import QtQuick 2.3
+import QtTest 1.0
+import "net"
+import "topbar"
+import "i18n/Tr.js" as Tr
+import "net/NetText.js" as NetText
+import "net/Swipe.js" as Swipe
+
+// Host test for the ZX300 network player QML (r16): NetState, the YouTube Music page, the DLNA
+// page, the Home library tiles and the hand-off with Sony's player. Run from the fixture
+// prepare-net.py writes, with QML_XHR_ALLOW_FILE_READ=1 and QML_XHR_ALLOW_FILE_WRITE=1 (Qt 5.15).
+// netplayd is played by files in state/.
+Item {
+    id: root
+    width: 480
+    height: 800
+    readonly property string dir: Qt.resolvedUrl("state/")
+    property QtObject viewstyle: QtObject {
+        property string empty_string: ""
+        property string font_family: ""
+        property var textsize: ({ LL: 36, L: 30, M: 26, S: 22, SS: 18 })
+        property var textcolor: ({ L1: "#ffffff", L2: "#b4b4b4", L3: "#646464", Y1: "#ffd200" })
+        property var bgcolor: ({ D1: "#000000" })
+    }
+    function put(name, text) {
+        var x = new XMLHttpRequest()
+        x.open("PUT", dir + name)
+        x.send(text)
+    }
+    property var files: ({})
+    function fetch(name) {
+        var x = new XMLHttpRequest()
+        x.onreadystatechange = function () {
+            if (x.readyState === XMLHttpRequest.DONE) { var f = files; f[name] = x.responseText; files = f }
+        }
+        x.open("GET", dir + name + "?r=" + Date.now())
+        x.send()
+    }
+    function clearCmds() { for (var i = 0; i < 8; i++) put("cmd." + i, ""); files = ({}) }
+    function cmd(i) { fetch("cmd." + i); return files["cmd." + i] }
+    // a command in any of the 8 slots (the page may have sent another first, e.g. Up next reading
+    // the queue again when the polled state moves its key)
+    // every item named `name` under `item` (a ListView's rows too)
+    function findAll(item, name, out) {
+        out = out || []
+        if (!item) return out
+        if (item.objectName === name && out.indexOf(item) < 0) out.push(item)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) findAll(kids[i], name, out)
+        if (item.contentItem) findAll(item.contentItem, name, out)
+        return out
+    }
+    // a stand-in for Sony's swipe grid (gridArea) in its screen area, with cells for the screens
+    function makeGrid() {
+        var area = Qt.createQmlObject('import QtQuick 2.3; Item { clip: true; y: 54; width: 480; height: 706 }', root)
+        var grid = Qt.createQmlObject('import QtQuick 2.3; Item { x: -480; y: -706; property var cache: ({}); property real baseY: -706; function deployScreen() {} }', area)
+        var c = {}
+        var names = ["MusicPlayerTop", "MusicPlayer", "SixBandEqualizerFromPlayer", "DseeHXFromPlayer"]
+        for (var i = 0; i < names.length; i++)
+            c[names[i]] = Qt.createQmlObject('import QtQuick 2.3; Item { x: 480; y: 706; width: 480; height: 706 }', grid)
+        grid.cache = c
+        return grid
+    }
+    function sent(text) { for (var i = 0; i < 8; i++) if (cmd(i) === text) return true; return false }
+    // the id of the newest "page <id> library favorites" request (ids end in "x<serial>"), or ""
+    function lastFavorites() {
+        var best = "", serial = -1
+        for (var i = 0; i < 8; i++) {
+            var c = cmd(i)
+            if (!c || c.indexOf("page\n") !== 0 || c.indexOf("\nlibrary\nfavorites\n") < 0) continue
+            var id = c.split("\n")[1], n = parseInt(id.split("x")[1])
+            if (n > serial) { serial = n; best = id }
+        }
+        return best
+    }
+    function stateJson(extra) {
+        var s = { st: "playing", src: "yt", t: "Song A", a: "Artist A", al: "Album A", artf: "", pos: 12.5, dur: 200,
+                  idx: 0, qlen: 3, msg: "", fmt: "AAC 16-bit 44.1 kHz", want: 1, vol: 100, mute: false, uri: "", seq: 1,
+                  dlna: true, dlnaName: "Walkman NW-ZX300", net: true }
+        for (var k in extra) s[k] = extra[k]
+        return JSON.stringify(s)
+    }
+    function homePage(id) {
+        return JSON.stringify({ id: id, kind: "home", arg: "", title: "Home", subtitle: "", th: "", art: "",
+            sections: [
+                { title: "Quick picks", items: [
+                    { k: "song", t: "Song A", s: "Artist A • Album A", th: "", art: "", v: "vidA" },
+                    { k: "song", t: "Song B", s: "Artist B", th: "", art: "", v: "vidB" } ] },
+                { title: "Albums for you", items: [
+                    { k: "album", t: "Album C", s: "Album • Artist C", th: "", art: "", b: "MPREb_C" } ] } ] })
+    }
+
+    Component { id: stateComponent; NetState { interval: 150 } }
+    Component { id: musicComponent; MusicPanel { width: 480; height: 674 } }
+    Component { id: receiverComponent; ReceiverPanel { width: 480; height: 674 } }
+    Component { id: tilesComponent; LibraryTiles { imageDir: Qt.resolvedUrl("net/images/") } }
+    Component { id: homeComponent; NetHome { } }
+    Component { id: clusterComponent; RightCluster { } }
+    QtObject {
+        id: fakeDialogs
+        signal dialogOpen()
+        signal closed()
+        signal accepted()
+        signal rejected()
+        signal dialogInitialize()
+    }
+    QtObject {
+        id: fakeScreens
+        property string screenID: "MusicPlayerTop"
+        signal updateScreen()
+        // r39: Sony's screen actions by name (NetHome.screenActionOverride); sound settings is a
+        // screen of its own
+        property var actions: []
+        property QtObject upperController: QtObject { property string screenID: "" }
+        property QtObject lowerController: QtObject { property string screenID: "MusicPlayer" }
+        // Sony's swipes (a finger on a screen, or an action): which way, let go or not
+        signal startedSwipe(int direction, string effect)
+        signal changedSwipeDirection(int direction)
+        signal finishedSwipeAction(bool completed)
+        property string playerFrom: "MusicPlayerTop"   // where SwipeDown on the player goes back to
+        function doAction(a) {
+            actions = actions.concat([a])
+            if (screenID === "AlbumList" && a === "NowPlaying") playerFrom = "AlbumList"
+            if (screenID === "MusicPlayerTop" && a === "SwipeUp") playerFrom = "MusicPlayerTop"
+            var next = { "MusicPlayerTop/SwipeUp": "MusicPlayer",
+                         "AlbumList/NowPlaying": "MusicPlayer",
+                         "MusicPlayer/SwipeUp": "SixBandEqualizerFromPlayer",
+                         "SixBandEqualizerFromPlayer/SwipeDown": "MusicPlayer",
+                         "DseeHXFromPlayer/SwipeDown": "MusicPlayer",
+                         "MusicPlayer/SwipeDown": playerFrom }[screenID + "/" + a]
+            if (next) { screenID = next; updateScreen() }
+        }
+    }
+    ListModel {
+        id: sonyStatus
+        ListElement { QmlIntRole: 1; ParamAnimationImageRole: "stat_notify_audio_track_pause.png"; ParamIntFrameSize: 1; ParamQvariantRole: 0 }
+    }
+    QtObject {
+        id: fakeHeader
+        property var stateIconList: sonyStatus
+        property int volume: 30
+        property string volumeDisplayType: "Numeric"
+        property bool isVolPopupOpen: false
+        property bool visibleVolumeChange: false
+        property bool isChgPlusVolume: false
+        property bool isHighGain: false
+    }
+
+    // a stand-in for Sony's library grid (qrc:/components/LibraryIcon.qml after the r16 edit)
+    Item {
+        id: fakeGrid
+        width: 480
+        height: 400
+        property int extraCount: 0
+        property int baseCount: 0
+        property int bound: 0
+        readonly property int iconCountPerPage: 8
+        readonly property int cellWidth: 240
+        readonly property int cellHeight: 100
+        readonly property real icon_label_width: 156
+        readonly property real icon_leftside_left_margin: 12
+        readonly property real icon_rightside_left_margin: 8
+        readonly property real color_parts_margin: 3
+        readonly property int icon_label_pixel_size: 26
+        readonly property real icon_label_line_spacing: 33
+        readonly property color icon_label_color: "#ffffff"
+        property int icon_image_top_margin: 0
+        property var list: QtObject {
+            function count() { return 5 }
+            function get(i) { return { back_color: "#d0d0d0", id: i } }
+        }
+        function bindingOnListChanged() { bound++; baseCount = list.count() }
+        property string opened: ""
+        function openNetPanel(k) { opened = k }
+    }
+    // a stand-in for Sony's player window: its basicPlayerControls map and the mini player
+    Item {
+        id: fakeWindow
+        width: 480
+        height: 800
+        property var basicPlayerControls: ({ playState: true })
+        Item {
+            id: fakeControls
+            property bool playState: true
+            property int presses: 0
+            function playButtonClicked() { presses++ }
+        }
+    }
+
+    TestCase {
+        name: "Net"
+        when: windowShown
+
+        function test_1_state() {
+            put("state.json", stateJson({}))
+            var s = stateComponent.createObject(root, { dir: dir })
+            tryCompare(s, "installed", true, 3000)
+            compare(s.title, "Song A")
+            verify(s.playing)
+            verify(s.active)
+            compare(s.clock(125), "2:05")
+            compare(s.clock(3725), "1:02:05")
+            put("state.json", stateJson({ st: "paused" }))
+            tryCompare(s, "st", "paused", 3000)
+            verify(!s.playing)
+            verify(s.active)
+            s.destroy()
+        }
+
+        function test_2_music_page() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var p = musicComponent.createObject(root, { net: stateComponent.createObject(root, { dir: dir }) })
+            p.net.sent = 0
+            p.shown()
+            verify(p.page.loading)
+            // netplayd's answer to "page <id> home"
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            compare(files["cmd.0"], "page\n" + id + "\nhome\n\n")
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            // search row, the account row (r19), Recently played and Favorites (r24), a label, two
+            // songs, a label, an album
+            compare(p.rows.length, 9)
+            compare(p.rows[0].type, "search")
+            compare(p.rows[1].type, "account")
+            compare(p.rows[2].type, "lib")
+            compare(p.rows[2].key, "recent")
+            compare(p.rows[3].key, "favorites")
+            compare(findChild(p, "patchmanNetMusicTitle").visibleMusicLibraryTopicon, false)
+            compare(p.rows[4].type, "h")
+            compare(p.rows[4].title, "Quick picks")
+            compare(p.rows[6].item.t, "Song B")
+            // a song plays (radio of it, from Home) and Now Playing opens
+            p.openItem(0, 1)
+            tryVerify(function () { return cmd(1) === "play\n" + id + "\n0\n1\n" }, 3000)
+            verify(p.showNow)
+            verify(!p.back())
+            verify(!p.showNow)
+            // an album opens its page; Back returns to Home, then closes
+            p.openItem(1, 0)
+            compare(p.pages.length, 2)
+            tryVerify(function () { var c = cmd(2); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            verify(files["cmd.2"].indexOf("\nbrowse\nMPREb_C\n") > 0)
+            verify(!p.back())
+            compare(p.pages.length, 1)
+            verify(p.back())
+            p.destroy()
+        }
+
+        function test_3_page_error() {
+            clearCmds()
+            var p = musicComponent.createObject(root, { net: stateComponent.createObject(root, { dir: dir }) })
+            p.net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", JSON.stringify({ id: id, kind: "home", error: "timed out" }))
+            tryVerify(function () { return p.page && !!p.page.error }, 4000)
+            compare(p.rows.length, 4)   // the search, account, Recently played and Favorites rows only
+            // r40: Try again asks for the same page again (it did nothing on Home: reload read the page
+            // after taking it off the stack)
+            var again = findChild(p, "patchmanNetTryAgain")
+            verify(again.visible)
+            again.clicked()
+            compare(p.pages.length, 1)
+            verify(p.page.loading)
+            tryVerify(function () { var c = cmd(1); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id2 = files["cmd.1"].split("\n")[1]
+            compare(files["cmd.1"], "page\n" + id2 + "\nhome\n\n")
+            // an error without a kind (the panel's own time-out): the same page all the same
+            put("page-" + id2 + ".json", JSON.stringify({ id: id2, error: "The network did not answer." }))
+            tryVerify(function () { return p.page && !!p.page.error }, 4000)
+            compare(p.page.kind, "home")
+            findChild(p, "patchmanNetTryAgain").clicked()
+            tryVerify(function () { var c = cmd(2); return c !== undefined && c.indexOf("\nhome\n") > 0 }, 3000)
+            compare(p.pages.length, 1)
+            p.destroy()
+        }
+
+        // r40: Wi-Fi off or not connected: the page says so under its title, with a button to the Wi-Fi
+        // page; a page that failed meanwhile is read again once Wi-Fi is back
+        function test_39_needs_wifi() {
+            clearCmds()
+            put("wifi.json", JSON.stringify({ installed: true, enabled: true, state: "on" }))
+            var p = musicComponent.createObject(root, { net: stateComponent.createObject(root, { dir: dir }), width: 480, height: 674 })
+            var cover = findChild(p, "patchmanNetNoWifi")
+            cover.wifi.stateUrl = dir + "wifi.json"
+            cover.wifi.interval = 200
+            p.net.sent = 0
+            p.shown()
+            tryVerify(function () { return cover.visible }, 3000)
+            compare(findChild(cover, "patchmanNetNoWifiText").text, "This feature requires an Internet connection over Wi-Fi.")
+            // the Wi-Fi mark above the heading, centred
+            var icon = findChild(cover, "patchmanNetNoWifiIcon")
+            tryCompare(icon, "status", Image.Ready, 2000)
+            compare(icon.width, 112)
+            compare(icon.y, 64)
+            compare(icon.x + icon.width / 2, cover.width / 2)
+            verify(icon.y + icon.height + 24 <= findChild(cover, "patchmanNetNoWifiText").y - 28)
+            compare(cover.y, findChild(p, "patchmanNetMusicTitle").y + findChild(p, "patchmanNetMusicTitle").height)
+            compare(cover.height, p.height - cover.y)
+            // the button: the panel asks NetHome for the Wi-Fi page
+            var asked = 0
+            p.openWifi.connect(function () { asked++ })
+            findChild(cover, "patchmanNetNoWifiButton").clicked()
+            compare(asked, 1)
+            // Home failed meanwhile; Wi-Fi back: the cover goes and Home is asked for again
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", JSON.stringify({ id: id, kind: "home", error: "no network" }))
+            tryVerify(function () { return p.page && !!p.page.error }, 4000)
+            put("wifi.json", JSON.stringify({ installed: true, enabled: true, state: "connected", ssid: "x", ip: "10.0.0.2" }))
+            tryVerify(function () { return !cover.visible }, 3000)
+            tryVerify(function () { var c = cmd(1); return c !== undefined && c.indexOf("\nhome\n") > 0 }, 3000)
+            verify(p.page.loading)
+            // no wifid state (Patchman's Wi-Fi not there): nothing covered
+            put("wifi.json", "")
+            tryVerify(function () { return !cover.wifi.installed }, 3000)
+            verify(!cover.visible)
+            p.destroy()
+        }
+
+        function test_4_receiver() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped", dlna: true }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            net.sent = 0
+            var p = receiverComponent.createObject(root, { net: net })
+            tryCompare(net, "installed", true, 3000)
+            var sw = findChild(p, "patchmanNetDlnaSwitch")
+            verify(sw.checked)
+            sw.clicked()
+            tryVerify(function () { return cmd(0) === "dlna\noff\n" }, 3000)
+            verify(!net.dlnaOn)          // shown at once, before netplayd answers
+            verify(p.back())
+            p.destroy()
+        }
+
+        function test_5_tiles() {
+            var t = tilesComponent.createObject(fakeGrid)
+            t.attach(fakeGrid)
+            compare(fakeGrid.extraCount, 2)
+            verify(fakeGrid.bound > 0)
+            tryCompare(t, "backColor", "#d0d0d0", 2000)
+            var music = findChild(t, "patchmanNetTile_music")
+            var dlna = findChild(t, "patchmanNetTile_dlna")
+            // after Sony's five tiles: cells 5 and 6 of the first page
+            compare(music.x, 240)
+            compare(music.y, 200)
+            compare(dlna.x, 0)
+            compare(dlna.y, 300)
+            mouseClick(dlna, 60, 44)
+            compare(fakeGrid.opened, "dlna")
+            t.destroy()
+        }
+
+        function test_7_top_bar() {
+            put("state.json", stateJson({ st: "playing", fmt: "FLAC 96kHz/24bit", hires: true }))
+            var c = clusterComponent.createObject(root, { headerValues: fakeHeader, imagePath: Qt.resolvedUrl("net/images/") })
+            var n = findChild(c, "compactNetState")
+            n.dir = dir
+            var glyph = findChild(c, "compactPlaybackGlyph")
+            // the network player plays: its play glyph and its format
+            tryCompare(glyph, "nativeName", "stat_notify_audio_track_play.png", 4000)
+            compare(c.netFormat, "FLAC 96kHz/24bit")
+            verify(c.netHiRes)
+            put("state.json", stateJson({ st: "paused", fmt: "AAC 128kbps", hires: false }))
+            tryCompare(glyph, "nativeName", "stat_notify_audio_track_pause.png", 4000)
+            tryCompare(c, "netFormat", "AAC 128kbps", 4000)
+            // stopped: Sony's own state and format again
+            put("state.json", stateJson({ st: "stopped" }))
+            tryCompare(c, "netFormat", "", 5000)
+            tryCompare(glyph, "nativeName", "stat_notify_audio_track_pause.png", 4000)
+            c.destroy()
+        }
+
+        function test_8_open_page() {
+            put("state.json", stateJson({ st: "stopped" }))
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt" })
+            h.netState.dir = dir
+            h.openPanel("dlna")
+            verify(h.isOpen)
+            var p = h.panel
+            compare(p.objectName, "patchmanNetReceiver")
+            // on the window's top-most item, under the status bar, above the navigation bar
+            var top = h
+            while (top.parent) top = top.parent
+            verify(p.parent === top)
+            compare(p.y, 54)
+            compare(p.height, top.height - 54 - 72)
+            verify(p.z > 0)
+            tryVerify(function () { fetch("net-diag.txt"); return files["net-diag.txt"] !== undefined && files["net-diag.txt"].indexOf("open dlna") === 0 }, 3000)
+            verify(h.back())          // closes the page
+            verify(!h.isOpen)
+            verify(!h.back())         // nothing open: Sony's Back goes on as usual
+            h.openPanel("music")
+            compare(h.panel.objectName, "patchmanNetMusic")
+            verify(h.isOpen)
+            h.destroy()
+        }
+
+        function test_9_back_and_leaving_home() {
+            put("state.json", stateJson({ st: "stopped" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", screenControllerOverride: fakeScreens })
+            h.netState.dir = dir
+            // Back over Sony's Back button: up a level in the page, then the page closes
+            h.openPanel("music")
+            var top = h
+            while (top.parent) top = top.parent
+            var catcher = h.backCatcher
+            verify(catcher !== null)
+            verify(catcher.visible)
+            compare(catcher.y, top.height - 72)
+            compare(catcher.width, 120)
+            h.panel.showNow = true
+            mouseClick(catcher, 60, 36)
+            verify(h.isOpen)               // Now Playing closed first
+            verify(!h.panel.showNow)
+            mouseClick(catcher, 60, 36)
+            verify(!h.isOpen)              // then the page
+            verify(!catcher.visible)       // and Sony's Back is Sony's again
+            // Sony leaves Home (Now Playing, Library, …): the page closes
+            h.openPanel("dlna")
+            verify(h.isOpen)
+            fakeScreens.screenID = "MusicPlayer"
+            fakeScreens.updateScreen()
+            verify(!h.isOpen)
+            verify(!catcher.visible)
+            fakeScreens.screenID = "MusicPlayerTop"
+            h.destroy()
+        }
+
+        function test_10_sign_in() {
+            // r19: the account row opens the sign-in view, which opens netplayd's pairing page
+            // while it is shown and shows its address and code; Back closes both
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped", signedIn: false, pair: { active: false, url: "", code: "", step: "", status: "" } }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            var account = findChild(p, "patchmanNetAccount")
+            verify(account !== null)
+            account.clicked(null)
+            verify(p.showSignIn)
+            tryVerify(function () { return cmd(1) === "signin\n" }, 3000)
+            put("state.json", stateJson({ st: "stopped", signedIn: false, pair: { active: true, url: "http://192.168.1.20:49500/", code: "123456", step: "waiting", status: "Waiting for your phone or computer…" } }))
+            var code = findChild(p, "patchmanNetSignInCode")
+            tryCompare(code, "text", "123 456", 3000)
+            compare(findChild(p, "patchmanNetSignInUrl").text, "http://192.168.1.20:49500/")
+            verify(!findChild(p, "patchmanNetSignOut").visible)
+            // the owner signs in on their phone: Back closes the view and the page, and Home reloads
+            put("state.json", stateJson({ st: "stopped", signedIn: true, account: "Test Account", needPrepare: false, pair: { active: true, url: "http://192.168.1.20:49500/", code: "123456", step: "done", status: "Ready." } }))
+            tryCompare(net, "signedIn", true, 3000)
+            verify(findChild(p, "patchmanNetSignOut").visible)
+            verify(!p.back())
+            verify(!p.showSignIn)
+            tryVerify(function () { return cmd(2) === "signin-stop\n" }, 3000)
+            verify(p.page.loading)
+            tryVerify(function () { var c = cmd(3); return c !== undefined && c.indexOf("page\n") === 0 && c.indexOf("\nhome\n") > 0 }, 3000)
+            // signed in, but YouTube's player changed: the account row asks for a refresh
+            put("state.json", stateJson({ st: "stopped", signedIn: true, account: "Test Account", needPrepare: true, pair: { active: false, url: "", code: "", step: "done", status: "" } }))
+            tryCompare(net, "needPrepare", true, 3000)
+            // Sign out
+            p.showSignIn = true
+            tryVerify(function () { return cmd(4) === "signin\n" }, 3000)
+            findChild(p, "patchmanNetSignOut").clicked()
+            tryVerify(function () { return cmd(5) === "signout\n" }, 3000)
+            put("state.json", stateJson({ st: "stopped", signedIn: false, account: "", needPrepare: false, pair: { active: false, url: "", code: "", step: "", status: "" } }))
+            tryCompare(net, "signedIn", false, 3000)
+            verify(!findChild(p, "patchmanNetSignOut").visible)
+            // the page closing (another screen) closes the sign-in page too
+            p.visible = false
+            verify(!p.showSignIn)
+            tryVerify(function () { return cmd(6) === "signin-stop\n" }, 3000)
+        }
+
+        // a test that failed half-way leaves nothing over the next one
+        property var leftovers: []
+        function cleanup() {
+            for (var i = 0; i < leftovers.length; i++) leftovers[i].destroy()
+            leftovers = []
+            Tr.force("")
+        }
+
+        // r36: the player in Sony's language: its own text, netplayd's text (tm, with the parts
+        // that change), YouTube's text left as it comes, and netplayd told the language once
+        function test_17_languages() {
+            Tr.force("ja")
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt" }))   // no "lang": netplayd is on English
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            tryVerify(function () { for (var k = 0; k < 8; k++) if (cmd(k) === "lang\nja\n") return true; return false }, 3000)
+            p.showNow = true
+            compare(findChild(p, "patchmanNetUpNext").text, "次の曲")
+            compare(findChild(p, "patchmanNetFavoriteNow").text, "お気に入りに追加")
+            compare(NetText.tm("Signed in as Kevin."), "Kevin としてログインしています。")
+            compare(NetText.tm("The headphone output is busy."), "ヘッドホン出力が使用中です。")
+            compare(NetText.tm("Quick picks"), "Quick picks")   // YouTube's own text stays as sent
+            compare(NetText.youtubeLanguage(), "ja")
+            compare(NetText.t("No favorites yet."), "お気に入りはまだありません。")
+            Tr.force("zh_TW")
+            compare(NetText.t("Up next"), "接下來播放")
+            compare(NetText.tm("Visible as “Walkman NW-ZX300”"), "顯示為「Walkman NW-ZX300」")
+            compare(NetText.youtubeLanguage(), "zh-TW")
+            Tr.force("")
+            compare(NetText.t("Up next"), "Up next")
+        }
+
+        // r24: a row's options: Play next, Add to queue, favourites; Back closes them first
+        function test_11_row_options() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            var menu = findChild(p, "patchmanNetRowOptions")
+            p.showOptions(0, 1)
+            verify(menu.open)
+            compare(menu.options.length, 3)
+            compare(menu.options[0].label, "Play next")
+            compare(menu.options[2].label, "Add to favorites")
+            p.chooseOption("fav")
+            tryVerify(function () { return cmd(1) === "fav\n" + id + "\n0\n1\n" }, 3000)
+            verify(p.page.sections[0].items[1].fav)
+            p.showOptions(0, 1)
+            compare(menu.options[2].label, "Remove from favorites")
+            verify(!p.back())
+            verify(!menu.open)
+            p.showOptions(0, 1)
+            p.chooseOption("next")
+            tryVerify(function () { return cmd(2) === "queue-add\n" + id + "\n0\n1\nnext\n" }, 3000)
+            // an album: its songs are queued
+            p.showOptions(1, 0)
+            compare(menu.options.length, 3)
+            p.chooseOption("queue")
+            tryVerify(function () { return cmd(3) === "queue-add\n" + id + "\n1\n0\nend\n" }, 3000)
+            verify(!p.back())
+            // r39: Sony's context button at the right of a row opens the same options
+            var list = findChild(p, "patchmanNetMusicList")
+            function songB(item) {   // the row of Song B, wherever its loader put it
+                for (var k = 0; k < item.children.length; k++) {
+                    var r = item.children[k]
+                    if (r.hasOwnProperty("options") && r.title === "Song B") return r
+                    var deeper = songB(r)
+                    if (deeper) return deeper
+                }
+                return null
+            }
+            tryVerify(function () { var r = songB(list.contentItem); return r !== null && r.options }, 3000)
+            var ctx = findChild(songB(list.contentItem), "patchmanNetRowContext")
+            verify(ctx.visible)
+            tryCompare(menu, "visible", false, 1000)   // the closed menu fades out first
+            mouseClick(ctx)
+            verify(menu.open)
+            compare(menu.title, "Song B")
+            compare(menu.options[0].label, "Play next")
+        }
+
+        // r24: Search opens the history; with none the keyboard opens at once
+        function test_12_search_history() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            p.openSearch()
+            tryVerify(function () { var c = cmd(1); return c !== undefined && c.indexOf("\nlibrary\nsearches\n") > 0 }, 3000)
+            var sid = files["cmd.1"].split("\n")[1]
+            put("page-" + sid + ".json", JSON.stringify({ id: sid, kind: "library", arg: "searches", title: "Search", sections: [{ title: "", items: [] }] }))
+            tryVerify(function () { return p.ime !== null }, 4000)
+            p.closeKeyboard()
+            verify(!p.back())
+            compare(p.page.kind, "home")
+            p.openSearch()
+            tryVerify(function () { var c = cmd(2); return c !== undefined && c.indexOf("\nlibrary\nsearches\n") > 0 }, 3000)
+            sid = files["cmd.2"].split("\n")[1]
+            put("page-" + sid + ".json", JSON.stringify({ id: sid, kind: "library", arg: "searches", title: "Search",
+                sections: [{ title: "", items: [{ k: "search", t: "abc" }, { k: "search", t: "def" }] }] }))
+            tryVerify(function () { return p.page && !p.page.loading && p.page.arg === "searches" }, 4000)
+            verify(p.ime === null)
+            compare(p.rows.length, 4)
+            compare(p.rows[0].type, "newsearch")
+            compare(p.rows[3].type, "clearsearch")
+            p.openItem(0, 0)
+            tryVerify(function () { var c = cmd(3); return c !== undefined && c.indexOf("\nsearch\nabc\n") > 0 }, 3000)
+            verify(!p.back())
+            compare(p.page.arg, "searches")
+            var menu = findChild(p, "patchmanNetRowOptions")
+            p.showOptions(0, 1)
+            compare(menu.options[0].action, "forget")
+            p.chooseOption("forget")
+            tryVerify(function () { return cmd(4) === "search-forget\ndef\n" }, 3000)
+            compare(p.rows.length, 3)
+        }
+
+        // r24: Now Playing's Up next (the queue, Autoplay) and favourite
+        function test_13_up_next() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", autoplay: true, favNow: false, idx: 1, qlen: 2 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.showNow = true
+            findChild(p, "patchmanNetFavoriteNow").clicked()
+            tryVerify(function () { return cmd(0) === "fav-now\n" }, 3000)
+            verify(net.favNow)
+            findChild(p, "patchmanNetUpNext").clicked()
+            var q = findChild(p, "patchmanNetQueue")
+            verify(q.open)
+            tryVerify(function () { return cmd(1) === "queue\n" }, 3000)
+            put("queue.json", JSON.stringify({ idx: 1, items: [{ t: "One", a: "A" }, { t: "Two", a: "B", al: "C" }] }))
+            tryCompare(findChild(p, "patchmanNetQueueList"), "count", 2, 4000)
+            findChild(p, "patchmanNetAutoplay").clicked()
+            verify(!net.autoplay)   // at once (held for 2 s until netplayd agrees; this state never does)
+            tryVerify(function () { return sent("autoplay\noff\n") }, 3000)
+            verify(!p.back())      // Up next closes first
+            verify(!q.open)
+            verify(p.showNow)
+            verify(!p.back())
+            verify(!p.showNow)
+        }
+
+        // r24/r25: Sony's go-to-player button opens the network player's Now Playing (on any
+        // screen while the network player played last); Sony's dialogs (Options) open over the
+        // page, which stays, while the catchers over Sony's buttons stand aside
+        function test_14_navigation() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            compare(h.lastSource, "net")
+            tryVerify(function () { return h.playerCatcher !== null && h.playerCatcher.visible }, 3000)
+            compare(h.playerCatcher.x, 120)
+            compare(h.playerCatcher.normalImage, "qrc:/btn_audio_navi_player_normal.png")
+            h.playerCatcher.tappedButton()
+            verify(h.isOpen)
+            compare(h.panel.objectName, "patchmanNetMusic")
+            verify(h.panel.showNow)
+            // r39: Now Playing is in front: the go-to-player button is greyed and does nothing
+            verify(!h.playerCatcher.active)
+            compare(h.playerCatcher.disabledImage, "qrc:/btn_audio_navi_player_disable.png")
+            mouseClick(h.playerCatcher)
+            verify(h.isOpen && h.panel.showNow)
+            h.panel.showNow = false
+            verify(h.playerCatcher.active)
+            // r39: Library, grey on Home, is enabled while the page is open over Home
+            verify(h.libraryCatcher !== null && h.libraryCatcher.visible)
+            compare(h.libraryCatcher.x, 240)
+            compare(h.libraryCatcher.normalImage, "qrc:/btn_audio_navi_library_normal.png")
+            compare(h.backCatcher.normalImage, "qrc:/btn_navi_back_normal.png")
+            verify(h.panel.z < 2)
+            fakeDialogs.dialogOpen()
+            verify(h.panel.visible)            // the page stays under Sony's dialog
+            verify(!h.backCatcher.enabled)     // Sony's Back closes the dialog
+            verify(!h.libraryCatcher.enabled)
+            verify(!h.playerCatcher.visible)
+            fakeDialogs.closed()
+            verify(h.backCatcher.enabled)
+            verify(h.libraryCatcher.enabled)
+            // a tap on Library closes the page, back to Home: r39, with Sony's fade between windows
+            // (100 ms, as Sony's apps go back to Home), the page untouchable meanwhile
+            verify(h.panel.clip)                // (nothing of it over Sony's navigation bar)
+            mouseClick(h.libraryCatcher)
+            verify(!h.isOpen)
+            verify(!h.libraryCatcher.visible)
+            verify(h.panel.visible && !h.panel.enabled)
+            tryVerify(function () { return h.panel.opacity < 1 }, 500)
+            tryVerify(function () { return !h.panel.visible }, 1000)
+            compare(h.panel.opacity, 1)
+            verify(h.panel.enabled)
+            h.playerCatcher.tappedButton()
+            verify(h.isOpen)
+            verify(h.libraryCatcher.visible)    // a page opened again (it was hidden, not new)
+            // a choice that changes the screen (Settings): the page closes
+            fakeDialogs.dialogOpen()
+            fakeScreens.screenID = "SettingTop"
+            fakeScreens.updateScreen()
+            fakeDialogs.accepted()
+            verify(!h.isOpen)
+            // no navigation bar found on this screen (none in the test): no catcher there
+            tryVerify(function () { return !h.playerCatcher.visible }, 2000)
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.updateScreen()
+            tryVerify(function () { return h.playerCatcher.visible }, 2000)
+            // Sony's player plays: its button is Sony's again
+            put("state.json", stateJson({ st: "stopped", src: "yt" }))
+            tryCompare(h.netState, "playing", false, 3000)
+            verify(h.playerCatcher.visible)    // the network player still played last
+        }
+
+        // r25: a seek holds the bar where it was let go until playback gets there; dragging Now
+        // Playing down dismisses it
+        function test_15_now_playing_gestures() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", pos: 10, dur: 200 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var bar = findChild(p, "patchmanNetSeek")
+            // let go at the middle of the bar: 100 s
+            var mid = bar.width / 2
+            mousePress(bar, mid, bar.height / 2)
+            mouseRelease(bar, mid, bar.height / 2)
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("seek\n") === 0 }, 3000)
+            var target = np.seekTarget
+            verify(target > 90 && target < 110)
+            compare(np.shownPosition, target)          // not back at 10 s
+            put("state.json", stateJson({ st: "playing", src: "yt", pos: target + 0.3, dur: 200 }))
+            tryCompare(np, "seekTarget", -1, 3000)     // playback got there
+            // drag the page down past a fifth of its height: it goes
+            var drag = findChild(p, "patchmanNetNowPlayingDrag")
+            mousePress(drag, 240, 100)
+            mouseMove(drag, 240, 200)
+            mouseMove(drag, 240, 320)
+            mouseRelease(drag, 240, 320)
+            tryVerify(function () { return !p.showNow }, 2000)
+            // a short drag springs back
+            p.showNow = true
+            tryCompare(np, "y", 0, 2000)
+            tryCompare(np, "pull", 0, 2000)
+            mousePress(drag, 240, 100)
+            mouseMove(drag, 240, 130)
+            mouseRelease(drag, 240, 130)
+            tryCompare(np, "pull", 0, 2000)
+            verify(p.showNow)
+            // r39: the page follows the finger on the screen (moves given on the panel, which stays):
+            // measured on the page, which moves with the pull, each move took the finger back (it shook)
+            mousePress(p, 240, 100)
+            mouseMove(p, 240, 140)
+            compare(np.pull, 40)
+            for (var k = 1; k <= 4; k++) {
+                mouseMove(p, 240, 140 + 10 * k)
+                compare(np.pull, 40 + 10 * k)
+            }
+            // (held still before the release: moves a few ms apart read as a flick down, and it went)
+            wait(60)
+            mouseMove(p, 240, 180)
+            mouseRelease(p, 240, 180)
+            tryCompare(np, "pull", 0, 2000)
+            verify(p.showNow)
+        }
+
+        // r33: the controls answer a tap at once (and keep it until netplayd agrees), shuffle and
+        // repeat, and Up next as Sony's playing list
+        function test_16_controls_shuffle_repeat_list() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", idx: 1, qlen: 3, shuffle: false, repeat: 0 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            net.sent = 0
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            // play/pause: paused at once, and still paused while state.json says playing
+            mouseClick(findChild(p, "patchmanNetPlay"))
+            compare(net.st, "paused")
+            tryVerify(function () { return cmd(0) === "toggle\n" }, 3000)
+            wait(400)
+            compare(net.st, "paused")
+            put("state.json", stateJson({ st: "paused", src: "yt", idx: 1, qlen: 3, shuffle: false, repeat: 0 }))
+            tryVerify(function () { return net.pending === null }, 3000)
+            // shuffle and repeat (off → all → one)
+            var shuffle = findChild(p, "patchmanNetShuffle")
+            var repeat = findChild(p, "patchmanNetRepeat")
+            verify(shuffle.visible && repeat.visible)
+            mouseClick(shuffle)
+            verify(net.shuffle)
+            tryVerify(function () { return cmd(1) === "shuffle\non\n" }, 3000)
+            mouseClick(repeat)
+            compare(net.repeatMode, 2)
+            tryVerify(function () { return cmd(2) === "repeat\nall\n" }, 3000)
+            put("state.json", stateJson({ st: "paused", src: "yt", idx: 1, qlen: 3, shuffle: true, repeat: 2 }))
+            tryVerify(function () { return net.pending === null }, 3000)
+            mouseClick(repeat)
+            compare(net.repeatMode, 1)
+            tryVerify(function () { return cmd(3) === "repeat\none\n" }, 3000)
+            put("state.json", stateJson({ st: "paused", src: "yt", idx: 1, qlen: 3, shuffle: true, repeat: 1 }))
+            tryVerify(function () { return net.pending === null }, 3000)
+            // Up next: Sony's playing list rows, the current one marked; a tap plays a song
+            findChild(p, "patchmanNetUpNext").clicked()
+            var q = findChild(p, "patchmanNetQueue")
+            tryVerify(function () { return cmd(4) === "queue\n" }, 3000)
+            put("queue.json", JSON.stringify({ idx: 1, items: [{ t: "One", a: "A", d: 200 }, { t: "Two", a: "B", d: 65 }, { t: "Three", a: "C" }] }))
+            var list = findChild(p, "patchmanNetQueueList")
+            tryCompare(list, "count", 3, 4000)
+            compare(findChild(p, "patchmanNetQueueTitle").titleText, "Up next")
+            var rows = []
+            for (var i = 0; i < list.contentItem.children.length; i++) {
+                var c = list.contentItem.children[i]
+                if (c.hasOwnProperty("current")) rows.push(c)
+            }
+            compare(rows.length, 3)
+            var current = rows.filter(function (r) { return r.current })
+            compare(current.length, 1)
+            tryCompare(q, "x", 0, 2000)
+            var after = rows.filter(function (r) { return r.y > current[0].y })[0]   // the song after the current one
+            mouseClick(after)
+            compare(net.st, "loading")   // at once (not kept: netplayd's next reading decides)
+            compare(net.queueIndex, 2)
+            // (opening Up next and the new index each ask for the queue again: look in every slot)
+            tryVerify(function () { for (var k = 0; k < 8; k++) if (cmd(k) === "playq\n2\n") return true; return false }, 3000)
+            verify(!p.back())
+            verify(!q.open)
+        }
+
+        // r39: as on Sony's player screen, a swipe to the right brings Up next in from the left and a
+        // swipe to the left brings Favorites in from the right; a swipe back or Back takes them away
+        function test_18_side_panels() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Fav B", idx: 0, qlen: 1 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var drag = findChild(p, "patchmanNetNowPlayingDrag")
+            var q = findChild(p, "patchmanNetQueue")
+            var fav = findChild(p, "patchmanNetFavorites")
+            verify(!q.visible && !fav.visible)
+            // to the right: Up next, following the finger
+            mousePress(drag, 60, 100)
+            mouseMove(drag, 90, 102)
+            mouseMove(drag, 200, 104)
+            verify(q.visible)
+            verify(q.x > -480 && q.x < 0)
+            mouseMove(drag, 300, 104)
+            mouseRelease(drag, 300, 104)
+            verify(q.open)
+            tryCompare(q, "x", 0, 2000)
+            compare(np.pull, 0)                            // not dragged down
+            // a swipe to the left on it takes it away
+            var qrow = findChild(p, "patchmanNetQueue")
+            mousePress(qrow, 400, 400)
+            mouseMove(qrow, 370, 401)
+            mouseMove(qrow, 150, 402)
+            mouseRelease(qrow, 150, 402)
+            verify(!q.open)
+            tryCompare(q, "x", -480, 2000)
+            verify(p.showNow)
+            // a short, slow swipe springs back (a quick one is a flick and opens it)
+            mousePress(drag, 60, 100)
+            mouseMove(drag, 90, 100, 100)
+            mouseMove(drag, 110, 100, 100)
+            mouseRelease(drag, 110, 100, Qt.LeftButton, Qt.NoModifier, 100)
+            verify(!q.open)
+            tryCompare(q, "x", -480, 2000)
+            // to the left: Favorites, read from netplayd's library
+            mousePress(drag, 420, 100)
+            mouseMove(drag, 390, 101)
+            mouseMove(drag, 120, 102)
+            mouseRelease(drag, 120, 102)
+            verify(fav.open)
+            tryCompare(fav, "x", 0, 2000)
+            tryVerify(function () { return lastFavorites() !== "" }, 3000)
+            var fid = lastFavorites()
+            compare(findChild(p, "patchmanNetFavoritesEmpty").text, "Loading…")
+            put("page-" + fid + ".json", JSON.stringify({ id: fid, kind: "library", arg: "favorites", title: "Favorites",
+                sections: [{ title: "", items: [
+                    { k: "song", t: "Fav A", s: "Artist A", v: "vA", d: 185 },
+                    { k: "song", t: "Fav B", s: "Artist B", v: "vB" },
+                    { k: "album", t: "Album C", s: "Album • Artist C", b: "MPREb_C" } ] }] }))
+            var flist = findChild(p, "patchmanNetFavoritesList")
+            tryCompare(flist, "count", 3, 4000)
+            verify(!findChild(p, "patchmanNetFavoritesEmpty").visible)
+            compare(findChild(p, "patchmanNetFavoritesTitle").titleText, "Favorites")
+            var rows = []
+            for (var i = 0; i < flist.contentItem.children.length; i++) {
+                var ch = flist.contentItem.children[i]
+                if (ch.hasOwnProperty("current")) rows.push(ch)
+            }
+            rows.sort(function (a, b) { return a.y - b.y })
+            compare(rows.length, 3)
+            verify(!rows[0].current)
+            verify(rows[1].current)                       // the song playing now
+            // a swipe to the right on a row takes it away, without playing it
+            mousePress(rows[0], 60, 40)
+            mouseMove(rows[0], 90, 41)
+            mouseMove(rows[0], 330, 42)
+            mouseRelease(rows[0], 330, 42)
+            verify(!fav.open)
+            verify(!sent("play\n" + fid + "\n0\n0\n"))
+            tryCompare(fav, "x", 480, 2000)
+            // again, and Back takes it away
+            mousePress(drag, 420, 100)
+            mouseMove(drag, 390, 100)
+            mouseMove(drag, 150, 100)
+            mouseRelease(drag, 150, 100)
+            verify(fav.open)
+            verify(!p.back())
+            verify(!fav.open)
+            verify(p.showNow)
+            // once more: a tap on a song plays it from the list and goes back to Now Playing
+            var before = lastFavorites()   // the swipe above asked again too: answer the newest
+            fav.open = true
+            tryVerify(function () { var f = lastFavorites(); return f !== "" && f !== before }, 3000)
+            fid = lastFavorites()
+            put("page-" + fid + ".json", JSON.stringify({ id: fid, kind: "library", arg: "favorites", title: "Favorites",
+                sections: [{ title: "", items: [
+                    { k: "song", t: "Fav A", s: "Artist A", v: "vA", d: 185 },
+                    { k: "album", t: "Album C", s: "Album • Artist C", b: "MPREb_C" } ] }] }))
+            tryCompare(flist, "count", 2, 4000)
+            tryCompare(fav, "x", 0, 2000)
+            rows = []
+            for (i = 0; i < flist.contentItem.children.length; i++) {
+                ch = flist.contentItem.children[i]
+                if (ch.hasOwnProperty("current")) rows.push(ch)
+            }
+            rows.sort(function (a, b) { return a.y - b.y })
+            mouseClick(rows[0])
+            tryVerify(function () { return sent("play\n" + fid + "\n0\n0\n") }, 3000)
+            verify(!fav.open)
+            verify(p.showNow)
+            // r39: a row's context button opens its options over Now Playing; removing it reads the
+            // list again
+            fav.open = true
+            tryCompare(fav, "x", 0, 2000)
+            var menu = findChild(p, "patchmanNetRowOptions")
+            var ctx = findChild(rows[0], "patchmanNetFavoritesContext")
+            var before2 = lastFavorites()
+            mouseClick(ctx)
+            verify(menu.open)
+            compare(menu.title, "Fav A")
+            p.chooseOption("fav")
+            tryVerify(function () { return sent("fav\n" + fid + "\n0\n0\n") }, 3000)
+            tryVerify(function () { var f = lastFavorites(); return f !== "" && f !== before2 }, 3000)
+            verify(!p.back())      // the menu closes first
+            verify(!menu.open)
+            tryCompare(menu, "visible", false, 1000)
+            // an album opens on the YouTube Music page
+            fav.open = true
+            tryCompare(fav, "x", 0, 2000)
+            mouseClick(rows[1])
+            verify(!p.showNow)
+            compare(p.pages.length, 1)
+            compare(p.page.kind, "browse")
+            compare(p.page.arg, "MPREb_C")
+        }
+
+        // DLNA has neither panel: a sideways drag does nothing
+        function test_19_side_panels_dlna() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "dlna" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var drag = findChild(p, "patchmanNetNowPlayingDrag")
+            mousePress(drag, 60, 100)
+            mouseMove(drag, 90, 100)
+            mouseMove(drag, 300, 100)
+            mouseRelease(drag, 300, 100)
+            verify(!findChild(p, "patchmanNetQueue").open)
+            verify(!findChild(p, "patchmanNetFavorites").open)
+            verify(p.showNow)
+        }
+
+        // r39: a song loading shows a spinner on Play/Pause; playing or paused does not
+        function test_20_loading_mark() {
+            clearCmds()
+            put("state.json", stateJson({ st: "loading", src: "yt" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var mark = findChild(p, "patchmanNetLoading")
+            tryCompare(mark, "visible", true, 3000)
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            tryCompare(mark, "visible", false, 3000)
+            put("state.json", stateJson({ st: "paused", src: "yt" }))
+            wait(400)
+            verify(!mark.visible)
+        }
+
+        // r39: a swipe that drifts up or down still counts once sideways, and the rules of Swipe.js.
+        // (Qt 5.15's ListView does not take a sideways drag here even without SwipeArea's
+        // preventStealing; that guard is for the player's Qt 5.3.)
+        function test_21_swipe_drift() {
+            compare(Swipe.lock(11, 3), 1)
+            compare(Swipe.lock(5, 12), 2)
+            compare(Swipe.lock(6, 6), 0)
+            compare(Swipe.decide(90, 0, 480), 1)        // past a sixth
+            compare(Swipe.decide(-60, -0.5, 480), -1)   // a flick
+            compare(Swipe.decide(60, 0.1, 480), 0)      // short and slow
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", idx: 0, qlen: 12 }))
+            var items = []
+            for (var i = 0; i < 12; i++) items.push({ t: "Song " + i, a: "A", d: 100 })
+            put("queue.json", JSON.stringify({ idx: 0, items: items }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var q = findChild(p, "patchmanNetQueue")
+            q.open = true
+            var list = findChild(p, "patchmanNetQueueList")
+            tryCompare(list, "count", 12, 4000)
+            tryCompare(q, "x", 0, 2000)
+            verify(list.contentHeight > list.height)    // it scrolls
+            var row = null
+            for (var k = 0; k < list.contentItem.children.length; k++) {
+                var c = list.contentItem.children[k]
+                if (c.hasOwnProperty("current") && c.y === 85) row = c
+            }
+            verify(row !== null)
+            mousePress(row, 400, 40)
+            mouseMove(row, 385, 43)       // sideways first
+            mouseMove(row, 330, 55)       // then drifting down
+            mouseMove(row, 260, 65)
+            mouseRelease(row, 260, 65)
+            verify(!q.open)
+            compare(list.contentY, 0)     // the list did not scroll
+            // Autoplay sits above the list, not in it
+            var bar = findChild(p, "patchmanNetAutoplay")
+            verify(bar.mapToItem(q, 0, 0).y < list.y)
+        }
+
+        // r39: the player options: the digital level meter (netplayd's peaks) and Sony's sound
+        // settings; the meter takes the top of Now Playing and the artwork shrinks to make room
+        function test_22_player_options_meter() {
+            clearCmds()
+            put("level", "-100.0 -100.0\n")
+            put("level-dsp", "")
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            var meter = findChild(p, "patchmanNetMeter")
+            verify(!meter.visible)
+            p.showPlayerOptions()
+            var menu = findChild(p, "patchmanNetPlayerOptions")
+            verify(menu.open)
+            compare(menu.options.length, 3)
+            compare(menu.options[0].label, "Sound settings")
+            compare(menu.options[1].label, "Show level meter")
+            compare(menu.options[2].label, "Settings")
+            menu.chosen("meter")
+            verify(net.meter)                       // at once
+            tryVerify(function () { return sent("meter\non\n") }, 3000)
+            verify(meter.visible)
+            // the levels netplayd publishes light the bars (they fall back at 20 dB a second)
+            put("level", "-6.0 -12.0\n")
+            tryVerify(function () { return Math.abs(meter.levelLeft + 6) < 0.5 && Math.abs(meter.levelRight + 12) < 0.5 }, 3000)
+            compare(meter.source, "level")
+            // pmlevel's levels (after Sony's sound processing) come first while there are any
+            put("level-dsp", "-3.0 -4.0\n")
+            tryVerify(function () { return Math.abs(meter.levelLeft + 3) < 0.5 && Math.abs(meter.levelRight + 4) < 0.5 }, 3000)
+            compare(meter.source, "level-dsp")
+            put("level-dsp", "")
+            tryCompare(meter, "source", "level", 3000)
+            verify(meter.position(-6) > meter.position(-12))
+            compare(meter.position(-100), meter.x0)
+            compare(meter.position(0), meter.x0 + meter.span)
+            compare(meter.position(-20), meter.x0 + meter.span / 2)
+            verify(!p.back())                       // the menu closes first
+            verify(!menu.open)
+            tryCompare(menu, "visible", false, 1000)
+            // Sony's sound settings, asked of the page
+            var spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "soundSettings" }', root)
+            spy.target = p
+            p.showPlayerOptions()
+            compare(menu.options[1].label, "Hide level meter")
+            menu.chosen("sound")
+            compare(spy.count, 1)
+            spy.destroy()
+            var settingsSpy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "systemSettings" }', root)
+            settingsSpy.target = p
+            p.showPlayerOptions()
+            menu.chosen("settings")
+            compare(settingsSpy.count, 1)
+            settingsSpy.destroy()
+        }
+
+        // r39: while Now Playing is in front Sony waits on its player screen under the page (SwipeUp
+        // half a second after it comes), so Sound settings (Options) is Sony's slide at once: the
+        // page's picture in Sony's player screen (in Sony's grid); back on the player screen it is the
+        // page again, and when Now Playing goes Sony goes back to where it was under the page
+        function test_23_options_button_sound_settings() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.playerFrom = "MusicPlayerTop"
+            fakeScreens.actions = []
+            var grid = makeGrid()
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            h.screenActionOverride = function (a) { fakeScreens.doAction(a) }
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            tryVerify(function () { return h.playerCatcher !== null && h.playerCatcher.visible }, 3000)
+            h.playerCatcher.tappedButton()
+            verify(h.isOpen && h.panel.showNow)
+            compare(h.soundStage, "")
+            tryCompare(h, "soundStage", "ready", 2000)       // Sony on its player screen, under it
+            compare(fakeScreens.actions[0], "SwipeUp")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            verify(h.isOpen && h.panel.enabled && h.panel.showNow)
+            verify(!grid.cache["MusicPlayer"].visible)       // not drawn while it waits
+            grid.cache["MusicPlayer"].visible = true         // (Sony shows it as it lays its screens out)
+            h.placePlayerCatcher()
+            verify(!grid.cache["MusicPlayer"].visible)
+            tryVerify(function () { return h.optionCatcher.visible && h.backCatcher.visible && h.libraryCatcher.visible }, 2000)
+            compare(h.optionCatcher.x, 360)
+            // the options closed without Sound settings: Sony stays
+            mouseClick(h.optionCatcher)
+            var menu = findChild(h.panel, "patchmanNetPlayerOptions")
+            verify(menu.open)
+            verify(!h.panel.back())
+            verify(!menu.open)
+            wait(400)
+            compare(h.soundStage, "ready")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            // Sound settings: Sony's slide at once
+            tryCompare(menu, "visible", false, 1000)
+            mouseClick(h.optionCatcher)
+            menu.close()
+            menu.chosen("sound")
+            verify(h.standing && !h.isOpen)          // the page's picture in Sony's player screen
+            compare(h.picture.parent, grid.cache["MusicPlayer"])
+            verify(h.picture.visible)
+            verify(grid.cache["MusicPlayer"].visible)
+            compare(h.picture.y, 0)                  // where the page is, in the screen
+            compare(fakeScreens.actions[1], "SwipeUp")
+            compare(fakeScreens.screenID, "SixBandEqualizerFromPlayer")
+            compare(h.soundStage, "shown")
+            fakeScreens.screenID = "DseeHXFromPlayer" // swiped to the next effect, in Sony's screens
+            fakeScreens.updateScreen()
+            compare(h.soundStage, "shown")
+            // Back on the effect: Sony's slide down; on its player screen Now Playing itself, and Sony
+            // stays there under it
+            verify(h.back())
+            compare(fakeScreens.actions[2], "SwipeDown")
+            compare(fakeScreens.screenID, "MusicPlayer")
+            compare(h.soundStage, "ready")
+            verify(!h.standing && !h.picture.visible)
+            verify(h.isOpen && h.panel.showNow && h.panel.enabled)
+            // Now Playing goes (the list in front): Sony back to Home under the page
+            h.panel.showNow = false
+            tryCompare(fakeScreens, "screenID", "MusicPlayerTop", 2000)
+            compare(fakeScreens.actions[3], "SwipeDown")
+            compare(h.soundStage, "")
+            verify(h.isOpen)
+            compare(h.openedOn, "MusicPlayerTop")
+            verify(!h.optionCatcher.visible)        // only over Now Playing
+            verify(grid.cache["MusicPlayer"].visible)
+            wait(600)
+            verify(h.isOpen)                        // the page is Home's
+            // Library over Now Playing while Sony waits: Sony's slide down to Home, the page's picture in
+            // its player screen going down with it, then the page goes
+            h.panel.showNow = true
+            tryCompare(h, "soundStage", "ready", 2000)
+            tryVerify(function () { return h.libraryCatcher.visible }, 2000)
+            var moved = []
+            h.screenActionOverride = function (a) {
+                moved.push({ a: a, standing: h.standing, cell: h.picture ? h.picture.parent : null })
+                fakeScreens.doAction(a)
+            }
+            h.libraryCatcher.tappedButton()
+            compare(moved.length, 1)
+            compare(moved[0].a, "SwipeDown")
+            verify(moved[0].standing)
+            compare(moved[0].cell, grid.cache["MusicPlayer"])
+            compare(fakeScreens.screenID, "MusicPlayerTop")
+            verify(!h.isOpen && !h.standing)
+            compare(h.soundStage, "")
+            compare(h.openedOn, "MusicPlayerTop")
+        }
+
+        // r39: Sony's screenID does not tell bindings it changed: Home is read when the catchers are
+        // placed (on the player the page found itself "not on Home" on Home, Library stayed grey)
+        function test_24_home_read_late() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            var quiet = { screenID: "UsbMassStorage" }    // a plain object: no change signals
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: quiet, dialogManagerOverride: fakeDialogs })
+            leftovers = [h]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            quiet.screenID = "MusicPlayerTop"             // Home now, unannounced
+            h.openPanel("music")
+            verify(h.isOpen)
+            verify(h.onHome)
+            verify(h.libraryCatcher !== null && h.libraryCatcher.visible)
+        }
+
+        // r39: the page is made at height 0 and then sized: Now Playing (closed) and the panels beside
+        // it take their places at once, without sliding across the page as it opens
+        function test_25_no_slide_on_open() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped", src: "yt" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net, width: 0, height: 0 })
+            leftovers = [p, net]
+            p.width = 480
+            p.height = 674
+            var np = findChild(p, "patchmanNetNowPlaying")
+            compare(np.y, np.height)
+            verify(!np.visible)
+            wait(50)
+            verify(!np.visible)
+            verify(!findChild(p, "patchmanNetQueue").visible)
+            verify(!findChild(p, "patchmanNetFavorites").visible)
+            // and opening it still slides
+            p.showNow = true
+            verify(np.y > 0)
+            tryCompare(np, "y", 0, 2000)
+        }
+
+        // r39: Now Playing dragged up moves Sony's grid with the finger (its picture in Sony's player
+        // screen, the effect under it): let go short, it slides back; far enough, Sony's slide. Back by
+        // the effect dragged down or Sony's go-to-player button; Sony leaving the effect elsewhere; a
+        // swipe up on Home brings Now Playing up in Sony's player screen's place
+        function test_26_drag_up_and_home_swipe() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.playerFrom = "MusicPlayerTop"
+            fakeScreens.actions = []
+            var grid = makeGrid()
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            h.screenActionOverride = function (a) { fakeScreens.doAction(a) }
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            tryVerify(function () { return h.netOwns }, 3000)
+            function go(screen) { fakeScreens.screenID = screen; fakeScreens.updateScreen() }
+            h.goToNowPlaying()
+            tryCompare(h, "soundStage", "ready", 2000)
+            var drag = findChild(h.panel, "patchmanNetNowPlayingDrag")
+            // a little: the grid follows the finger; let go short, it slides back
+            mousePress(drag, 240, 300)
+            mouseMove(drag, 240, 285, 100)           // (slowly: not a flick)
+            mouseMove(drag, 240, 230, 150)
+            compare(h.soundStage, "drag")
+            verify(h.standing)
+            compare(h.picture.parent, grid.cache["MusicPlayer"])
+            compare(grid.y, grid.baseY - 70)
+            verify(h.panel.enabled)                  // (the finger still on it)
+            mouseMove(drag, 240, 230, 150)
+            mouseRelease(drag, 240, 230, Qt.LeftButton, Qt.NoModifier, 50)
+            tryCompare(grid, "y", grid.baseY, 1000)
+            tryCompare(h, "soundStage", "ready", 1000)
+            verify(!h.standing && h.isOpen && h.panel.enabled)
+            compare(fakeScreens.screenID, "MusicPlayer")
+            // far enough: Sony's slide, from where the grid is
+            mousePress(drag, 240, 300)
+            mouseMove(drag, 240, 285)
+            mouseMove(drag, 240, 150)
+            mouseMove(drag, 240, 30)
+            mouseRelease(drag, 240, 30)
+            compare(fakeScreens.screenID, "SixBandEqualizerFromPlayer")
+            compare(h.soundStage, "shown")
+            verify(h.standing)
+            // the effect dragged down by the finger (Sony moves by itself): Now Playing in its place
+            go("MusicPlayer")
+            compare(h.soundStage, "ready")
+            verify(h.isOpen && h.panel.showNow && !h.standing)
+            // Sony's go-to-player button on the effect: the same as Back
+            h.openSoundSettings()
+            compare(h.soundStage, "shown")
+            h.goToNowPlaying()
+            compare(fakeScreens.screenID, "MusicPlayer")
+            compare(h.soundStage, "ready")
+            // Sony leaves the effect elsewhere (its Library button): the page is not there
+            h.openSoundSettings()
+            compare(h.soundStage, "shown")
+            go("MusicPlayerTop")
+            compare(h.soundStage, "")
+            verify(!h.isOpen && !h.standing && !h.picture.visible)
+            verify(!h.panel.visible)
+            wait(700)
+            verify(!h.isOpen)
+            compare(h.soundStage, "")
+            // Home swiped up while the network player has the output: Now Playing's picture in
+            // Sony's player screen as it comes up; let go short, it goes away
+            fakeScreens.startedSwipe(2, "swipe")
+            compare(h.soundStage, "up")
+            verify(h.standing && !h.isOpen)
+            compare(h.picture.parent, grid.cache["MusicPlayer"])
+            verify(h.panel.showNow)
+            fakeScreens.finishedSwipeAction(false)
+            compare(h.soundStage, "")
+            verify(!h.standing && !h.panel.visible)
+            // all the way: on the player screen Now Playing itself, Sony stays there under it
+            fakeScreens.startedSwipe(2, "swipe")
+            fakeScreens.finishedSwipeAction(true)
+            go("MusicPlayer")
+            compare(h.soundStage, "ready")
+            verify(h.isOpen && h.panel.showNow && h.panel.enabled && !h.standing)
+            compare(h.openedOn, "MusicPlayerTop")
+            // the list in front: Sony back to Home under the page
+            h.panel.showNow = false
+            tryCompare(fakeScreens, "screenID", "MusicPlayerTop", 2000)
+            compare(h.soundStage, "")
+            verify(h.isOpen)
+            // not while the page is open
+            fakeScreens.startedSwipe(2, "swipe")
+            compare(h.soundStage, "")
+            fakeScreens.screenID = "MusicPlayerTop"
+        }
+
+        // r39: Up next's rows have Sony's context button: Play next and Remove from Up next (not the
+        // song playing now), Add to / Remove from favorites, in Now Playing's options menu; a song
+        // moved (netplayd's qv) makes the list read again
+        function test_27_up_next_row_options() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", idx: 1, qlen: 3, qv: 0 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            findChild(p, "patchmanNetUpNext").clicked()
+            var q = findChild(p, "patchmanNetQueue")
+            put("queue.json", JSON.stringify({ idx: 1, items: [{ src: "yt", v: "aaa", t: "One", fav: true },
+                                                              { src: "yt", v: "bbb", t: "Two" },
+                                                              { src: "yt", v: "ccc", t: "Three" }] }))
+            tryCompare(findChild(p, "patchmanNetQueueList"), "count", 3, 4000)
+            tryCompare(q, "x", 0, 2000)
+            var more = {}
+            var all = findAll(q, "patchmanNetQueueContext")
+            for (var i = 0; i < all.length; i++) more[all[i].rowIndex] = all[i]
+            verify(more[0].visible && more[1].visible && more[2].visible)
+            var menu = findChild(p, "patchmanNetPlayerOptions")
+            function close() { menu.close(); tryCompare(menu, "visible", false, 1000) }
+            // a song after the current one
+            mouseClick(more[2])
+            verify(menu.open)
+            compare(menu.title, "Three")
+            compare(menu.options.length, 3)
+            compare(menu.options[0].label, "Play next")
+            compare(menu.options[1].label, "Remove from Up next")
+            compare(menu.options[2].label, "Add to favorites")
+            menu.chosen("q-next")
+            close()
+            tryVerify(function () { return sent("queue-edit\n2\nccc\nnext\n") }, 3000)
+            // one before it, a favourite
+            mouseClick(more[0])
+            compare(menu.options[1].label, "Remove from Up next")
+            compare(menu.options[2].label, "Remove from favorites")
+            menu.chosen("q-remove")
+            close()
+            tryVerify(function () { return sent("queue-edit\n0\naaa\nremove\n") }, 3000)
+            mouseClick(more[0])
+            menu.chosen("q-fav")
+            close()
+            tryVerify(function () { return sent("fav-q\n0\naaa\n") }, 3000)
+            // the song playing now: favourites only
+            mouseClick(more[1])
+            compare(menu.title, "Two")
+            compare(menu.options.length, 1)
+            compare(menu.options[0].label, "Add to favorites")
+            verify(!p.back())                       // the menu closes first
+            tryCompare(menu, "visible", false, 1000)
+            verify(q.open)
+            // netplayd moved a song (same length, same position): Up next reads the queue again
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", idx: 1, qlen: 3, qv: 1 }))
+            tryVerify(function () { return sent("queue\n") }, 4000)
+        }
+
+        // r39: Up next's drag and drop: a row held still is picked up, follows the finger (the others
+        // make room) and goes where it is let go; netplayd is told, the list shows it at once
+        function test_28_up_next_drag_and_drop() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", idx: 1, qlen: 4, qv: 0 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            findChild(p, "patchmanNetUpNext").clicked()
+            var q = findChild(p, "patchmanNetQueue")
+            put("queue.json", JSON.stringify({ idx: 1, items: [{ src: "yt", v: "aaa", t: "One" }, { src: "yt", v: "bbb", t: "Two" },
+                                                              { src: "yt", v: "ccc", t: "Three" }, { src: "yt", v: "ddd", t: "Four" }] }))
+            var list = findChild(p, "patchmanNetQueueList")
+            tryCompare(list, "count", 4, 4000)
+            tryCompare(q, "x", 0, 2000)
+            net.sent = 0
+            // a quick press is still a tap (plays it)
+            mouseClick(list, 200, 85 * 2 + 42)
+            tryVerify(function () { return sent("playq\n2\n") }, 3000)
+            // "One" held, dragged down past two rows, let go
+            mousePress(list, 200, 42)
+            wait(600)
+            compare(q.dragFrom, 0)
+            verify(!list.interactive)
+            // floating: raised on a lighter surface, the others dimmed
+            var lifted = findAll(q, "patchmanNetQueueLifted").filter(function (r) { return r.visible })
+            compare(lifted.length, 1)
+            tryCompare(lifted[0].parent, "scale", 1.04, 1000)
+            mouseMove(list, 200, 42 + 60)
+            mouseMove(list, 200, 42 + 120)
+            mouseMove(list, 200, 42 + 175)
+            compare(q.dragTo, 2)
+            mouseRelease(list, 200, 42 + 175)
+            compare(q.dragFrom, -1)
+            verify(list.interactive)
+            var order = q.queue.items.map(function (it) { return it.t }).join(" ")
+            compare(order, "Two Three One Four")
+            compare(q.queue.idx, 0)                  // "Two" plays on, now first
+            tryVerify(function () { return sent("queue-edit\n0\naaa\nmove\n2\n") }, 3000)
+            // let go where it was: nothing
+            clearCmds()
+            mousePress(list, 200, 85 * 3 + 42)
+            wait(600)
+            mouseMove(list, 200, 85 * 3 + 50)
+            mouseRelease(list, 200, 85 * 3 + 50)
+            compare(q.queue.items.map(function (it) { return it.t }).join(" "), "Two Three One Four")
+            wait(300)
+            verify(!sent("queue-edit\n3\nddd\nmove\n3\n"))
+        }
+
+        // r39: on Sony's sound effect screens Sony's mini player (basicPlayerControls) shows the network
+        // player's song and buttons while the network player has the output: a bar of Patchman's in
+        // Sony's, over Sony's own parts
+        function test_29_mini_player() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Net Song", shuffle: false, repeat: 0 }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var sonyBar = Qt.createQmlObject('import QtQuick 2.3; Item { y: 602; width: 480; height: 158; property var properties: ({ playTitle: "Sony Song" }); '
+                                             + 'signal prevButtonClicked(); signal playButtonClicked(); signal nextButtonClicked(); '
+                                             + 'signal shuffleButtonClicked(); signal repeatButtonClicked(); '
+                                             + 'property int sonyTaps: 0; MouseArea { anchors.fill: parent; onClicked: parent.sonyTaps++ } }', root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, sonyBar]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            tryVerify(function () { return h.netOwns }, 3000)
+            fakeScreens.screenID = "VinylProcessorFromPlayer"
+            fakeScreens.updateScreen()
+            tryVerify(function () { return h.miniBars.length === 1 }, 2000)
+            var bar = h.miniBars[0]
+            compare(bar.parent, sonyBar)
+            verify(bar.visible)
+            compare(bar.width, 480)
+            compare(bar.height, 158)
+            compare(findChild(bar, "patchmanNetMiniTitle").text, "Net Song")
+            verify(findChild(bar, "patchmanNetMiniShuffle").visible)
+            // its buttons are the network player's; Sony's under it takes nothing
+            h.netState.sent = 0
+            mouseClick(findChild(bar, "patchmanNetMiniPlay"))
+            tryVerify(function () { return sent("toggle\n") }, 3000)
+            mouseClick(findChild(bar, "patchmanNetMiniNext"))
+            tryVerify(function () { return sent("next\n") }, 3000)
+            mouseClick(bar, 240, 20)
+            compare(sonyBar.sonyTaps, 0)
+            // the song changes
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Next Song" }))
+            tryCompare(findChild(bar, "patchmanNetMiniTitle"), "text", "Next Song", 3000)
+            // Sony's bar at 110 px (no title): the buttons alone
+            sonyBar.height = 110
+            compare(bar.height, 110)
+            verify(!findChild(bar, "patchmanNetMiniTitle").visible)
+            // on Home too, where a swipe up on it (or a tap on its title) goes to the player screen
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.updateScreen()
+            verify(bar.visible)
+            sonyBar.height = 158
+            fakeScreens.actions = []
+            h.screenActionOverride = function (a) { fakeScreens.actions = fakeScreens.actions.concat([a]) }
+            var area = findChild(bar, "patchmanNetMiniArea")
+            mousePress(area, 240, 110)              // on the play button: still a swipe
+            mouseMove(area, 240, 95)
+            mouseMove(area, 240, 60)
+            mouseMove(area, 240, 20)
+            mouseRelease(area, 240, 20)
+            compare(fakeScreens.actions[0], "SwipeUp")
+            mouseClick(area, 240, 20)
+            compare(fakeScreens.actions[1], "SwipeUp")
+            // elsewhere (Sony's player playing): Sony's own
+            fakeScreens.screenID = "AlbumList"
+            fakeScreens.updateScreen()
+            verify(!bar.visible)
+            fakeScreens.screenID = "VinylProcessorFromPlayer"
+            fakeScreens.updateScreen()
+            verify(bar.visible)
+            h.lastSource = "sony"
+            put("state.json", stateJson({ st: "stopped", src: "yt", t: "Next Song" }))
+            tryVerify(function () { return !h.netOwns }, 3000)
+            verify(!bar.visible)
+            compare(h.miniBars.length, 1)                     // made once
+            fakeScreens.screenID = "MusicPlayerTop"
+        }
+
+        // r39: Now Playing's options in Sony's own option menu: Sony's dialog kMid9211 with a model Sony's
+        // OptionMenu reads (count, level, listData, listIndex, parentIndex, type, coverIcon); the row
+        // chosen comes back as its listIndex through the dialog manager's selected()
+        function test_30_sony_option_menu() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", src: "yt", meter: false }))
+            var sony = Qt.createQmlObject('import QtQuick 2.3; QtObject { signal selected(var item_id); signal closed(); signal accepted(); signal rejected(); '
+                                          + 'property string lastName: ""; property var lastModel: null; '
+                                          + 'function open(name, top, bottom, model) { lastName = name; lastModel = model; return "OptionMenu" } }', root)
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net, dialogs: sony })
+            leftovers = [p, net, sony]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "soundSettings" }', root)
+            spy.target = p
+            leftovers.push(spy)
+            p.showPlayerOptions()
+            compare(sony.lastName, "kMid9211")
+            var m = sony.lastModel
+            compare(m.count(), 3)
+            compare(m.level(0), 1)
+            compare(m.listData(0), "Sound settings")
+            compare(m.listData(1), "Show level meter")
+            compare(m.listData(2), "Settings")
+            compare(m.listIndex(0), 100)
+            compare(m.parentIndex(1), -1)
+            verify(m.coverIcon(0).indexOf("data:image/png;base64,") === 0)
+            compare(m.coverIcon(2), "qrc:/ic_option_settings.png")
+            verify(!findChild(p, "patchmanNetPlayerOptions").open)   // (not Patchman's own menu)
+            sony.selected(100)
+            sony.accepted()
+            compare(spy.count, 1)
+            // closed without a choice: nothing more is taken from the dialog manager
+            p.showPlayerOptions()
+            sony.closed()
+            sony.selected(101)
+            wait(300)
+            verify(!net.meter)
+            compare(spy.count, 1)
+            // the meter row
+            p.showPlayerOptions()
+            sony.selected(101)
+            verify(net.meter)
+        }
+
+        // r39: Options ▸ Settings: Sony's settings (SettingTop) from its player screen under Now Playing, the
+        // page's picture in it; back on the player screen Now Playing again; from a sound effect by way
+        // of the player screen; Library from the settings takes the page away. On the effect, Sony's
+        // Options menu for it with Settings added (Sony's rows go back to Sony)
+        function test_31_system_settings() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.playerFrom = "MusicPlayerTop"
+            fakeScreens.actions = []
+            var grid = makeGrid()
+            var sony = Qt.createQmlObject('import QtQuick 2.3; QtObject { signal selected(var item_id); signal closed(); signal accepted(); signal rejected(); '
+                                          + 'signal dialogOpen(); signal dialogInitialize(); '
+                                          + 'property var lastModel: null; '
+                                          + 'function open(name, top, bottom, model) { lastModel = model; return "OptionMenu" } }', root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: sony })
+            leftovers = [h, grid.parent, sony]
+            function go(screen) { fakeScreens.screenID = screen; fakeScreens.updateScreen() }
+            h.screenActionOverride = function (a) {
+                fakeScreens.actions = fakeScreens.actions.concat([a])
+                if (a === "SettingTop" && h.isPlayerScreen(fakeScreens.screenID)) go("SettingTop")
+                else fakeScreens.doAction(a)
+            }
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            h.goToNowPlaying()
+            tryCompare(h, "soundStage", "ready", 2000)
+            // from Now Playing
+            h.openSystemSettings()
+            compare(fakeScreens.actions[fakeScreens.actions.length - 1], "SettingTop")
+            compare(fakeScreens.screenID, "SettingTop")
+            compare(h.soundStage, "settings")
+            verify(h.standing && !h.isOpen)
+            compare(h.picture.parent, grid.cache["MusicPlayer"])
+            // Sony's settings window hides its player screen: the page stays hidden all the same
+            // (it showed over Sony's settings, 2026-11-29)
+            grid.cache["MusicPlayer"].visible = false
+            verify(h.picture.sourceItem === h.panel)
+            verify(h.picture.hideSource)
+            go("PlaySetting")                        // deeper in Sony's settings
+            compare(h.soundStage, "settings")
+            go("SettingTop")
+            grid.cache["MusicPlayer"].visible = true
+            go("MusicPlayer")                        // Sony's Back: the player screen, Now Playing again
+            compare(h.soundStage, "ready")
+            verify(h.isOpen && h.panel.showNow && !h.standing)
+            // from an effect: down to the player screen first, then on
+            h.openSoundSettings()
+            compare(h.soundStage, "shown")
+            h.openSystemSettings()
+            tryCompare(fakeScreens, "screenID", "SettingTop", 2000)
+            compare(h.soundStage, "settings")
+            verify(h.standing)
+            // Library from the settings: the page goes
+            go("MusicPlayerTop")
+            compare(h.soundStage, "")
+            verify(!h.isOpen && !h.standing)
+            // the effect's Options: Sony's rows and Settings
+            h.goToNowPlaying()
+            tryCompare(h, "soundStage", "ready", 2000)
+            h.openSoundSettings()
+            compare(h.soundStage, "shown")
+            h.optionTapped()
+            var m = sony.lastModel
+            compare(m.count(), 1)                    // (no navigation bar of Sony's here: Settings alone)
+            compare(m.listData(0), "Settings")
+            compare(m.listIndex(0), 200)
+            sony.selected(200)
+            tryCompare(fakeScreens, "screenID", "SettingTop", 2000)
+            compare(h.soundStage, "settings")
+            go("MusicPlayer")
+            compare(h.soundStage, "ready")
+            fakeScreens.screenID = "MusicPlayerTop"
+        }
+
+        // r40: on the sound settings of Sony's own player (nothing of the network player's open), Sony's
+        // Options menu has Settings too: Sony's slide down to its player screen, then its settings
+        function test_36_sony_player_settings() {
+            put("state.json", stateJson({ st: "stopped", src: "yt" }))
+            fakeScreens.actions = []
+            var sony = Qt.createQmlObject('import QtQuick 2.3; QtObject { signal selected(var item_id); signal closed(); signal accepted(); signal rejected(); '
+                                          + 'signal dialogOpen(); signal dialogInitialize(); '
+                                          + 'property var lastModel: null; '
+                                          + 'function open(name, top, bottom, model) { lastModel = model; return "OptionMenu" } }', root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: sony })
+            leftovers = [h, sony]
+            function go(screen) { fakeScreens.screenID = screen; fakeScreens.updateScreen() }
+            go("SixBandEqualizerFromPlayer")
+            compare(h.soundStage, "")
+            verify(!h.isOpen)
+            h.optionTapped()
+            var m = sony.lastModel
+            verify(m !== null, "the effect's menu, with Settings")
+            compare(m.listData(m.count() - 1), "Settings")
+            // with Patchman's screen table: SettingTop straight from the effect
+            var direct = true
+            h.screenActionOverride = function (a) {
+                fakeScreens.actions = fakeScreens.actions.concat([a])
+                if (a === "SettingTop" && (direct || h.isPlayerScreen(fakeScreens.screenID))) go("SettingTop")
+                else if (a === "SwipeDown" && h.isEffectScreen(fakeScreens.screenID)) go("MusicPlayer")
+            }
+            sony.selected(200)
+            compare(fakeScreens.actions, ["SettingTop"])
+            compare(fakeScreens.screenID, "SettingTop")
+            wait(900)
+            compare(fakeScreens.actions, ["SettingTop"], "no slide down")
+            // with Sony's own table (no such entry): Sony stays, then by way of its player screen
+            direct = false
+            fakeScreens.actions = []
+            go("SixBandEqualizerFromPlayer")
+            h.optionTapped()
+            sony.selected(200)
+            compare(fakeScreens.actions, ["SettingTop"])
+            tryCompare(fakeScreens, "screenID", "SettingTop", 3000)
+            compare(fakeScreens.actions, ["SettingTop", "SwipeDown", "SettingTop"])
+            compare(h.soundStage, "")
+            verify(!h.isOpen)
+            fakeScreens.screenID = "MusicPlayerTop"
+        }
+
+        // r40: with Bluetooth as Sony's output (the player window's header), wifid is told to prefer
+        // 5 GHz (its "bluetooth" verb in cmd.9), and told again when Bluetooth goes
+        function test_37_bluetooth_tells_wifi() {
+            var header = Qt.createQmlObject('import QtQuick 2.3; QtObject { property string outputType: "HeadPhone" }', root)
+            var win = Qt.createQmlObject('import QtQuick 2.3; Item { property var headerArea: null; property var basicPlayerControls: ({ playState: false }) }', root)
+            win.headerArea = header
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", wifiCommandUrl: dir + "wifi-cmd.9" })
+            leftovers = [h, win, header]
+            put("wifi-cmd.9", "")
+            h.windowOverride = win
+            verify(!h.bluetoothOut)
+            header.outputType = "Bluetooth"
+            verify(h.bluetoothOut)
+            tryVerify(function () { fetch("wifi-cmd.9"); return files["wifi-cmd.9"] === "bluetooth\n1\n" }, 3000)
+            header.outputType = "HeadPhone"
+            tryVerify(function () { fetch("wifi-cmd.9"); return files["wifi-cmd.9"] === "bluetooth\n0\n" }, 3000)
+        }
+
+        // r39: the power menu stands in Sony's "Power off?" dialog (its text 010096): Power off is Sony's
+        // OK (the dialog host's accepted()), Restart asks the hook ("reboot"); other dialogs are left alone
+        function test_32_power_menu() {
+            var host = Qt.createQmlObject('import QtQuick 2.3\nItem {\nwidth: 480; height: 800\nsignal accepted()\nsignal rejected()\n'
+                                          + 'property string top_message: ""\nproperty string bottom_message: ""\nstate: "NoneDialog"\n'
+                                          + 'states: [State { name: "NoneDialog" }, State { name: "OkCancelDialog" }]\n'
+                                          + 'Item {\nproperty string source: "qrc:/components/dialog/OkCancelDialog.qml"\n'
+                                          + 'property var item: sonyBox\nItem { id: sonyBox; objectName: "sonyBox"; anchors.fill: parent }\n}\n}\n', root)
+            host.z = 1000                            // (over anything earlier tests left in the window)
+            var comp = Qt.createComponent(Qt.resolvedUrl("net/PowerMenu.qml"))
+            compare(comp.status, Component.Ready)
+            var menu = comp.createObject(host, { dialog: host, powerText: "Power off? (Sony's text)", hookCmd: dir + "hook-cmd" })
+            leftovers = [host]
+            var sonyBox = findChild(host, "sonyBox")
+            verify(!menu.visible)
+            // another OK/Cancel dialog of Sony's: left alone
+            host.bottom_message = "Something else?"
+            host.state = "OkCancelDialog"
+            verify(!menu.visible)
+            verify(sonyBox.visible)
+            host.state = "NoneDialog"
+            // the power dialog: the menu in its place, Sony's box hidden
+            host.bottom_message = "Power off? (Sony's text)"
+            host.state = "OkCancelDialog"
+            verify(menu.visible)
+            verify(!sonyBox.visible)
+            var spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy { signalName: "accepted" }', root)
+            spy.target = host
+            leftovers.push(spy)
+            // (the buttons' own clicked(): earlier tests can leave the window's mouse grabbed)
+            findChild(menu, "patchmanPowerMenu_off").clicked(null)
+            compare(spy.count, 1)                    // Sony's own OK: power off
+            put("hook-cmd", "")
+            findChild(menu, "patchmanPowerMenu_restart").clicked(null)
+            verify(menu.restarting)
+            tryVerify(function () { fetch("hook-cmd"); return files["hook-cmd"] === "reboot\n" }, 3000)
+            compare(spy.count, 1)
+            host.state = "NoneDialog"                // Sony's Back
+            verify(!menu.visible)
+        }
+
+        // r39: Library from the page over Home, as Library from Sony's own lists (filmed on the player):
+        // the page fades out to black (100 ms), the screen stays black, then Home is there at once
+        // (about 230 ms after the tap); opened again meanwhile, the page is whole at once
+        function test_35_library_fade_to_home() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var grid = makeGrid()
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            h.openPanel("music")
+            verify(h.isOpen && !h.panel.showNow)
+            tryVerify(function () { return h.libraryCatcher !== null && h.libraryCatcher.visible }, 2000)
+            var cell = grid.cache["MusicPlayerTop"]
+            var curtain = findChild(h, "patchmanNetCurtain")
+            verify(curtain !== null && !curtain.visible)
+            var t0 = Date.now()
+            h.libraryCatcher.tappedButton()
+            verify(!h.isOpen && h.leaving)
+            verify(!h.libraryCatcher.visible)
+            verify(h.panel.visible && !h.panel.enabled)
+            // the black: over Home, under the page, where the page is
+            verify(curtain.visible)
+            compare(curtain.parent, h.panel.parent)
+            compare(curtain.y, h.panel.y)
+            compare(curtain.height, h.panel.height)
+            verify(curtain.z < h.panel.z)
+            tryVerify(function () { return h.panel.opacity === 0 }, 500)
+            verify(h.panel.visible && curtain.visible)          // black for a while
+            compare(cell.opacity, 1)                            // (Sony's Home screen left alone)
+            tryVerify(function () { return !h.panel.visible }, 1000)
+            var took = Date.now() - t0
+            verify(took >= 200 && took < 600, "Home after " + took + " ms")
+            verify(!curtain.visible)
+            compare(h.panel.opacity, 1)
+            verify(h.panel.enabled && !h.leaving)
+            // opened again while it fades: whole at once, no black
+            h.openPanel("music")
+            verify(h.isOpen)
+            h.libraryCatcher.tappedButton()
+            verify(h.leaving && curtain.visible)
+            h.openPanel("music")
+            verify(!h.leaving && h.isOpen && h.panel.enabled)
+            verify(!curtain.visible)
+            tryCompare(h.panel, "opacity", 1, 1000)
+            wait(300)
+            verify(h.panel.visible)
+            // Sony's Back on the page's first level: the same fade to Home
+            verify(h.back())
+            verify(h.leaving && curtain.visible)
+            tryVerify(function () { return !h.panel.visible }, 1000)
+            verify(!curtain.visible && !h.leaving)
+            compare(h.panel.opacity, 1)
+        }
+
+        // r40: from Sony's settings (Options ▸ Settings) back to the page, then to Home by Back or by
+        // Library: Sony's fade every way. Sony waits on its player screen under the page meanwhile: it
+        // goes back to Home under the black, which stays until Sony is there (Back showed Sony's player
+        // screen; Library slid the page down)
+        function test_38_settings_then_home() {
+            put("state.json", stateJson({ st: "playing", src: "yt" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            fakeScreens.playerFrom = "MusicPlayerTop"
+            fakeScreens.actions = []
+            var grid = makeGrid()
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            function go(screen) { fakeScreens.screenID = screen; fakeScreens.updateScreen() }
+            var slow = false                         // Sony's slide down still on its way
+            h.screenActionOverride = function (a) {
+                if (a === "SettingTop" && h.isPlayerScreen(fakeScreens.screenID)) { fakeScreens.actions = fakeScreens.actions.concat([a]); go("SettingTop") }
+                else if (a === "SwipeDown" && slow) fakeScreens.actions = fakeScreens.actions.concat([a])
+                else fakeScreens.doAction(a)
+            }
+            h.netState.dir = dir
+            tryCompare(h.netState, "playing", true, 3000)
+            var curtain = findChild(h, "patchmanNetCurtain")
+            for (var round = 0; round < 2; round++) {
+                var byLibrary = round === 1
+                h.openPanel("music")
+                h.goToNowPlaying()
+                tryCompare(h, "soundStage", "ready", 2000)
+                h.openSystemSettings()
+                compare(fakeScreens.screenID, "SettingTop")
+                go("MusicPlayer")                    // Sony's Back: Now Playing again
+                compare(h.soundStage, "ready")
+                verify(h.isOpen && h.panel.showNow)
+                // Now Playing down, and at once to Home (Sony still on its player screen)
+                slow = true
+                fakeScreens.actions = []
+                verify(h.back())
+                verify(!h.panel.showNow && h.isOpen)
+                if (byLibrary) h.libraryTapped()
+                else verify(h.back())
+                verify(h.leaving && curtain.visible, "the fade, round " + round)
+                verify(!h.standing, "no slide of the page's picture")
+                compare(fakeScreens.actions, ["SwipeDown"])
+                compare(h.soundStage, "unprep")
+                tryVerify(function () { return h.panel.opacity === 0 }, 500)
+                wait(400)                            // (past the fade: the black held for Sony)
+                verify(h.panel.visible && curtain.visible && h.leaving)
+                slow = false
+                go("MusicPlayerTop")                 // Sony on Home under it
+                verify(!h.panel.visible && !curtain.visible && !h.leaving)
+                compare(h.soundStage, "")
+                compare(h.panel.opacity, 1)
+            }
+            // Sony's slide does not come: not black for ever
+            h.openPanel("music")
+            h.goToNowPlaying()
+            tryCompare(h, "soundStage", "ready", 2000)
+            slow = true
+            verify(h.back())
+            verify(h.back())
+            verify(h.leaving)
+            tryVerify(function () { return !h.leaving && !curtain.visible }, 4000)
+            slow = false
+            go("MusicPlayerTop")
+        }
+
+        function test_6_handoff() {
+            clearCmds()
+            put("state.json", stateJson({ st: "playing", want: 1 }))
+            var h = homeComponent.createObject(fakeWindow)
+            h.netState.dir = dir
+            h.netState.sent = 0
+            h.windowOverride = fakeWindow
+            tryCompare(h.netState, "installed", true, 3000)
+            tryCompare(h, "lastWant", 1, 3000)
+            verify(h.sonyPlaying)
+            // netplayd wants the output: Sony's play button is pressed (a pause)
+            put("state.json", stateJson({ st: "loading", want: 2 }))
+            tryCompare(fakeControls, "presses", 1, 3000)
+            // Sony's player starts while the network player plays: netplayd lets go
+            fakeWindow.basicPlayerControls = ({ playState: false })
+            fakeWindow.basicPlayerControls = ({ playState: true })
+            tryVerify(function () { return cmd(0) === "yield\n" }, 3000)
+            h.destroy()
+        }
+    }
+}

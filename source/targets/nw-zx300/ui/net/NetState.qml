@@ -1,0 +1,240 @@
+import QtQuick 2.3
+import "NetText.js" as Tn
+
+// NW-ZX300 port r16: the network player's state, from netplayd (/tmp/patchman-net, see
+// netplay-zx300/src/serve.rs). Reads state.json; sends one command per file (cmd.0 … cmd.7);
+// asks for YouTube Music pages and calls back when page-<id>.json arrives. Qt 5.3, ES5.
+Item {
+    id: net
+    visible: false
+    property string dir: "file:///tmp/patchman-net/"
+    // r33: twice a second while something is active, and a few quick reads after each command
+    property int interval: active ? 500 : 1000
+    property var s: ({})
+    property bool installed: false
+    readonly property string st: s.st || "stopped"
+    readonly property bool active: st === "playing" || st === "loading" || st === "paused"
+    readonly property bool playing: st === "playing" || st === "loading"
+    readonly property string src: s.src || ""
+    readonly property string title: s.t || ""
+    readonly property string artist: s.a || ""
+    readonly property string album: s.al || ""
+    readonly property string art: s.artf || ""
+    readonly property real pos: s.pos || 0
+    readonly property real dur: s.dur || 0
+    readonly property string message: s.msg || ""
+    readonly property string format: s.fmt || ""
+    // r26: "sony" when the sound goes through Sony's sound service (its effects apply)
+    readonly property string outPath: s.out || ""
+    readonly property bool hiRes: !!s.hires
+    readonly property int want: s.want || 0
+    readonly property int queueIndex: s.idx || 0
+    readonly property int queueLength: s.qlen || 0
+    readonly property int queueVersion: s.qv || 0   // r39: a song moved, a favourite changed
+    readonly property bool dlnaOn: s.dlna === undefined ? true : !!s.dlna
+    readonly property string dlnaName: s.dlnaName || "Walkman NW-ZX300"
+    readonly property bool online: !!s.net
+    // r19: YouTube sign-in (netplay-zx300/src/pair.rs): signed in, as whom, whether YouTube's
+    // current player still needs preparing, and the sign-in page's {active, url, code, step, status}
+    readonly property bool signedIn: !!s.signedIn
+    readonly property string account: s.account || ""
+    readonly property bool needPrepare: !!s.needPrepare
+    readonly property var pair: s.pair || ({})
+    // r24: Autoplay (suggestions after a queue ends) and whether the current track is a favourite
+    readonly property bool autoplay: s.autoplay === undefined ? true : !!s.autoplay
+    readonly property bool meter: !!s.meter   // r39: the digital level meter on Now Playing
+    readonly property bool favNow: !!s.favNow
+    // r33: shuffle (the songs after the current one) and repeat (0 off, 1 the song, 2 all)
+    readonly property bool shuffle: !!s.shuffle
+    readonly property int repeatMode: s.repeat || 0
+    property int sent: 0
+    // r36: YouTube's own text (its section titles, its error reasons) in Sony's language: netplayd
+    // passes this on as YouTube's hl. Told when it differs from what netplayd reports ("lang",
+    // English until told), so a restarted netplayd is told again.
+    readonly property string youtubeLanguage: Tn.youtubeLanguage() + (typeof viewstyle !== "undefined" ? viewstyle.empty_string : "")
+    property real languageTold: 0
+    function tellLanguage() {
+        if (!installed || (s.lang || "en") === youtubeLanguage || Date.now() - languageTold < 5000) return
+        languageTold = Date.now()
+        send("lang\n" + youtubeLanguage)
+    }
+    onSChanged: tellLanguage()
+    onYoutubeLanguageChanged: tellLanguage()
+    // r33: what the page changed itself on a tap, kept over netplayd's state until netplayd says
+    // the same (or 2 s pass), so an older reading cannot flip it back
+    property var pending: null
+
+    function send(text) {
+        var x = new XMLHttpRequest()
+        x.open("PUT", dir + "cmd." + (sent % 8))
+        sent++
+        x.send(text + "\n")
+        burst.left = 6
+        burst.restart()
+    }
+    // the state with some fields changed at once (the page answers the tap before netplayd does)
+    function patch(fields, keep) {
+        var c = {}
+        for (var k in s) c[k] = s[k]
+        for (var f in fields) c[f] = fields[f]
+        s = c
+        if (keep) pending = { fields: fields, until: Date.now() + 2000 }
+    }
+    Timer {
+        id: burst
+        property int left: 0
+        interval: 150
+        repeat: true
+        onTriggered: { net.poll(); if (--left <= 0) stop() }
+    }
+    function poll() {
+        var x = new XMLHttpRequest()
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return
+            if (!x.responseText || x.responseText.charAt(0) !== "{") { net.installed = false; return }
+            try {
+                var o = JSON.parse(x.responseText)
+                var p = net.pending
+                if (p) {
+                    var same = true
+                    for (var f in p.fields) if (o[f] !== p.fields[f]) same = false
+                    if (same || Date.now() > p.until) net.pending = null
+                    else for (var g in p.fields) o[g] = p.fields[g]
+                }
+                net.s = o
+                net.installed = true
+            } catch (e) { }
+        }
+        x.open("GET", dir + "state.json?r=" + Date.now())
+        x.send()
+    }
+    Timer { interval: net.interval; running: true; repeat: true; triggeredOnStart: true; onTriggered: net.poll() }
+
+    // ---- commands ---------------------------------------------------------------------------
+    function toggle() {
+        if (st === "playing") patch({ st: "paused" }, true)
+        else if (st === "paused") patch({ st: "playing" }, true)
+        send("toggle")
+    }
+    function pause() { send("pause") }
+    function resume() { send("resume") }
+    function next() { if (active) patch({ st: "loading", pos: 0 }, false); send("next") }
+    function prev() { if (active) patch({ pos: 0 }, false); send("prev") }
+    function stop() { send("stop") }
+    function seek(secs) { send("seek\n" + Math.max(0, Math.round(secs))) }
+    function yieldOutput() { send("yield") }
+    function setDlna(on) { send("dlna\n" + (on ? "on" : "off")); var c = {}; for (var k in s) c[k] = s[k]; c.dlna = on; s = c }
+    function play(pageId, section, item) { send("play\n" + pageId + "\n" + section + "\n" + item) }
+    function signIn() { send("signin") }
+    // r24: a row's options, the owner's lists, Autoplay
+    function rowFavorite(pageId, section, item) { send("fav\n" + pageId + "\n" + section + "\n" + item) }
+    function rowQueue(pageId, section, item, next) { send("queue-add\n" + pageId + "\n" + section + "\n" + item + "\n" + (next ? "next" : "end")) }
+    function toggleFavoriteNow() { send("fav-now"); var c = {}; for (var k in s) c[k] = s[k]; c.favNow = !favNow; s = c }
+    function forgetSearch(q) { send("search-forget\n" + q) }
+    function clearSearches() { send("search-clear") }
+    function setMeter(on) { patch({ meter: on }, true); send("meter\n" + (on ? "on" : "off")) }
+    function setAutoplay(on) { send("autoplay\n" + (on ? "on" : "off")); var c = {}; for (var k in s) c[k] = s[k]; c.autoplay = on; s = c }
+    function playQueued(i) { patch({ st: "loading", idx: i, pos: 0 }, false); send("playq\n" + i) }
+    // r39: Up next's row options (KEY: the song's video id or address, in case the queue moved on)
+    function editQueued(i, key, how) { send("queue-edit\n" + i + "\n" + key + "\n" + how) }
+    function favQueued(i, key) { send("fav-q\n" + i + "\n" + key) }
+    function moveQueued(i, key, to) { send("queue-edit\n" + i + "\n" + key + "\nmove\n" + to) }
+    function setShuffle(on) { patch({ shuffle: on }, true); send("shuffle\n" + (on ? "on" : "off")) }
+    // off → all → one → off, as in YouTube Music
+    function cycleRepeat() {
+        var m = repeatMode === 0 ? 2 : repeatMode === 2 ? 1 : 0
+        patch({ repeat: m }, true)
+        send("repeat\n" + ["off", "one", "all"][m])
+    }
+    // The queue (Up next): netplayd writes queue.json on "queue"; cb({idx, items}) once it is there.
+    property int queueAsked: 0
+    function requestQueue(cb) {
+        queueAsked++
+        var asked = queueAsked
+        var before = Date.now()
+        send("queue")
+        var tries = 0
+        var poll = function () {
+            var x = new XMLHttpRequest()
+            x.onreadystatechange = function () {
+                if (x.readyState !== XMLHttpRequest.DONE) return
+                var q = null
+                try { q = JSON.parse(x.responseText) } catch (e) { }
+                if (asked !== net.queueAsked) return
+                if (q && q.items) { cb(q); return }
+                if (++tries < 15) queueTimer.later(poll)
+            }
+            x.open("GET", dir + "queue.json?r=" + Date.now())
+            x.send()
+        }
+        queueTimer.later(poll)
+    }
+    Timer {
+        id: queueTimer
+        interval: 250
+        property var fn: null
+        function later(f) { fn = f; restart() }
+        onTriggered: if (fn) fn()
+    }
+    function signInStop() { send("signin-stop") }
+    function signOut() { send("signout"); var c = {}; for (var k in s) c[k] = s[k]; c.signedIn = false; c.account = ""; c.needPrepare = false; s = c }
+
+    // ---- YouTube Music pages ----------------------------------------------------------------
+    property int pageSerial: 0
+    property var waiting: ({})   // id -> {cb, tries}
+    function requestPage(kind, arg, cb) {
+        pageSerial++
+        var id = "p" + (Date.now() % 1000000) + "x" + pageSerial
+        var w = waiting
+        w[id] = { cb: cb, tries: 0 }
+        waiting = w
+        send("page\n" + id + "\n" + kind + "\n" + (arg || ""))
+        pageTimer.start()
+        return id
+    }
+    function cancelPages() { waiting = ({}) }
+    Timer {
+        id: pageTimer
+        interval: 400
+        repeat: true
+        onTriggered: {
+            var any = false
+            for (var id in net.waiting) {
+                any = true
+                net.fetchPage(id)
+            }
+            if (!any) stop()
+        }
+    }
+    function fetchPage(id) {
+        var w = waiting[id]
+        if (!w) return
+        w.tries++
+        if (w.tries > 75) {   // 30 s
+            delete waiting[id]
+            w.cb({ id: id, error: "The network did not answer." })
+            return
+        }
+        var x = new XMLHttpRequest()
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return
+            if (!x.responseText || x.responseText.charAt(0) !== "{") return
+            var page
+            try { page = JSON.parse(x.responseText) } catch (e) { return }
+            var w2 = net.waiting[id]
+            if (!w2) return
+            delete net.waiting[id]
+            w2.cb(page)
+        }
+        x.open("GET", dir + "page-" + id + ".json?r=" + Date.now())
+        x.send()
+    }
+
+    function clock(secs) {
+        var t = Math.max(0, Math.floor(secs))
+        var m = Math.floor(t / 60), s2 = t % 60
+        var h = Math.floor(m / 60)
+        if (h > 0) return h + ":" + (m % 60 < 10 ? "0" : "") + (m % 60) + ":" + (s2 < 10 ? "0" : "") + s2
+        return m + ":" + (s2 < 10 ? "0" : "") + s2
+    }
+}
