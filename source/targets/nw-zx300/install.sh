@@ -132,7 +132,13 @@ backend_restore() {
         echo "WARN: armed build not restored; PEQ stays off until Patchman is installed again"
 }
 
+known_usbawake() {
+  hash_is "$1" "09bd3a92caf2a22f8ad837f7aa4c8c2c1e9ea948baf7e664d93c4f010c1f9a1e" && return 0
+  return 1
+}
+
 known_dsee() {
+  hash_is "$1" "5cba8c8637024d948bf0380c34218f250d86355f155961997deeda6b6a8e43b5" && return 0
   hash_is "$1" "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1" && return 0
   hash_is "$1" "37ddf30c036ae5c29a16ea04fc2e0e37039aa9f4f3b85a5f06382b2789901ce8" && return 0
   hash_is "$1" "0248912bdddbdd1653f3709d290f2df882e26cc0c4e791eaeac5fa5d935b2b5d" && return 0
@@ -169,6 +175,11 @@ known_ui_helper() {
 }
 
 known_player() {
+  hash_is "$1" "d6fe8ecb83cb5fafd638ce05abaace86c42cf63d60afdc3582800458a16da4d7" && return 0
+  hash_is "$1" "d74f797acf0dab7f6646b78d79b773d3742368ff5fbb7725c79042523215b486" && return 0
+  hash_is "$1" "95061e2d72053df19e6ed45f87c1d5b6694f1b9a70e0e54c6984f4be54d2c2e7" && return 0
+  hash_is "$1" "01a3c3a09dc0827bf5f9f45b4437d8477995862c2577a00bad859f8733cd9a12" && return 0
+  hash_is "$1" "5d50aca00fb4bb9af5aed33411ccac445cd758e5ac0e412457a90d85b71f8118" && return 0
   hash_is "$1" "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac" && return 0
   hash_is "$1" "b6e7d5c59401f03ecab57ef44d4206b3f02f4699a3fe13421da0c48cb8d2fd64" && return 0
   hash_is "$1" "a464d03a3501f73ebc70abb6bc19b34f787b87d57bf4a0ccb24e96f9929ab6eb" && return 0
@@ -215,6 +226,7 @@ known_player() {
   hash_is "$1" "04d9e3700173bbd92714318134dc955a1f8c949cf2613717d32d415da53ae7aa" || hash_is "$1" "0bacf756d34d7eae98ca2095ebb6be62150fc2747b6611c31a834478ae362967" || hash_is "$1" "171749afa0a1fba5252e15d308c47602110dfe19ccbc15d389204e215e27bdf9" || hash_is "$1" "18a0715d6f52c4b672679fe455fdfb2477891f9b474e04c955bca93d032153b1" || hash_is "$1" "27346894f118ff80aad15d154e6782862642a71856eea4d7989eb0bf6b00a9ce" || hash_is "$1" "2866d06db0208eafa78ee63bd0d057d1a1b7bb1e7f35a2615bc00124e4488328" || hash_is "$1" "3bfb9cd2e1c19d0cc6b9b4be3340b0f97408d80cafd3eaaa550a5f41f5c26920" || hash_is "$1" "3faa9c835e4d4a0ef5122863fa180b4f3e907b2e64f62ca1deb7b1080a0291a4" || hash_is "$1" "44d65f50b296d341bcb1f952aa5df5c5749c1ba2f32f3ea7b971252b1d3d5b25" || hash_is "$1" "46356ff807d28bce13f91b9d632d3dc36b0e968cd8a672f329e9741b2eaf29da" || hash_is "$1" "4e655e4dc5639dc1fcbad0e8f5162f4ea2b022105464c7a67ea05ceb9b275525" || hash_is "$1" "53efcd59b471600d11c9740c3b1cc851232e10cefa663cedb017438388bcbaed" || hash_is "$1" "5fcc8d9e0feffc47cf475ad9140eda7b3618f78a4adec45c91d13de453a13e78" || hash_is "$1" "66fa72c8462a3b811ff47aef07c35e04a9a03d890e0049406c62e33cb7ebfd5f" || hash_is "$1" "6cf14803937b0a6288edb5051206d0055b83d7edbc12a30e27437ea073f96aad" || hash_is "$1" "6d92e5ab8977baab9cc2c1e8662555b070fdf4a00e2895cd28bc72fc230823a0" || hash_is "$1" "7d869a20c43e39c838caf31b231081df26a6483e51e0c1cbb37c0862a7877b26" || hash_is "$1" "8b5ce95fca8800d4883b9d34b8deed75ad48496e41a4af9d9114a6f038c321e3" || hash_is "$1" "9435227e4f1d86c2e7a4f05c82743836e60be7da8031610b0a74f7e9b026e69d" || hash_is "$1" "9d5c669c6a252529cc1fc95033d55228668d2d8b7269e803e8f3aebb885f1a6a" || hash_is "$1" "af584f917ac0c8b8846a42bfda4fb9735b46fb2e88051ae5da2cfaa21a851eb0" || hash_is "$1" "b6749522f599dc6d618a2af38aba5899dccb11eda1a6cbb19d5759c6194364e6" || hash_is "$1" "c1af5405f827f20c63f52673edf89f435f9d3b51d26df56e29d910ce2a6677b7" || hash_is "$1" "c866867bb5cc7108507f74b982320842f5f8d0264ba4c506d30de18b1363360f" || hash_is "$1" "ca619c7c2bdcf04ee767b9854be641d999699e3eaac9155509eef8c848a8b867" || hash_is "$1" "d3d35c411c3e461c2844e9d1f0308fcc34584faa8cf8753bef7ff24ca8e58f85" || hash_is "$1" "d44c39f1667673547b01c9d3f96943e7602c8abaee2acffae28d4452a2a29b04" || hash_is "$1" "e2290c55ed4d1bb844ff40353fda7b1d87b3b1678a9585beba2796ce4660f70a" || hash_is "$1" "e23f768be43f4bb2e8a164184198904bf5cc81d0a7fc05647e4fb116c7abd92a" || hash_is "$1" "ed2dcbb244c44e651f454dded96a62c6cf5f436f7205fa203eea42c2a7a30a31"
 }
 known_launcher() {
+  hash_is "$1" "f72e6ef86a8f6d8e7e1dd577748d738522ff3afad55e48567658adb55378667e" && return 0
   hash_is "$1" "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac" && return 0
   hash_is "$1" "ec966ab061a815c4d078a1c11015f1e3e49ecc695bceba251f903ef1084fc5df" && return 0
   hash_is "$1" "33ebff4a59df3d754536e2829301d58fdfad560423b0ff964a3e18add8685c6b" && return 0
@@ -258,7 +270,7 @@ zx300_preflight() {
 }
 # END ZX300 PREFLIGHT
 exec >>/contents/Patchman-install.log 2>&1
-echo "Patchman v1.5.1 full installer (NW-ZX300 port r42)"
+echo "Nextman Lite installer, based on Patchman v1.5.1 (NW-ZX300 port r42-lite1)"
 PM=/system/vendor/patchman
 CFG=$BIN/HgrmMediaPlayerApp.appcfg
 TMP=/data/patchman-install-stage
@@ -371,6 +383,7 @@ if [ -e "$ROOT/sony-peq-profile" ]; then known_profile "$ROOT/sony-peq-profile" 
 if [ -e "$ROOT/sony-peq-ui" ]; then known_ui_helper "$ROOT/sony-peq-ui" || fail "Unknown existing ui-helper"; fi
 # r36: sony-peq/preload/SoundServiceFw.so is the wrapper's per-service preload; only Patchman's DSEE Ultimate shim is replaced.
 if [ -e "$ROOT/preload/SoundServiceFw.so" ]; then known_dsee "$ROOT/preload/SoundServiceFw.so" || fail "Unknown existing SoundServiceFw preload"; fi
+if [ -e "$ROOT/preload/UsbMgrServiceFw.so" ]; then known_usbawake "$ROOT/preload/UsbMgrServiceFw.so" || fail "Unknown existing UsbMgrServiceFw preload"; fi
 [ ! -f "$TMP/RECOVERY_REQUIRED" ] && [ ! -f "$ARCHIVE_STAGE/work/RECOVERY_REQUIRED" ] || fail "Pending recovery snapshots require review"
 [ ! -L "$TMP" ] || fail "Unexpected staging symlink"
 "$BB" rm -rf "$TMP" || fail "Clear previous staging directory"
@@ -383,10 +396,10 @@ require_space /contents 17569
 ARCHIVE_READY=1
 UPG="/contents/$(nvpstr ufn).UPG"
 fwpchk -f "$UPG" -c -2 "$ARCHIVE_STAGE/bundle.raw" || fail "Extract bundle"
-BUNDLE_HASH="$("$BB" head -c 16076682 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
-[ "$BUNDLE_HASH" = '75907f6a001c51999762ecc414aa82b7476da65b04d03376c546e21a4d622384' ] || fail "Bundle checksum"
+BUNDLE_HASH="$("$BB" head -c 8882783 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
+[ "$BUNDLE_HASH" = 'a214dd7e3c6b9f5cca3d8161b6a9fa7b75ed5ef4e4cbf085bf84b21ee97d5e59' ] || fail "Bundle checksum"
 STREAM_OK=0
-if "$BB" head -c 16076682 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
+if "$BB" head -c 8882783 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
     hash_is "$ARCHIVE_STAGE/probe" '651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3' && STREAM_OK=1
 fi
 "$BB" rm -f "$ARCHIVE_STAGE/probe"
@@ -409,26 +422,23 @@ if [ "$MODE" = data ]; then "$BB" chmod 700 "$TMP" || fail "Staging permissions"
 # all: about three quarters of the install). The updater's busybox tar writes the members onto
 # /contents (FAT) as onto ext4, with the same files and no error (checked with the updater's own
 # busybox on a FAT image: it only moves their 1970 dates to 1980); put() sets every owner and mode.
-"$BB" head -c 16076682 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
-for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide net-spectrum net-spectrum-js usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost; do
+"$BB" head -c 8882783 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
+for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones apphook dsee i18n-tr i18n-patchman llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost power-menu power-text usb-awake; do
     [ -f "$TMP/files/$member" ] || fail "Extract member: $member"
 done
 progress 20
 "$BB" rm -f "$ARCHIVE_STAGE/bundle.raw" || fail "Release archive"
 hash_is "$TMP/files/sort-panel" "15a24491245da4a4bb474efc7e58b130d7d792cc74acc77108cc6478a2126918" || fail "Payload checksum: sort-panel"
 hash_is "$TMP/files/topbar-batteryindicator" "f26c3818bf77acf986237506af61cb12bf88ba664436e09092d267afee76045b" || fail "Payload checksum: topbar-batteryindicator"
-hash_is "$TMP/files/topbar-batterystate" "8559897f921df21b3452849c323f70d1926db86eadc6b939ba95b4d28715b04a" || fail "Payload checksum: topbar-batterystate"
+hash_is "$TMP/files/topbar-batterystate" "9585951b1d517c4cfa53552d0eac85abcabd32e3381293958e85946153b0b4ae" || fail "Payload checksum: topbar-batterystate"
 hash_is "$TMP/files/topbar-headerlayout" "a2dfdd2bd754335c66ba2b0cd49040b46b2fd9734809b6a6ae50d220cfa6c8af" || fail "Payload checksum: topbar-headerlayout"
 hash_is "$TMP/files/topbar-nativebatteryicon" "9c8e6a71c9532c2be705340ab69c87507f677bbbc19849fe9c5e636e1932eaf6" || fail "Payload checksum: topbar-nativebatteryicon"
 hash_is "$TMP/files/topbar-nativeglyph" "6c5d1ce281c85d0f3ea79e86fc693f614a05b3981df7883ecf1801f064bf20d0" || fail "Payload checksum: topbar-nativeglyph"
-hash_is "$TMP/files/topbar-playbackglyph" "0e9b4475931c6c84ad1bee903038965ebe7fc450086323729933307a4780f595" || fail "Payload checksum: topbar-playbackglyph"
-hash_is "$TMP/files/topbar-rightcluster" "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38" || fail "Payload checksum: topbar-rightcluster"
+hash_is "$TMP/files/topbar-playbackglyph" "809f77475ba03b677aaeda6a3a70a4795cdaf8c91f32205b7a9ce7f388c0e800" || fail "Payload checksum: topbar-playbackglyph"
+hash_is "$TMP/files/topbar-rightcluster" "592bafc0b89e46c82fcf685fb9f78e74f3d3ad422301d6331d4fe7677b9559a2" || fail "Payload checksum: topbar-rightcluster"
 hash_is "$TMP/files/topbar-speakerglyph" "3714c03b67c2d808b35596b0bc54b4384a70ceae8da6481dacf1737d91af695c" || fail "Payload checksum: topbar-speakerglyph"
 hash_is "$TMP/files/list-search" "a0c206dcf1d7d74e6ed2227462fa16b34b40d542405ecc5c2da572d713d2f553" || fail "Payload checksum: list-search"
 hash_is "$TMP/files/all-tracks" "2c1482c24e2dd4ca50ada6e7cd5f21300288f71a84f7bfb9e1fbb8aca0d6b768" || fail "Payload checksum: all-tracks"
-hash_is "$TMP/files/bt-panel" "00493fb0013357ce7960c62d34472f83888d9a19809e9319e166405767eb7725" || fail "Payload checksum: bt-panel"
-hash_is "$TMP/files/bt-button" "50862c2cf02b858a2728999bc51ec72fdc2bdf83a5fcc9d2f7f35caecc6bcf66" || fail "Payload checksum: bt-button"
-hash_is "$TMP/files/btrx" "96db5b13be2b9799cd5b543ae867334b0a2f10087c84b35939e1e9a9d67ba22d" || fail "Payload checksum: btrx"
 hash_is "$TMP/files/listsearch" "cb5f621a57652657d8ffe9d2c1168cd7e62d1d4dd93c60bb8bc4853e484be98a" || fail "Payload checksum: listsearch"
 hash_is "$TMP/files/zhuyin-js" "7c5e63fc6901dc8227ddf4c4b3cf443c4f122e1f156b677558740cda3803134a" || fail "Payload checksum: zhuyin-js"
 hash_is "$TMP/files/zhuyin-keyboard" "253313fd472ceb03276de2171129bd5b421fbf66f9c336966d1bb9ca76d7e830" || fail "Payload checksum: zhuyin-keyboard"
@@ -440,69 +450,13 @@ hash_is "$TMP/files/keyboards-names" "6c654764af346b16bc64315d65c013a4e4c2fb6d16
 hash_is "$TMP/files/keyboards-globe" "c776017d119441cb2ec924a8c02929d7d4cb91d50ca226f3a90fb2b059b520e0" || fail "Payload checksum: keyboards-globe"
 hash_is "$TMP/files/keyboards-globe-pressed" "bee47de69ac64ff212fab0173d8933da7ceb4ca0b3d991651b1cd087743d062f" || fail "Payload checksum: keyboards-globe-pressed"
 hash_is "$TMP/files/zhuyin-tones" "66a67dc0f78f868b6aa42e9ecaf14938241534b3763aa254ecdc518e0c29f2e4" || fail "Payload checksum: zhuyin-tones"
-hash_is "$TMP/files/wifid" "a2176e8d47bb137ca1ade387ee13d815c6d4168e8859e023c1e594aa3b5be0b8" || fail "Payload checksum: wifid"
-hash_is "$TMP/files/wifi-mod-compat" "760bc06fedf4ee96e733ac15b3726ff7584b97a16c57c5987c6832cfb489925a" || fail "Payload checksum: wifi-mod-compat"
-hash_is "$TMP/files/wifi-mod-cfg80211" "59d2aabcc03df154d62ca010f41c729b2ff171486f716c3b13f9bf1bc38ff221" || fail "Payload checksum: wifi-mod-cfg80211"
-hash_is "$TMP/files/wifi-mod-wmt" "924c5432bb5dfe583e74168117a08aab62e35f2c9e398d1397dedc374993f253" || fail "Payload checksum: wifi-mod-wmt"
-hash_is "$TMP/files/wifi-mod-wlan" "105daedc705a14dbdf565fc036699d9076d5ef1eebca6f0532f95af3fa90087e" || fail "Payload checksum: wifi-mod-wlan"
-hash_is "$TMP/files/wifi-wpa-supplicant" "9bf31931872881c8b812888d0ff527853deeb3a2d360b6a98f6701d9c6294a29" || fail "Payload checksum: wifi-wpa-supplicant"
-hash_is "$TMP/files/wifi-wpa-cli" "4be474fd1ec92f0029369be5afb24b922df2bde6eadc66e0342b4fa5b381fb19" || fail "Payload checksum: wifi-wpa-cli"
-hash_is "$TMP/files/wifi-iw" "2fea7a56d95e44c890162772764f31122475328f1720caffc4df15bb08848e25" || fail "Payload checksum: wifi-iw"
-hash_is "$TMP/files/wifi-dhcp" "9b91a3bc30062c42f46d25d8d12940bf084330bc53e641b44221f84759750742" || fail "Payload checksum: wifi-dhcp"
-hash_is "$TMP/files/wifi-state" "b960686810414f9749cf14c9eeed9eccbea5611cdac4c245d69f8302392108a9" || fail "Payload checksum: wifi-state"
-hash_is "$TMP/files/wifi-rows" "0f1e9c38a330b84aafa3cfce12bf4cbeca1f1e00cbe2b24df7ee4141d0628fbc" || fail "Payload checksum: wifi-rows"
-hash_is "$TMP/files/wifi-panel" "4404fdac3f9172e4ac1d733f2d8efc4fca30f05ae4f59e1b8138d86510f2c183" || fail "Payload checksum: wifi-panel"
-hash_is "$TMP/files/topbar-wifiglyph" "50fd3724932c3b7de4ed344f86445790e87512c5ce040aab2ed63b189a5a7240" || fail "Payload checksum: topbar-wifiglyph"
-hash_is "$TMP/files/netplayd" "6ebb910c39190a524fa4d5cb2547670150990c8e01e8c11f7d25eae90883b92b" || fail "Payload checksum: netplayd"
-hash_is "$TMP/files/net-state" "20fb0fe7dca60109598ffc2faa5c25f3dce1df4509896b3e443db7d1d23b9475" || fail "Payload checksum: net-state"
-hash_is "$TMP/files/net-home" "47e2fd16aa269012e086d5cb22292b8d3010153790734fe3b681cf7b6f3a2f70" || fail "Payload checksum: net-home"
-hash_is "$TMP/files/net-tiles" "d9350091db2869e967fc4611da6d369629c95892b07114a9fd03b77914b56b60" || fail "Payload checksum: net-tiles"
-hash_is "$TMP/files/net-row" "bc7be975836bb958b870d475ea42ccc2ec6f1351726418044057e820fffb19ba" || fail "Payload checksum: net-row"
-hash_is "$TMP/files/net-nowbar" "52b44cb6c502dd27e1a6b310db0729af116d9cede4427723ca23db1d5f40382e" || fail "Payload checksum: net-nowbar"
-hash_is "$TMP/files/net-nowplaying" "87c64a5b46b17d1e0678ee32ee8756374e53c2255860d56d45f70a5b4d747b78" || fail "Payload checksum: net-nowplaying"
-hash_is "$TMP/files/net-music" "30bf013fb5b569f33ba5e3a8ca206cecf8a9f8e412927e624cba0555ee09d05f" || fail "Payload checksum: net-music"
-hash_is "$TMP/files/net-receiver" "7d04afaa5ca5ef19aee0fa2aff17255e8f3501dede779453fd0444e7ed8ecef7" || fail "Payload checksum: net-receiver"
-hash_is "$TMP/files/net-img-music" "a2cec99b76cb02cf6e06d0253ca14f38329b0dda50a7ee9815dcbabcf32305ea" || fail "Payload checksum: net-img-music"
-hash_is "$TMP/files/net-img-music-pressed" "5aec55ae61f86fe13d534615543da8a610c423492dce0fcebf33550e2ffb9fef" || fail "Payload checksum: net-img-music-pressed"
-hash_is "$TMP/files/net-img-receiver" "bccfc4c11f0c18e8efd602a40ece8145412d6f219e061dba7ddb07e275b5a57f" || fail "Payload checksum: net-img-receiver"
-hash_is "$TMP/files/net-img-receiver-pressed" "ec6cecf751911156fa7510542d826a763a3956b916b119ac91c355421150918b" || fail "Payload checksum: net-img-receiver-pressed"
-hash_is "$TMP/files/qjs" "ea09bd79e5d677ddd8e82f8cd90672ff2b926c499b1735d3bc44001695f4af41" || fail "Payload checksum: qjs"
-hash_is "$TMP/files/yt-solver-lib" "c55987fe697e5b9ee18830163f7af85327e9bb5c3e674b969d38c8d205eaa577" || fail "Payload checksum: yt-solver-lib"
-hash_is "$TMP/files/yt-solver-core" "18da6ce0758b416e7ae645084f4f8801f9f9d59d6c477c05eaa0ff94ebd8cc00" || fail "Payload checksum: yt-solver-core"
-hash_is "$TMP/files/net-signin" "7a68e1dd06918c8c0e453984a3a4e8c194b0bad49088d14a5fe3c144fd2ecab8" || fail "Payload checksum: net-signin"
-hash_is "$TMP/files/net-rowoptions" "e41f3e799349553c7c8d27e8de70565c22e64cc22cec2a02750e524f16abf965" || fail "Payload checksum: net-rowoptions"
-hash_is "$TMP/files/net-queue" "6391c59dbeb32a4b9cda16daa9d4706ad24e0bb84451789f0e2cf6069cf7b480" || fail "Payload checksum: net-queue"
-hash_is "$TMP/files/sstrack" "c47c9b446a25561ca1965041f16e2d999867056de61166d717374201efee448d" || fail "Payload checksum: sstrack"
-hash_is "$TMP/files/apphook" "708e60e1737341c6f37e4a305ea6a2117ccd79ae8aadbc58b0a6faaca7215234" || fail "Payload checksum: apphook"
-hash_is "$TMP/files/dsee" "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1" || fail "Payload checksum: dsee"
-hash_is "$TMP/files/dsee-engine" "dfd3481e5be322f306acef4fac08ce85b204821570597e72c541a1978ce305b8" || fail "Payload checksum: dsee-engine"
-hash_is "$TMP/files/dsee-model" "dfc87d4b071c8b6a295690daefc2df889e827c393ae0411d54bcd14d5d3956f4" || fail "Payload checksum: dsee-model"
-hash_is "$TMP/files/dsee-state" "5117ab747688dacc7f7a9dd16c162bddde5ebb747c022bdfe73c84ef66a6ff13" || fail "Payload checksum: dsee-state"
-hash_is "$TMP/files/dsee-row" "ea84b6c632de68b9c59c0b523138c094c09b4469fba9d09f8f50f99448b57ff8" || fail "Payload checksum: dsee-row"
-hash_is "$TMP/files/dsee-page" "de7cf6b079448c868d80034835db73e489b6853197c27e5dfbc33f287b4b50f5" || fail "Payload checksum: dsee-page"
-hash_is "$TMP/files/dsee-text" "de525116a3c33b6ed06e638fc4ef3469cde58ad9db690ef6c421b2d859f7fb8d" || fail "Payload checksum: dsee-text"
+hash_is "$TMP/files/apphook" "e14ecd8865f197a13e1b13939e1809a0d8516da97194e308e347a81567f17d66" || fail "Payload checksum: apphook"
+hash_is "$TMP/files/dsee" "5cba8c8637024d948bf0380c34218f250d86355f155961997deeda6b6a8e43b5" || fail "Payload checksum: dsee"
+hash_is "$TMP/files/usb-awake" "09bd3a92caf2a22f8ad837f7aa4c8c2c1e9ea948baf7e664d93c4f010c1f9a1e" || fail "Payload checksum: usb-awake"
 hash_is "$TMP/files/i18n-tr" "1eec0eca1ecc5b36285f201adc23f3a7a4e3ce85da0dd5a5cf0e5539392a3c00" || fail "Payload checksum: i18n-tr"
 hash_is "$TMP/files/i18n-patchman" "5a397f75b46c16a8c858b825c06783a7343fc76cfa85fd07afc55960ada378ec" || fail "Payload checksum: i18n-patchman"
-hash_is "$TMP/files/wifi-text" "4a05626f9b49ef34eef977ca0a53335650143bcfe11384b379d1e0a905bc7896" || fail "Payload checksum: wifi-text"
-hash_is "$TMP/files/net-text" "189cb232166ca3a563b517e22fcf04e06745a88dd1b929fa2e2873f877931b35" || fail "Payload checksum: net-text"
-hash_is "$TMP/files/net-swipe" "b8ada9650174ae9e8811922274eb8712fd28f2cf91e8dc1aa1483d688b8dc3c7" || fail "Payload checksum: net-swipe"
-hash_is "$TMP/files/net-swipe-area" "f7e74e70ba04d2adc768e0fbe1b37b30ccd8c2d2cb5bb525603165bda32f1e7e" || fail "Payload checksum: net-swipe-area"
-hash_is "$TMP/files/net-favorites" "824bf52143c149a18894f2b3a9579ef4e10214d7c36d054bcff7c58c37d2270d" || fail "Payload checksum: net-favorites"
-hash_is "$TMP/files/net-meter" "59db3ed5300d43d9ee5d18a36ece9448471da8dc970d54dca43416e1a5c00789" || fail "Payload checksum: net-meter"
-hash_is "$TMP/files/net-loading" "15374a5479b0c2d27a2ed5fb51b5ba2805b716e578a91c5341b2d721f9c25c73" || fail "Payload checksum: net-loading"
-hash_is "$TMP/files/net-minibar" "87239894a2355e6e7b0adf58d4a971f2ec2e0224374098881d267dca905ec21c" || fail "Payload checksum: net-minibar"
-hash_is "$TMP/files/net-nowifi" "74332c4b39e74cbf9c421f5ed4063ec1415251c48d01bca727afbdb81bb1d854" || fail "Payload checksum: net-nowifi"
-hash_is "$TMP/files/net-shuffle" "0a358965b13b1e9dda17e3a4beee5e0bb57334e02c856127471975f0b296e425" || fail "Payload checksum: net-shuffle"
-hash_is "$TMP/files/net-repeat" "cdf7779be36468728c0a6fdfce2c5703113de0724c02284f7ad91f94633c5a6a" || fail "Payload checksum: net-repeat"
-hash_is "$TMP/files/net-powermenu" "f6bff3c48d16cf69306abe784bd4807b53b7cd913eb43a95590cc6d3f3eb2259" || fail "Payload checksum: net-powermenu"
-hash_is "$TMP/files/net-spectrum" "621c7687004fb760459b1c1a4c11e491e1e5af3b2f51ba95bed6b4d1c607745b" || fail "Payload checksum: net-spectrum"
-hash_is "$TMP/files/net-spectrum-js" "419634cce0c7b513c1f71ad61febdfa0861dd0ae0407f74d49620f1abba4d57e" || fail "Payload checksum: net-spectrum-js"
-hash_is "$TMP/files/net-img-wifi-large" "493c1eb6970f8553a1113ff60737fb75e6799e63059c040350c9937128ff62e7" || fail "Payload checksum: net-img-wifi-large"
-hash_is "$TMP/files/pmlevel" "35a1cacc4489a0116d9537a5abe2d6b0756f5c77786612afc009a425c67eba2c" || fail "Payload checksum: pmlevel"
-hash_is "$TMP/files/wifi-fivemark" "f7a76a7ab0328cb89cb3e466a33470519429bca41545d3aba6a0cba7d1d5772b" || fail "Payload checksum: wifi-fivemark"
-hash_is "$TMP/files/dsee-bt-effects" "e5fde588248f5aae07bd58e1c2abd14c289f91fc6f55f39f47a95f9d30aafd18" || fail "Payload checksum: dsee-bt-effects"
-hash_is "$TMP/files/dsee-bt-state" "f209a2aed79a0e2f04a4f90b4de4ef1b76e90118cd2bc7ba0bc7ac9215d58d46" || fail "Payload checksum: dsee-bt-state"
-hash_is "$TMP/files/dsee-bt-unavailable" "0224b065d71f3dab270a06691746f3649eb69ca9ec95086668bbf31eb258275a" || fail "Payload checksum: dsee-bt-unavailable"
+hash_is "$TMP/files/power-menu" "7b965b12d49c20d05a8140ef871389ce466b4a644fc8a1be9c0c91056a8dc153" || fail "Payload checksum: power-menu"
+hash_is "$TMP/files/power-text" "5bd76ef6d990defed946c02ca64ea83dfb873585ecdd67fb6cf9e9fc102e711e" || fail "Payload checksum: power-text"
 hash_is "$TMP/files/llusbdac" "ba404d19139ceadb2e84b5dfaa612c372fd6c0f7ae8c6ce20d077d08b221560d" || fail "Payload checksum: llusbdac"
 hash_is "$TMP/files/llusbdac-ko" "38f3eca75cccefc8422a2e05fb244ba6d4b1ddb56b4f5f28fda1eeacf4773cbc" || fail "Payload checksum: llusbdac-ko"
 hash_is "$TMP/files/usbdac-page" "9b4b1210590e4ef5813684b6de3cab20736b2f55c3c1737507114368b46746ce" || fail "Payload checksum: usbdac-page"
@@ -510,23 +464,19 @@ hash_is "$TMP/files/usbdac-text" "e3fc2ca6b10ad9449cc68bdf26919bb8fdb6b81b0ff733
 hash_is "$TMP/files/usbdac-direct" "d144c07013217ba9e3e0f2d598cced0a83dc712b6f666810ae7a3aaa672a8eb7" || fail "Payload checksum: usbdac-direct"
 hash_is "$TMP/files/usbdac-shared" "fcd1d201aba8e443985d935d8da12d683769347fc278dd1c013d3c93248dee0e" || fail "Payload checksum: usbdac-shared"
 hash_is "$TMP/files/usbdac-setting-row" "bc0b685207d1e56ebdfeca8f20bf6fb8b4df7eed84c0a97000b00ff97a0f22f0" || fail "Payload checksum: usbdac-setting-row"
-hash_is "$TMP/files/screen-settings-sed" "7175ce51b1d6941f9dc896899d34f3ff7e841a12803b35e30bf0fd049c8b09a1" || fail "Payload checksum: screen-settings-sed"
+hash_is "$TMP/files/screen-settings-sed" "f925564fecf3aa6be44c673ce315a7c010796a5a5c42e6dbd6b34541739da555" || fail "Payload checksum: screen-settings-sed"
 hash_is "$TMP/files/covers-cache" "7672edc85c1a15d8576d2dd8173a3d84fd9a8c5c8442c474c05ce349eec9f203" || fail "Payload checksum: covers-cache"
 hash_is "$TMP/files/covers-pins" "7c662820a76fe80d3443d80becf46792690b49f5b7b49d2a42c869e7b1970f7c" || fail "Payload checksum: covers-pins"
 hash_is "$TMP/files/settings-fade" "54e857bebc649cac2e30d5b0a102aa664d0b535d52964268c8b97c90f755e478" || fail "Payload checksum: settings-fade"
-hash_is "$TMP/files/info-header" "d4a0b391b4fb96f26a39a7eee360b3ef1a4a310e642835497ffbf8c0b17f523f" || fail "Payload checksum: info-header"
+hash_is "$TMP/files/info-header" "0247338e1f4dcde95981258cad7ac462651b3243ce5e7081cca1807167765cb3" || fail "Payload checksum: info-header"
 hash_is "$TMP/files/info-credits" "b1ca47a4d84feafbb38f71ae289a0266b8f07cc865c7255e82bccc3ee09becfe" || fail "Payload checksum: info-credits"
 hash_is "$TMP/files/info-text" "1e94d9dd3997f7e074c4985fe6798dc331b0e5691152acd4d6e6a8806cda9e6b" || fail "Payload checksum: info-text"
-hash_is "$TMP/files/info-version" "b6ac85c1ec4e92d4226e3de47e4a7952ddf00dbfb7640ca5a34e45bb24789de7" || fail "Payload checksum: info-version"
+hash_is "$TMP/files/info-version" "1f4ecf1ec35066fbc40fbf69675fab878678e46e842994ccd3563763d02875b0" || fail "Payload checksum: info-version"
 hash_is "$TMP/files/info-art" "dfe950b8654f4f2ba66e85e364c2c41a7ce028a6689cc23a4922bc4a87cb8f7c" || fail "Payload checksum: info-art"
 hash_is "$TMP/files/info-wordmark" "5bf02a6654e65c595d109711b15fc8a317275f7af467d1933c8e888380292a03" || fail "Payload checksum: info-wordmark"
-hash_is "$TMP/files/topbar-dseebadge" "bd4b12ca28879398a3cbdd7a191c2b037b3c8c626d1f12fbe508df36cc3cf068" || fail "Payload checksum: topbar-dseebadge"
-hash_is "$TMP/files/topbar-dsee-hx" "ef5960827e938f499678f334556b8f0a20212a435932fb70524f2d8a054e1a4c" || fail "Payload checksum: topbar-dsee-hx"
-hash_is "$TMP/files/topbar-dsee-ultimate" "8135a81f74ea57a77b66b5797ec3223c5e2e4e1d7a8b96c5f36707c14fcd0501" || fail "Payload checksum: topbar-dsee-ultimate"
-hash_is "$TMP/files/topbar-dsee-ultimate-wide" "21bb577b1e1bc20f23a34ecb19f295046d5f026b96ae82f2fafb92a88cc54a2e" || fail "Payload checksum: topbar-dsee-ultimate-wide"
 hash_is "$TMP/files/topbar-batteryhistory" "f456749e77b8a4bf6b41b76c18dd091213562fa5ff6d5880c516f9a49ceed5bd" || fail "Payload checksum: topbar-batteryhistory"
 hash_is "$TMP/files/pmsplash" "9749e92e8c37226b6c050b8aa1c1d325cf1fe2266e6d28eb7ec5b8cd1433a951" || fail "Payload checksum: pmsplash"
-hash_is "$TMP/files/topbar-activity" "909166b97c16ac1aaec9a76f0b9123682004bec531cb20aaae3ca8fde5a4818b" || fail "Payload checksum: topbar-activity"
+hash_is "$TMP/files/topbar-activity" "9cd18ebf3b7bd79b9e4eccf6d9ff88e0f598efffc964d2355f7b761921478158" || fail "Payload checksum: topbar-activity"
 hash_is "$TMP/files/pmboost" "4a72b1a9e7a06f460e0db8081e6ff602b95eed004f48fe2610dfd385f141fdc9" || fail "Payload checksum: pmboost"
 hash_is "$TMP/files/shim" "587e7b085fca1e4f6ab5e99e76bf29cde5a6c3e13029b9d1b4097ee87a93aaec" || fail "Payload checksum: shim"
 hash_is "$TMP/files/profile" "6c8b23b3cd649856f2b8bb778e8ad69cb5291d406079c4f754ab0b62eb15d79e" || fail "Payload checksum: profile"
@@ -552,8 +502,8 @@ hash_is "$TMP/files/original-daemon" "fe4adf07775dc447c18a22a63fb0b59168cce9159b
 hash_is "$TMP/files/original-boot" "7675f7d234b0abadf2909f2e9a274d51fe1d02620d776c4ac6d2ce865ecac358" || fail "Payload checksum: original-boot"
 hash_is "$TMP/files/gate" "376310df505b7c2089d915607da45fabd871dea10972915bbc9d3d50846a40cd" || fail "Payload checksum: gate"
 hash_is "$TMP/files/continuous-title" "f9fa5582fbdc7ca0a0069f356b714a68b667571e861f6496f5ba15898e1de64f" || fail "Payload checksum: continuous-title"
-hash_is "$TMP/files/player" "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac" || fail "Payload checksum: player"
-hash_is "$TMP/files/launcher" "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac" || fail "Payload checksum: launcher"
+hash_is "$TMP/files/player" "d6fe8ecb83cb5fafd638ce05abaace86c42cf63d60afdc3582800458a16da4d7" || fail "Payload checksum: player"
+hash_is "$TMP/files/launcher" "f72e6ef86a8f6d8e7e1dd577748d738522ff3afad55e48567658adb55378667e" || fail "Payload checksum: launcher"
 
 hash_is "$TMP/files/year-shim" "040959258496cc36aece0473561a6d1533a9666de9d142aed0f6c2a5e7b25ed6" || fail "Payload checksum: year-shim"
 hash_is "$TMP/files/year-builder" "a5d998ff8985d30a963690c37a2c25c6cbcb81a6ec5e20dc4ede4ff312e1a240" || fail "Payload checksum: year-builder"
@@ -592,8 +542,8 @@ else
 fi
 "$BB" cp "$CONFIG_SOURCE" "$TMP/native-config" || fail "Native config snapshot"
 "$BB" sed 's|^command:.*$|command: /system/vendor/sony/bin/sony-album-launch.sh|' "$TMP/native-config" > "$TMP/config" || fail "Prepare config"
-"$BB" mkdir -p "$PM/backup" "$PM/dsee" "$ROOT/backup" "$ROOT/preload" "$ROOT/ui" "$ROOT/ui/dsee" "$ROOT/ui/i18n" /system/vendor/sony-cassette/assets "$STATE/runtime" "$STATE/state" /data/sony-album-test/run /contents/PEQ || fail "Installation directories"
-"$BB" chmod 755 "$PM" "$PM/backup" "$PM/dsee" "$ROOT" "$ROOT/backup" "$ROOT/preload" "$ROOT/ui" "$ROOT/ui/dsee" "$ROOT/ui/i18n" /system/vendor/sony-cassette "$STATE" /data/sony-album-test || fail "Directory permissions"
+"$BB" mkdir -p "$PM/backup" "$ROOT/backup" "$ROOT/preload" "$ROOT/ui" "$ROOT/ui/i18n" /system/vendor/sony-cassette/assets "$STATE/runtime" "$STATE/state" /data/sony-album-test/run /contents/PEQ || fail "Installation directories"
+"$BB" chmod 755 "$PM" "$PM/backup" "$ROOT" "$ROOT/backup" "$ROOT/preload" "$ROOT/ui" "$ROOT/ui/i18n" /system/vendor/sony-cassette "$STATE" /data/sony-album-test || fail "Directory permissions"
 "$BB" chmod 755 /system/vendor/sony-cassette/assets || fail "Asset permissions"
 "$BB" chmod 777 "$STATE/runtime" "$STATE/state" /data/sony-album-test/run || fail "Runtime permissions"
 put "$TMP/native-config" "$PM/backup/appcfg" 644 || fail "Native config backup"
@@ -627,7 +577,7 @@ put "$TMP/files/topbar-batteryindicator" "$ROOT/ui/topbar/BatteryIndicator.qml" 
 put "$TMP/files/topbar-batterystate" "$ROOT/ui/topbar/BatteryState.qml" 644 || fail "Stage topbar-batterystate"
 # r41: the battery percentage's shared state and learner (one per engine, BatteryState.qml).
 put "$TMP/files/topbar-batteryhistory" "$ROOT/ui/topbar/BatteryHistory.js" 644 || fail "Stage topbar-batteryhistory"
-# r42: Sony's processing mark beside the Wi-Fi mark (the library, the network player's downloads).
+# r42: Sony's processing mark (the library being updated) beside the other status icons.
 put "$TMP/files/topbar-activity" "$ROOT/ui/topbar/ActivityMark.qml" 644 || fail "Stage topbar-activity"
 put "$TMP/files/topbar-headerlayout" "$ROOT/ui/topbar/HeaderLayout.js" 644 || fail "Stage topbar-headerlayout"
 put "$TMP/files/topbar-nativebatteryicon" "$ROOT/ui/topbar/NativeBatteryIcon.qml" 644 || fail "Stage topbar-nativebatteryicon"
@@ -635,11 +585,6 @@ put "$TMP/files/topbar-nativeglyph" "$ROOT/ui/topbar/NativeGlyph.qml" 644 || fai
 put "$TMP/files/topbar-playbackglyph" "$ROOT/ui/topbar/PlaybackGlyph.qml" 644 || fail "Stage topbar-playbackglyph"
 put "$TMP/files/topbar-rightcluster" "$ROOT/ui/topbar/RightCluster.qml" 644 || fail "Stage topbar-rightcluster"
 put "$TMP/files/topbar-speakerglyph" "$ROOT/ui/topbar/SpeakerGlyph.qml" 644 || fail "Stage topbar-speakerglyph"
-# r41: the DSEE HX / DSEE Ultimate logo beside the output badge while DSEE processes the track.
-put "$TMP/files/topbar-dseebadge" "$ROOT/ui/topbar/DseeBadge.qml" 644 || fail "Stage topbar-dseebadge"
-put "$TMP/files/topbar-dsee-hx" "$ROOT/ui/topbar/dsee-hx.png" 644 || fail "Stage topbar-dsee-hx"
-put "$TMP/files/topbar-dsee-ultimate" "$ROOT/ui/topbar/dsee-ultimate.png" 644 || fail "Stage topbar-dsee-ultimate"
-put "$TMP/files/topbar-dsee-ultimate-wide" "$ROOT/ui/topbar/dsee-ultimate-wide.png" 644 || fail "Stage topbar-dsee-ultimate-wide"
 put "$TMP/files/panel" "$ROOT/ui/PeqPanel.qml" 644 || fail "Stage panel"
 put "$TMP/files/queue-cache" "$ROOT/ui/QueueCache.js" 644 || fail "Stage queue-cache"
 put "$TMP/files/log-policy" "$PM/log-policy.sh" 644 || fail "Stage log-policy"
@@ -670,99 +615,26 @@ put "$TMP/files/keyboards-names" "$ROOT/ui/search/KeyboardNames.qml" 644 || fail
 "$BB" chmod 755 "$ROOT/ui/search/images" || fail "Search images directory permissions"
 put "$TMP/files/keyboards-globe" "$ROOT/ui/search/images/globe_normal.png" 644 || fail "Stage keyboards-globe"
 put "$TMP/files/keyboards-globe-pressed" "$ROOT/ui/search/images/globe_pressed.png" 644 || fail "Stage keyboards-globe-pressed"
-"$BB" mkdir -p "$ROOT/ui/btrx" || fail "Bluetooth receiver directory"
-"$BB" chmod 755 "$ROOT/ui/btrx" || fail "Bluetooth receiver directory permissions"
-put "$TMP/files/bt-panel" "$ROOT/ui/btrx/BtReceiverPanel.qml" 644 || fail "Stage bt-panel"
-put "$TMP/files/bt-button" "$ROOT/ui/btrx/TransportButton.qml" 644 || fail "Stage bt-button"
-put "$TMP/files/btrx" "$PM/btrx" 755 || fail "Stage btrx"
 put "$TMP/files/listsearch" "$PM/listsearch" 755 || fail "Stage listsearch"
 put "$TMP/files/zhuyin-tones" "$PM/zhuyin-tones.bin" 644 || fail "Stage zhuyin-tones"
-# NW-ZX300 port r14: Wi-Fi (wifid: setuid root, run by the player's group only).
-"$BB" mkdir -p "$PM/wifi" "$ROOT/ui/wifi" || fail "Wi-Fi directories"
-"$BB" chmod 755 "$PM/wifi" "$ROOT/ui/wifi" || fail "Wi-Fi directory permissions"
-put "$TMP/files/wifid" "$PM/wifid" 4750 0:100 || fail "Stage wifid"
-put "$TMP/files/wifi-mod-compat" "$PM/wifi/compat.ko" 644 || fail "Stage wifi-mod-compat"
-put "$TMP/files/wifi-mod-cfg80211" "$PM/wifi/cfg80211.ko" 644 || fail "Stage wifi-mod-cfg80211"
-put "$TMP/files/wifi-mod-wmt" "$PM/wifi/mtk_wmt_wifi_soc.ko" 644 || fail "Stage wifi-mod-wmt"
-put "$TMP/files/wifi-mod-wlan" "$PM/wifi/wlan_mt.ko" 644 || fail "Stage wifi-mod-wlan"
-put "$TMP/files/wifi-wpa-supplicant" "$PM/wifi/wpa_supplicant" 755 || fail "Stage wifi-wpa-supplicant"
-put "$TMP/files/wifi-wpa-cli" "$PM/wifi/wpa_cli" 755 || fail "Stage wifi-wpa-cli"
-put "$TMP/files/wifi-iw" "$PM/wifi/iw" 755 || fail "Stage wifi-iw"
-put "$TMP/files/wifi-dhcp" "$PM/wifi/dhcp.sh" 755 || fail "Stage wifi-dhcp"
-put "$TMP/files/wifi-state" "$ROOT/ui/wifi/WifiState.qml" 644 || fail "Stage wifi-state"
-put "$TMP/files/wifi-rows" "$ROOT/ui/wifi/WifiRows.qml" 644 || fail "Stage wifi-rows"
-put "$TMP/files/wifi-panel" "$ROOT/ui/wifi/WifiPanel.qml" 644 || fail "Stage wifi-panel"
-put "$TMP/files/topbar-wifiglyph" "$ROOT/ui/topbar/WifiGlyph.qml" 644 || fail "Stage topbar-wifiglyph"
-# NW-ZX300 port r16: the network player (netplayd runs as the player's own user).
-"$BB" mkdir -p "$ROOT/ui/net/images" || fail "Network player directories"
-"$BB" chmod 755 "$ROOT/ui/net" "$ROOT/ui/net/images" || fail "Network player directory permissions"
-put "$TMP/files/netplayd" "$PM/netplayd" 755 || fail "Stage netplayd"
-put "$TMP/files/net-state" "$ROOT/ui/net/NetState.qml" 644 || fail "Stage net-state"
-put "$TMP/files/net-home" "$ROOT/ui/net/NetHome.qml" 644 || fail "Stage net-home"
-put "$TMP/files/net-tiles" "$ROOT/ui/net/LibraryTiles.qml" 644 || fail "Stage net-tiles"
-put "$TMP/files/net-row" "$ROOT/ui/net/NetRow.qml" 644 || fail "Stage net-row"
-put "$TMP/files/net-nowbar" "$ROOT/ui/net/NowBar.qml" 644 || fail "Stage net-nowbar"
-put "$TMP/files/net-nowplaying" "$ROOT/ui/net/NowPlaying.qml" 644 || fail "Stage net-nowplaying"
-put "$TMP/files/net-music" "$ROOT/ui/net/MusicPanel.qml" 644 || fail "Stage net-music"
-put "$TMP/files/net-receiver" "$ROOT/ui/net/ReceiverPanel.qml" 644 || fail "Stage net-receiver"
-put "$TMP/files/net-img-music" "$ROOT/ui/net/images/net_music_normal.png" 644 || fail "Stage net-img-music"
-put "$TMP/files/net-img-music-pressed" "$ROOT/ui/net/images/net_music_pressed.png" 644 || fail "Stage net-img-music-pressed"
-put "$TMP/files/net-img-receiver" "$ROOT/ui/net/images/net_receiver_normal.png" 644 || fail "Stage net-img-receiver"
-put "$TMP/files/net-img-receiver-pressed" "$ROOT/ui/net/images/net_receiver_pressed.png" 644 || fail "Stage net-img-receiver-pressed"
-# NW-ZX300 port r19: YouTube sign-in: QuickJS-ng and yt-dlp's solver scripts for netplayd, the sign-in view.
-"$BB" mkdir -p "$PM/yt-solver" || fail "Solver directory"
-"$BB" chmod 755 "$PM/yt-solver" || fail "Solver directory permissions"
-put "$TMP/files/qjs" "$PM/qjs" 755 || fail "Stage qjs"
-put "$TMP/files/yt-solver-lib" "$PM/yt-solver/yt.solver.lib.min.js" 644 || fail "Stage yt-solver-lib"
-put "$TMP/files/yt-solver-core" "$PM/yt-solver/yt.solver.core.min.js" 644 || fail "Stage yt-solver-core"
-put "$TMP/files/net-signin" "$ROOT/ui/net/SignInView.qml" 644 || fail "Stage net-signin"
-# NW-ZX300 port r24: row options and Up next.
-put "$TMP/files/net-rowoptions" "$ROOT/ui/net/RowOptions.qml" 644 || fail "Stage net-rowoptions"
-put "$TMP/files/net-queue" "$ROOT/ui/net/QueueView.qml" 644 || fail "Stage net-queue"
-# NW-ZX300 port r26: sstrack (network player output through the Sony sound service).
-put "$TMP/files/sstrack" "$PM/sstrack" 755 || fail "Stage sstrack"
 # NW-ZX300 port r28: the hook the launcher preloads into the modified player.
 put "$TMP/files/apphook" "$PM/libpm_apphook.so" 644 || fail "Stage apphook"
-# NW-ZX300 port r36: DSEE Ultimate. The ZX500's engine and model first, then the shim the
-# hagodaemon wrapper preloads into SoundServiceFw (it falls back to Sony's DSEE HX without them).
-put "$TMP/files/dsee-engine" "$PM/dsee/audio.primary.icx1295.so" 644 || fail "Stage dsee-engine"
-put "$TMP/files/dsee-model" "$PM/dsee/DseeAi.bin" 644 || fail "Stage dsee-model"
+# Nextman Lite: no DSEE. The shim the hagodaemon wrapper preloads into SoundServiceFw refuses Sony's
+# DSEE HX every track (native/dseeoff.cpp; its row in Sound Settings is hidden).
 put "$TMP/files/dsee" "$ROOT/preload/SoundServiceFw.so" 644 || fail "Stage dsee"
-# Its switch in Settings > Sound, and the DSEE HX screens relabelled while it is on.
-put "$TMP/files/dsee-state" "$ROOT/ui/dsee/DseeState.qml" 644 || fail "Stage dsee-state"
-put "$TMP/files/dsee-row" "$ROOT/ui/dsee/DseeRow.qml" 644 || fail "Stage dsee-row"
-put "$TMP/files/dsee-page" "$ROOT/ui/dsee/DseePage.qml" 644 || fail "Stage dsee-page"
-put "$TMP/files/dsee-text" "$ROOT/ui/dsee/DseeText.js" 644 || fail "Stage dsee-text"
+# Awake while a computer is connected (r27's, from netplayd before): preloaded by the hagodaemon
+# wrapper into Sony's USB system daemon, UsbMgrServiceFw (native/usbawake.cpp).
+put "$TMP/files/usb-awake" "$ROOT/preload/UsbMgrServiceFw.so" 644 || fail "Stage usb-awake"
 # NW-ZX300 port r36: Patchman's text in Sony's language (English, Traditional Chinese, Japanese).
 put "$TMP/files/i18n-tr" "$ROOT/ui/i18n/Tr.js" 644 || fail "Stage i18n-tr"
 put "$TMP/files/i18n-patchman" "$ROOT/ui/i18n/PatchmanText.js" 644 || fail "Stage i18n-patchman"
-put "$TMP/files/wifi-text" "$ROOT/ui/wifi/WifiText.js" 644 || fail "Stage wifi-text"
-put "$TMP/files/net-text" "$ROOT/ui/net/NetText.js" 644 || fail "Stage net-text"
-# NW-ZX300 port r41 packages what r39 and r40 installed on the player file by file.
-# r39: Now Playing as Sony's player screen (swipes, level meter, loading mark, shuffle and repeat),
-# Favorites, the mini bar and the power menu; pmlevel feeds the meter (netplayd starts it).
-put "$TMP/files/net-swipe" "$ROOT/ui/net/Swipe.js" 644 || fail "Stage net-swipe"
-put "$TMP/files/net-swipe-area" "$ROOT/ui/net/SwipeArea.qml" 644 || fail "Stage net-swipe-area"
-put "$TMP/files/net-favorites" "$ROOT/ui/net/FavoritesView.qml" 644 || fail "Stage net-favorites"
-put "$TMP/files/net-meter" "$ROOT/ui/net/DigitalMeter.qml" 644 || fail "Stage net-meter"
-put "$TMP/files/net-loading" "$ROOT/ui/net/NetLoadingMark.qml" 644 || fail "Stage net-loading"
-put "$TMP/files/net-minibar" "$ROOT/ui/net/NetMiniBar.qml" 644 || fail "Stage net-minibar"
-put "$TMP/files/net-shuffle" "$ROOT/ui/net/NetShuffleButton.qml" 644 || fail "Stage net-shuffle"
-put "$TMP/files/net-repeat" "$ROOT/ui/net/NetRepeatButton.qml" 644 || fail "Stage net-repeat"
-put "$TMP/files/net-powermenu" "$ROOT/ui/net/PowerMenu.qml" 644 || fail "Stage net-powermenu"
-put "$TMP/files/net-spectrum" "$ROOT/ui/net/SpectrumView.qml" 644 || fail "Stage net-spectrum"
-put "$TMP/files/net-spectrum-js" "$ROOT/ui/net/Spectrum.js" 644 || fail "Stage net-spectrum-js"
-put "$TMP/files/pmlevel" "$PM/pmlevel" 755 || fail "Stage pmlevel"
+# r42: the power menu (Restart, Power off), loaded by Sony's main window over its dialog layer.
+"$BB" mkdir -p "$ROOT/ui/power" || fail "Power menu directory"
+"$BB" chmod 755 "$ROOT/ui/power" || fail "Power menu directory permissions"
+put "$TMP/files/power-menu" "$ROOT/ui/power/PowerMenu.qml" 644 || fail "Stage power-menu"
+put "$TMP/files/power-text" "$ROOT/ui/power/PowerText.js" 644 || fail "Stage power-text"
 # r42: pmsplash, which makes the Nextman boot splash from Walkman One's own LOGO partition (below).
 put "$TMP/files/pmsplash" "$PM/pmsplash" 755 || fail "Stage pmsplash"
-# r40: Wi-Fi needed on the network pages, the 5 GHz mark, Bluetooth sound effects and the
-# DSEE / DC Phase pages greyed on Bluetooth.
-put "$TMP/files/net-nowifi" "$ROOT/ui/net/NetNoWifi.qml" 644 || fail "Stage net-nowifi"
-put "$TMP/files/net-img-wifi-large" "$ROOT/ui/net/images/net_wifi_large.png" 644 || fail "Stage net-img-wifi-large"
-put "$TMP/files/wifi-fivemark" "$ROOT/ui/wifi/WifiFiveMark.qml" 644 || fail "Stage wifi-fivemark"
-put "$TMP/files/dsee-bt-effects" "$ROOT/ui/dsee/BtEffectsRow.qml" 644 || fail "Stage dsee-bt-effects"
-put "$TMP/files/dsee-bt-state" "$ROOT/ui/dsee/BtState.qml" 644 || fail "Stage dsee-bt-state"
-put "$TMP/files/dsee-bt-unavailable" "$ROOT/ui/dsee/BtUnavailable.qml" 644 || fail "Stage dsee-bt-unavailable"
 # r40: llusbdac, the USB DAC path (its loader setuid root, run by the player's group only), and
 # the USB DAC screen's parts.
 put "$TMP/files/llusbdac" "$PM/llusbdac" 4750 0:100 || fail "Stage llusbdac"
@@ -795,29 +667,49 @@ put "$TMP/files/info-text" "$ROOT/ui/info/InfoText.js" 644 || fail "Stage info-t
 put "$TMP/files/info-version" "$ROOT/ui/info/InfoVersion.js" 644 || fail "Stage info-version"
 put "$TMP/files/info-art" "$ROOT/ui/info/images/zx300_line.png" 644 || fail "Stage info-art"
 put "$TMP/files/info-wordmark" "$ROOT/ui/info/images/nextman_wordmark.png" 644 || fail "Stage info-wordmark"
+# Nextman Lite over Nextman: what Nextman installed that Lite does not have goes, the setuid Wi-Fi daemon,
+# the ZX500's DSEE files, the saved Wi-Fi networks (their passwords) and the YouTube sign-in included.
+for f in wifid netplayd qjs btrx sstrack pmlevel; do "$BB" rm -f "$PM/$f"; done
+"$BB" rm -rf "$PM/wifi" "$PM/yt-solver" "$PM/dsee" "$ROOT/ui/net" "$ROOT/ui/wifi" "$ROOT/ui/dsee" "$ROOT/ui/btrx" /data/sony-peq/wifi /contents/.nextman-cache
+"$BB" rm -f "$ROOT/ui/topbar/DseeBadge.qml" "$ROOT/ui/topbar/WifiGlyph.qml" "$ROOT/ui/topbar"/dsee-*.png
+"$BB" rm -rf "$STATE/runtime/youtube-session" "$STATE/runtime/youtube-session.tmp" "$STATE/runtime/yt-player" "$STATE/runtime/ytm-library.json" "$STATE/runtime/ytm-library.json.tmp"
+"$BB" rm -f "$STATE/runtime/net-home.json" "$STATE/runtime/net-home.json.tmp" "$STATE/runtime/netplay.conf" "$STATE/runtime/home-tiles.json" "$STATE/runtime/dsee-ultimate.txt" "$STATE/runtime/bt-effects.txt" "$STATE/runtime/btrx.json" "$STATE/runtime/btrx.lock"
 # A reinstall lets the loader try again after a load that did not finish (llusbdac.failed blocks it until then).
 "$BB" rm -f "$STATE/llusbdac.failed" "$STATE/llusbdac.loading" || echo "WARN: llusbdac load marks not cleared"
 # r40: Sony's screen table gains SettingTop on its player's eight sound pages, so Settings opens from
-# them directly. Only Sony's own table is edited (owner and mode kept); Sony's copy stays as .pm-orig
-# for remove.sh. Any other table is left alone, and NetHome goes through the player screen instead.
+# them directly; Lite: and DSEE HX's slots show DC Phase Linearizer. Only Sony's own table is edited
+# (owner and mode kept): Sony's copy stays as .pm-orig for remove.sh; over an older edit of it
+# (Nextman's, or the first Lite build's) Lite's is made from that copy. Any other table is left alone.
 put "$TMP/files/screen-settings-sed" "$PM/ScreenSettings-settingtop.sed" 644 || fail "Stage screen-settings-sed"
 SCREENS=$BIN/ScreenSettings.json
 SCREENS_SONY=c090631ef9e333dfbab65717969316804380cb01253ec36b9bc0566249c4cc57
-SCREENS_PM=2e5d73b290741298d287f8baba481716db794639c4a066f8ecf170fb5525574d
+SCREENS_NEXTMAN=2e5d73b290741298d287f8baba481716db794639c4a066f8ecf170fb5525574d
+SCREENS_LITE1=758f97c951b0156d5d97e9000660f7099a3227a1e63d52b6dd1c4ee20bbdf46f
+SCREENS_PM=240ed23943840c562779cd55158b354dcd8481f0847c4e6c6f486eb875fcc7df
+SCREENS_FROM=
 if hash_is "$SCREENS" "$SCREENS_SONY"; then
-    if { hash_is "$SCREENS.pm-orig" "$SCREENS_SONY" || "$BB" cp -p "$SCREENS" "$SCREENS.pm-orig"; } &&
-       "$BB" cp -p "$SCREENS" "$SCREENS.peq-tmp" &&
-       "$BB" sed -f "$PM/ScreenSettings-settingtop.sed" "$SCREENS" > "$SCREENS.peq-tmp" &&
+    if hash_is "$SCREENS.pm-orig" "$SCREENS_SONY" || "$BB" cp -p "$SCREENS" "$SCREENS.pm-orig"; then
+        SCREENS_FROM=$SCREENS
+    else
+        echo "WARN: Sony's screen table not backed up"
+    fi
+elif { hash_is "$SCREENS" "$SCREENS_NEXTMAN" || hash_is "$SCREENS" "$SCREENS_LITE1"; } &&
+     hash_is "$SCREENS.pm-orig" "$SCREENS_SONY"; then
+    SCREENS_FROM=$SCREENS.pm-orig
+fi
+if [ -n "$SCREENS_FROM" ]; then
+    if "$BB" cp -p "$SCREENS" "$SCREENS.peq-tmp" &&
+       "$BB" sed -f "$PM/ScreenSettings-settingtop.sed" "$SCREENS_FROM" > "$SCREENS.peq-tmp" &&
        hash_is "$SCREENS.peq-tmp" "$SCREENS_PM" &&
        "$BB" mv -f "$SCREENS.peq-tmp" "$SCREENS"; then
-        echo "screens: Settings added to the player's sound pages"
+        echo "screens: Settings on the player's sound pages, DC Phase Linearizer in DSEE HX's place"
     else
         "$BB" rm -f "$SCREENS.peq-tmp"
-        echo "WARN: Sony's screen table left unchanged"
+        echo "WARN: screen table left unchanged"
     fi
 elif hash_is "$SCREENS" "$SCREENS_PM"; then
-    echo "screens: Settings already on the player's sound pages"
-else
+    echo "screens: already Nextman Lite's"
+elif ! hash_is "$SCREENS" "$SCREENS_SONY"; then
     echo "WARN: unknown screen table left unchanged"
 fi
 put "$TMP/files/player" "$BIN/HgrmMediaPlayerApp.album-test" 755 || fail "Stage player"
@@ -838,10 +730,6 @@ if [ ! -e "$STATE/runtime/cassette-enabled.txt" ]; then
     echo off > "$STATE/runtime/cassette-enabled.txt" || fail "Default cassette selection"
 fi
 "$BB" chmod 666 "$STATE/runtime/cassette-enabled.txt" || fail "Cassette preference permissions"
-if [ ! -e "$STATE/runtime/dsee-ultimate.txt" ]; then
-    echo 1 > "$STATE/runtime/dsee-ultimate.txt" || fail "Default DSEE Ultimate selection"
-fi
-"$BB" chmod 666 "$STATE/runtime/dsee-ultimate.txt" || fail "DSEE Ultimate preference permissions"
 
 if [ "$("$BB" cat "$STATE/confirmed" 2>/dev/null)" = "$BUILD_ID" ] && [ ! -f "$STATE/off" ]; then
     echo "Preserved verified PEQ backend state"
@@ -855,7 +743,7 @@ put "$TMP/files/boot" "$BOOT" 755 || fail "Recovery hook activation"
 put "$TMP/files/wrapper" "$BIN/hagodaemon" 755 0:2000 || fail "Audio dispatcher activation"
 put "$TMP/config" "$CFG" 644 || fail "Player config activation"
 "$BB" sha256sum "$CFG" | "$BB" cut -d' ' -f1 > "$PM/installed-config.sha256" || fail "Installed config receipt"
-echo "Patchman v1.5.1 (NW-ZX300 port r42)" > "$PM/version.txt" || fail "Version receipt"
+echo "Nextman Lite, Patchman v1.5.1 (NW-ZX300 port r42-lite1)" > "$PM/version.txt" || fail "Version receipt"
 MUTATED=0
 BACKEND_SNAPSHOT=0
 for f in $BACKEND_FILES; do "$BB" rm -f "$ROOT/$f.peq-before" || echo "WARN: could not remove $ROOT/$f.peq-before"; done

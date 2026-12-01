@@ -1,6 +1,6 @@
 """Regenerate every NW-ZX300 hash pin from this tree.
 
-    python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee DIR [--check] [--no-build]
+    python3 source/tools/pin-zx300.py Patchman_NW-A55.zip [--zx500-dsee DIR] [--check] [--no-build]
 
 Run it after anything under targets/nw-zx300/ui, bin or patches changes (a QML fix,
 a rebuilt binary, new make-patches.py output). From the files as they are now it
@@ -153,7 +153,7 @@ def install_pins(text, order, payload, bundle, floors):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('upstream_zip')
-    ap.add_argument('--zx500-dsee', required=True, help='folder written by tools/zx500-dsee.py')
+    ap.add_argument('--zx500-dsee', help='folder written by tools/zx500-dsee.py (only for $ZX500 members; Nextman Lite has none)')
     ap.add_argument('--check', action='store_true', help='report stale pins, change nothing')
     ap.add_argument('--no-build', action='store_true', help='skip the build-zx300.py run')
     a = ap.parse_args()
@@ -213,8 +213,8 @@ def main():
         return
     sys.stdout.flush()   # keep our lines before the build's
     with tempfile.TemporaryDirectory() as out:
-        r = subprocess.run([sys.executable, '-I', str(HERE / 'tools/build-zx300.py'), a.upstream_zip, out,
-                            '--zx500-dsee', a.zx500_dsee])
+        r = subprocess.run([sys.executable, '-I', str(HERE / 'tools/build-zx300.py'), a.upstream_zip, out]
+                           + (['--zx500-dsee', a.zx500_dsee] if a.zx500_dsee else []))
     check(r.returncode == 0, 'build-zx300.py did not pass with the new pins')
 
 

@@ -96,7 +96,13 @@ require_space() {
     [ "$FREE_KIB" -ge "$2" ] || fail "Insufficient space on $1; need ${2}KiB, available ${FREE_KIB}KiB"
 }
 
+known_usbawake() {
+  hash_is "$1" "09bd3a92caf2a22f8ad837f7aa4c8c2c1e9ea948baf7e664d93c4f010c1f9a1e" && return 0
+  return 1
+}
+
 known_dsee() {
+  hash_is "$1" "5cba8c8637024d948bf0380c34218f250d86355f155961997deeda6b6a8e43b5" && return 0
   hash_is "$1" "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1" && return 0
   hash_is "$1" "37ddf30c036ae5c29a16ea04fc2e0e37039aa9f4f3b85a5f06382b2789901ce8" && return 0
   hash_is "$1" "0248912bdddbdd1653f3709d290f2df882e26cc0c4e791eaeac5fa5d935b2b5d" && return 0
@@ -116,6 +122,11 @@ known_wrapper() {
 }
 
 known_player() {
+  hash_is "$1" "d6fe8ecb83cb5fafd638ce05abaace86c42cf63d60afdc3582800458a16da4d7" && return 0
+  hash_is "$1" "d74f797acf0dab7f6646b78d79b773d3742368ff5fbb7725c79042523215b486" && return 0
+  hash_is "$1" "95061e2d72053df19e6ed45f87c1d5b6694f1b9a70e0e54c6984f4be54d2c2e7" && return 0
+  hash_is "$1" "01a3c3a09dc0827bf5f9f45b4437d8477995862c2577a00bad859f8733cd9a12" && return 0
+  hash_is "$1" "5d50aca00fb4bb9af5aed33411ccac445cd758e5ac0e412457a90d85b71f8118" && return 0
   hash_is "$1" "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac" && return 0
   hash_is "$1" "b6e7d5c59401f03ecab57ef44d4206b3f02f4699a3fe13421da0c48cb8d2fd64" && return 0
   hash_is "$1" "a464d03a3501f73ebc70abb6bc19b34f787b87d57bf4a0ccb24e96f9929ab6eb" && return 0
@@ -162,6 +173,7 @@ known_player() {
   hash_is "$1" "04d9e3700173bbd92714318134dc955a1f8c949cf2613717d32d415da53ae7aa" || hash_is "$1" "0bacf756d34d7eae98ca2095ebb6be62150fc2747b6611c31a834478ae362967" || hash_is "$1" "171749afa0a1fba5252e15d308c47602110dfe19ccbc15d389204e215e27bdf9" || hash_is "$1" "18a0715d6f52c4b672679fe455fdfb2477891f9b474e04c955bca93d032153b1" || hash_is "$1" "27346894f118ff80aad15d154e6782862642a71856eea4d7989eb0bf6b00a9ce" || hash_is "$1" "2866d06db0208eafa78ee63bd0d057d1a1b7bb1e7f35a2615bc00124e4488328" || hash_is "$1" "3bfb9cd2e1c19d0cc6b9b4be3340b0f97408d80cafd3eaaa550a5f41f5c26920" || hash_is "$1" "3faa9c835e4d4a0ef5122863fa180b4f3e907b2e64f62ca1deb7b1080a0291a4" || hash_is "$1" "44d65f50b296d341bcb1f952aa5df5c5749c1ba2f32f3ea7b971252b1d3d5b25" || hash_is "$1" "46356ff807d28bce13f91b9d632d3dc36b0e968cd8a672f329e9741b2eaf29da" || hash_is "$1" "4e655e4dc5639dc1fcbad0e8f5162f4ea2b022105464c7a67ea05ceb9b275525" || hash_is "$1" "53efcd59b471600d11c9740c3b1cc851232e10cefa663cedb017438388bcbaed" || hash_is "$1" "5fcc8d9e0feffc47cf475ad9140eda7b3618f78a4adec45c91d13de453a13e78" || hash_is "$1" "66fa72c8462a3b811ff47aef07c35e04a9a03d890e0049406c62e33cb7ebfd5f" || hash_is "$1" "6cf14803937b0a6288edb5051206d0055b83d7edbc12a30e27437ea073f96aad" || hash_is "$1" "6d92e5ab8977baab9cc2c1e8662555b070fdf4a00e2895cd28bc72fc230823a0" || hash_is "$1" "7d869a20c43e39c838caf31b231081df26a6483e51e0c1cbb37c0862a7877b26" || hash_is "$1" "8b5ce95fca8800d4883b9d34b8deed75ad48496e41a4af9d9114a6f038c321e3" || hash_is "$1" "9435227e4f1d86c2e7a4f05c82743836e60be7da8031610b0a74f7e9b026e69d" || hash_is "$1" "9d5c669c6a252529cc1fc95033d55228668d2d8b7269e803e8f3aebb885f1a6a" || hash_is "$1" "af584f917ac0c8b8846a42bfda4fb9735b46fb2e88051ae5da2cfaa21a851eb0" || hash_is "$1" "b6749522f599dc6d618a2af38aba5899dccb11eda1a6cbb19d5759c6194364e6" || hash_is "$1" "c1af5405f827f20c63f52673edf89f435f9d3b51d26df56e29d910ce2a6677b7" || hash_is "$1" "c866867bb5cc7108507f74b982320842f5f8d0264ba4c506d30de18b1363360f" || hash_is "$1" "ca619c7c2bdcf04ee767b9854be641d999699e3eaac9155509eef8c848a8b867" || hash_is "$1" "d3d35c411c3e461c2844e9d1f0308fcc34584faa8cf8753bef7ff24ca8e58f85" || hash_is "$1" "d44c39f1667673547b01c9d3f96943e7602c8abaee2acffae28d4452a2a29b04" || hash_is "$1" "e2290c55ed4d1bb844ff40353fda7b1d87b3b1678a9585beba2796ce4660f70a" || hash_is "$1" "e23f768be43f4bb2e8a164184198904bf5cc81d0a7fc05647e4fb116c7abd92a" || hash_is "$1" "ed2dcbb244c44e651f454dded96a62c6cf5f436f7205fa203eea42c2a7a30a31"
 }
 known_launcher() {
+  hash_is "$1" "f72e6ef86a8f6d8e7e1dd577748d738522ff3afad55e48567658adb55378667e" && return 0
   hash_is "$1" "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac" && return 0
   hash_is "$1" "ec966ab061a815c4d078a1c11015f1e3e49ecc695bceba251f903ef1084fc5df" && return 0
   hash_is "$1" "33ebff4a59df3d754536e2829301d58fdfad560423b0ff964a3e18add8685c6b" && return 0
@@ -195,7 +207,7 @@ zx300_preflight() {
 }
 # END ZX300 PREFLIGHT
 exec >>/contents/Patchman-remove.log 2>&1
-echo "Patchman remover - restore Walkman One (NW-ZX300 port r42)"
+echo "Nextman Lite remover - restore Walkman One (NW-ZX300 port r42-lite1)"
 PM=/system/vendor/patchman
 CFG=$BIN/HgrmMediaPlayerApp.appcfg
 # r41: Sony's update screen, as in install.sh: fwpchk fills the bar to 10% while it checks this
@@ -277,9 +289,13 @@ put "$PM/backup/bootswitcher.sh" "$BOOT" 755 || fail "Restore native boot"
 progress 95
 # r36: Sony's daemon preloads nothing; DSEE Ultimate's preload file goes too (its engine files stay, inert).
 if known_dsee "$ROOT/preload/SoundServiceFw.so"; then "$BB" rm -f "$ROOT/preload/SoundServiceFw.so"; fi
-# r41: Sony's screen table as it was, only when it is Patchman's edit of Sony's own table.
+if known_usbawake "$ROOT/preload/UsbMgrServiceFw.so"; then "$BB" rm -f "$ROOT/preload/UsbMgrServiceFw.so"; fi
+# r41: Sony's screen table as it was, only when it is Patchman's edit of Sony's own table
+# (Nextman's, or Nextman Lite's: the first build's, or this one's).
 SCREENS=$BIN/ScreenSettings.json
-if hash_is "$SCREENS" 2e5d73b290741298d287f8baba481716db794639c4a066f8ecf170fb5525574d &&
+if { hash_is "$SCREENS" 2e5d73b290741298d287f8baba481716db794639c4a066f8ecf170fb5525574d ||
+     hash_is "$SCREENS" 758f97c951b0156d5d97e9000660f7099a3227a1e63d52b6dd1c4ee20bbdf46f ||
+     hash_is "$SCREENS" 240ed23943840c562779cd55158b354dcd8481f0847c4e6c6f486eb875fcc7df; } &&
    hash_is "$SCREENS.pm-orig" c090631ef9e333dfbab65717969316804380cb01253ec36b9bc0566249c4cc57; then
     "$BB" mv -f "$SCREENS.pm-orig" "$SCREENS" || echo "WARN: Sony's screen table not restored"
 fi

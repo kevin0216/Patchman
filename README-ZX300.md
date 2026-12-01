@@ -1,97 +1,44 @@
-# Nextman for NW-ZX300
+# Nextman Lite for NW-ZX300
 
-**Nextman for the Sony NW-ZX300 / NW-ZX300A with Walkman One for ZX300**, based on Patchman v1.5.1.
+**Nextman Lite** is the lighter Nextman for the Sony NW-ZX300 / NW-ZX300A with Walkman One for
+ZX300, made for performance and battery. It is Nextman (based on Patchman v1.5.1, internal
+revision r42) without:
+
+- **the network player**: no YouTube Music, no DLNA receiver, no network tiles on Home;
+- **Wi-Fi**: no Wi-Fi in Settings or the status bar;
+- **DSEE**: no DSEE Ultimate, and Sony's own DSEE HX never runs (its row in Sound Settings and its
+  page among the player's sound pages are hidden; a small library in Sony's sound service declines
+  DSEE HX for every track);
+- **Bluetooth**: switched off from the Walkman's start; Sony's Bluetooth category in Settings, the
+  quick Bluetooth button, the Bluetooth Receiver icon on Home and the Bluetooth receiver panel
+  Nextman added are hidden;
+- **NFC**: switched off the same way; its switch, in Sony's Bluetooth category, is hidden with it.
+
+Everything else is Nextman's: Patchman v1.5.1's features (album total time and Play button,
+Parametric EQ, Sorting Options and album years, artist photos, Queue Remaining, Audio Path, Go to
+Album / Album Artist, the top bar with battery percentage, the cassette screen), search with the
+keyboards and Zhuyin, the self-calibrating battery percentage, the low-latency USB DAC, smoother
+lists and swipes, album pictures kept between visits, the power menu, Device information, the boot
+splash, the CPU boost while you touch the screen, and staying awake while a computer is connected
+(now from inside Sony's own USB service). The status bar reads less: no network
+player, Wi-Fi or DSEE state.
+
+Installed over Nextman, Nextman Lite removes what Lite does not have: the network player,
+QuickJS and its scripts, Wi-Fi (its daemon, drivers and your saved Wi-Fi networks), the DSEE
+Ultimate files, the Bluetooth receiver helper, your YouTube sign-in and the song cache.
+
 Its version is the build's date and time (YYYY.MM.DD.HHMM), shown by the installer and in
-Settings ▸ Device information. The rNN numbers below are the port's internal revisions (this
-package is r41).
+Settings ▸ Device information ("Lite · by Kevinowo" beside the wordmark). Its internal revision is
+r42-lite1. The rNN notes below are Nextman's.
 
-This is a port of [Patchman v1.5.1-stable](https://github.com/farukuruc/Patchman/releases/tag/v1.5.1)
-from the NW-A55. You get the same features: album total time and Play button,
-Parametric EQ, Sorting Options and album years, artist photos, Queue Remaining,
-Audio Path, Go to Album / Album Artist, the shared top bar with battery
-percentage, and the optional cassette screen. The main [README](README.md)
-describes each feature. This page covers only what is different on the ZX300.
-
-> **Status:** r12 is installed and running on an NW-ZX300 with Walkman One for
-> ZX300 and Wampy, including the Zhuyin keyboard for search, Sony's high-gain
-> volume mark and the BALANCED layout. r13 makes the Zhuyin keyboard's
-> candidates follow the tone you type. r14 adds [Wi-Fi](#wi-fi-r14) in Settings,
-> Sony's Wi-Fi icon in the top bar, and FULL inside the battery icon; it is
-> installed on the player but not yet seen on screen. r15 makes
-> [turning Wi-Fi off and on again](#wi-fi-r14) more robust. r16 adds the
-> [network player](#network-player-r16) on Home (YouTube Music and a DLNA
-> receiver) and [top-bar refinements](#top-bar-and-battery-r16); r16 is installed
-> (the top bar and Home tiles seen on the player, DLNA played; the YouTube Music
-> and DLNA pages did not open). r17 opens them over the whole window, as the
-> keyboards are (installed: the YouTube Music page and Now Playing seen on the
-> player), and writes the format as Sony's status bar does. r18 finds Sony's
-> player window when it is needed (r16/r17 kept Sony's hidden start-up window, so
-> pausing Sony's player for the network player could not work), closes the page
-> when Sony leaves Home (in r17 it stayed over Now Playing and everything else)
-> and takes Sony's Back button for the page while it is open, drops the duration
-> YouTube's search rows end with from the album line, and wraps YouTube's refusal
-> message (installed: Back and leaving Home checked on the player). r19 adds
-> [signing in to YouTube](#signing-in-to-youtube-r19) from a phone or computer
-> (installed: signing in worked; songs were refused with "The page needs to be
-> reloaded"). r20 makes signed-in songs play and keeps the solver from crowding
-> out Sony's player (installed: its memory check refused every song). r21 runs the
-> solver from precompiled bytecode (about 8 MB and half a second a song instead
-> of 51 MB and five seconds; installed: the first song stayed on Loading, because
-> the memory killer also stopped the network player). r22 keeps the network player
-> out of the killer's way, restarts it if it is ever stopped, and compiles in the
-> background after start-up. r23 starts Sony's own player when the
-> [HOLD switch](#starting-sonys-own-player-r23) is on at start-up, instead of when
-> USB is connected (installed: Patchman starts with USB connected and HOLD off). r24
-> adds [Recently played, Favorites, search history, Up next](#your-lists-and-the-queue-r24)
-> and fixes Back, Options and sleep on the YouTube Music page (installed: playback still stalled
-> with the screen off, and Options hid the page). r25 plays through the codec's normal output
-> path, opens Sony's dialogs over the page, makes go-to-player work on every screen, and adds
-> drag-down to close Now Playing (installed: screen-off playback checked on the player). r26
-> plays through Sony's own sound processing (DSEE HX, EQ, effects) when Sony's player is not
-> holding it (installed: Sony's app opens its player paused at start-up and keeps the music
-> track, so this rarely applies yet). r27 keeps the Walkman awake while a computer is connected,
-> so USB (adb, mass storage) no longer drops when the screen goes off (installed: checked with
-> the screen off). r28 and r29 made Sony's player step aside while the network player played
-> and gave it the side buttons (installed: the side buttons worked, but stepping aside made
-> Sony's app update its database on every switch, which looped). r30 kept the side buttons and
-> dropped the stepping aside (installed). r31 makes Sony's player step aside the way Sony's app
-> does during its own database update, so Sony's sound processing applies to YouTube Music and
-> DLNA again, without database updates (installed: a resume after a pause sometimes fell back
-> to the headphone output). r32 suspends Sony's player before every start (installed: DSEE HX
-> confirmed by ear). r33 cuts the last song off cleanly on a skip or seek, makes Now Playing answer
-> a tap at once, adds shuffle and repeat, and lays out Up next as Sony's playing list (installed:
-> checked on the player; the shuffle and repeat images were another of Sony's sets and the list's
-> title showed a string number). r34 titled the list "Up next" (installed; its shuffle and repeat
-> images were still Sony's older set). r35 draws them as Patchman draws them on Sony's player
-> screen. r36 adds [DSEE Ultimate](#dsee-ultimate-r36), the NW-ZX500's AI upscaling, with its
-> switch in Settings, and shows Patchman in [English, Traditional Chinese and Japanese](#languages-r36)
-> (installed: the DSEE Ultimate row and screens, the sound and the Traditional Chinese text checked
-> on the player; turning it off did not bring Sony's DSEE HX page back, v1.5.1's Settings rows stayed
-> in English, and the row's description ran off the screen). r37 fixes those three (installed: all
-> three checked on the player). r38 fixes the screen that stayed black after going off while the
-> [network player](#network-player-r16) played (the fixed hook tested on the player; r38 installed).
-> r39 makes the network player's [Now Playing work like Sony's player screen](#now-playing-like-sonys-player-r39):
-> swipes for Up next and Favorites, Up next reordered by drag and drop, a digital level meter after
-> Sony's sound processing, three-dot options on each row, Sony's option menu, and Sony's sound
-> settings and mini player with Sony's own slides, and Sony's navigation bar at its own 72 px again
-> (each change installed and checked on the player).
-> r40 puts the BLUETOOTH label above the format text, keeps DSEE Ultimate off hi-res tracks, and adds
-> [Bluetooth sound effects](#bluetooth-sound-effects-r40), [5 GHz Wi-Fi beside Bluetooth](#wi-fi-beside-bluetooth-r40)
-> and the [low-latency USB DAC](#usb-dac-low-latency-r40) (installed on the player file by file and checked there).
-> r41 is the first package with r39's and r40's changes, which were installed on the player by hand
-> (see [Package](#package-r41)); it builds every program Patchman compiles for the ZX300's own
-> [Cortex-A7](#cortex-a7-builds-r41), and makes [lists and swipes smoother](#touch-and-scrolling-r41)
-> (installed clean on the player and running; the rest is not yet checked there, see
-> [What has and has not been checked](#what-has-and-has-not-been-checked)).
-> r2 adds the
-> [ZX300 top bar](#zx300-top-bar-r2) changes; r3 adds [search](#search-r3-r5) and a
-> [steadier battery percentage](#battery-percentage-r3); r4 adds
-> [Now Playing for the Bluetooth receiver](#bluetooth-receiver-r4-r5); r5 makes
-> search use Sony's own library search and fixes the Bluetooth helper, which
-> in r4 could not reach Sony's Bluetooth service; r6 draws search results with
-> Sony's own list rows and gives the receiver panel Sony's Now Playing controls.
-> Keep your music and `CFW` folder backed up, and read `Patchman-install.log`
-> after installing.
+> **Status (r42-lite1, 2026.12.01.1333):** built and checked on the computer (the preflight's 33
+> checks) and installed on the player: the sound pages go round without DSEE HX (four dots), Home has
+> no Bluetooth Receiver icon, the Walkman stays on USB with the screen off, and Bluetooth and NFC are
+> looked at from the player's start (switching them off at start was not exercised: both were already
+> off). Not tried: the USB DAC mode's sound pages. Sony's Bluetooth and NFC services still run, idle: Sony restarts the
+> Walkman when one of its services stays stopped, so Lite switches them off with Sony's own switches
+> instead. Turning Sony's logging down is not in this build yet. Nextman does not know Lite's edit of
+> Sony's screen table: to go back to Nextman, remove Lite first.
 
 ## Why the A55 build works on a ZX300
 
@@ -123,8 +70,6 @@ The ZX300 port changes only:
 - **Search** (r3, r5): a search bar on four library lists. See [Search](#search-r3-r5).
 - **Battery percentage** (r3): filtered instead of shown raw. See
   [Battery percentage](#battery-percentage-r3).
-- **Bluetooth receiver** (r4, r5): the phone's track, playback controls and volume
-  on Sony's receiver screen. See [Bluetooth receiver](#bluetooth-receiver-r4-r5).
 - **v1.5.1's own programs** (r41): the PEQ backend and the album-year helpers, from the same
   sources, compiled for the ZX300's Cortex-A7. See [Cortex-A7 builds](#cortex-a7-builds-r41).
 - **The package names** shown by Sony's update tool.
@@ -136,7 +81,7 @@ The ZX300 port changes only:
 | --- | --- |
 | Sony's **volume bar** is back along the top edge | Patchman v1.5.1 hides it. It shows when Volume Display is set to the numeric style, as in Sony's firmware. |
 | With the **4.4 mm balanced** jack, the **BALANCED** badge sits on the first row and the audio format text on the second | The A55 has no balanced jack, so v1.5.1 placed the format text where Sony draws the badge, and the two overlapped. The badge is shown at 75% so both rows fit under the volume bar. With the 3.5 mm jack the format text stays on one row. Without format text (nothing playing), the badge keeps Sony's own position and size (r11). |
-| Over **Bluetooth** (or USB audio), Sony's **BLUETOOTH** (**USB AUDIO**) label sits on the first row and the format text on the second, as the BALANCED badge does (r40) | Sony draws the label in the badge's place, so it took the left of the row beside the format text. Without format text, the label keeps Sony's own position and size. |
+| Over USB audio, Sony's **USB AUDIO** label sits on the first row and the format text on the second, as the BALANCED badge does (r40) | Sony draws the label in the badge's place, so it took the left of the row beside the format text. Without format text, the label keeps Sony's own position and size. |
 | At **high gain** (4.4 mm balanced), the volume shows Sony's high-gain mark instead of the speaker (r11) | As Sony's own status bar does; v1.5.1's top bar always drew the speaker. |
 | The **play/pause** status icon is drawn at Sony's own size | It was enlarged to 22 px. It is 18 px now, close to the height of the volume digits. |
 | The **battery** is Patchman v1.5's battery icon again (r9): a battery outline with a white fill and the percentage inside; the charging mark and FULL sit beside it. Since r10 it is a little smaller in the top bar (24 px high, the percentage at 85% of the volume digits) | Preferred to v1.5.1's half-ring. Only this file differs between the two versions' top bars, so the rest of v1.5.1's top bar is unchanged. |
@@ -226,340 +171,10 @@ unplugging. The port now filters it:
 The raw value is still recorded: `sony_battery-diagnostic.json` on the internal
 storage lists the raw and shown numbers, voltage and charger state.
 
-## Bluetooth receiver (r4, r5)
-
-In Bluetooth receiver mode (Sony's **Bluetooth Receiver** function, with a phone
-connected), the receiver screen now has two halves:
-
-| Part | Shows |
-| --- | --- |
-| **Upper half** | Sony's own content: the Walkman and wireless picture (cropped to what it draws, so the Walkman is almost full size), codec and the phone's name |
-| **Lower half** | The phone's **track title**, **artist · album**, Sony's **seek bar** with elapsed and total time, **previous / play-pause / next**, and **Phone volume − / +** (with a level bar when the phone reports its level) |
-
-**No seeking (r41).** The bar and times show the phone's position only. Bluetooth
-remote control has no "go to position" command; r11 to r40 pressed the phone's
-fast-forward or rewind until the position was reached, which most phone apps
-ignore (the one tested on a Galaxy Z Fold7 did), so the bar no longer takes a drag.
-
-The lower half looks like Sony's Now Playing: the playback buttons are the
-player's own (the same images, so they follow a Walkman One theme), the seek
-bar and fonts are Sony's, and − / + are the buttons of Sony's volume dialog
-(the thin − and +, with "Phone volume" between them as Sony shows "VOLUME").
-
-How it works: Sony's Bluetooth service already talks to the phone over AVRCP
-(the Bluetooth remote-control profile), including track information, play
-status, the playback buttons and absolute volume, but Sony's player never
-showed it. Patchman's small **btrx** helper connects to that service, like
-Sony's own components do, and passes the information to the screen.
-
-- The lower half appears only while the phone's AVRCP link is up. Until then,
-  and if btrx is not running, the screen looks exactly as before.
-- **Phone volume** changes the phone's media volume: − / + send the phone's
-  volume keys. If the phone also reports its volume level to the Walkman
-  (absolute volume), a level bar shows it and − / + move it in steps. A Galaxy
-  Z Fold7 did not report its level, so only − / + showed. The Walkman's own
-  volume buttons still set the Walkman's output level.
-- Elapsed time is asked from the phone once a second, only while this screen is
-  shown and music is playing.
-- Track information depends on the phone and the app: most music apps send
-  title, artist and album; some send only a title or nothing ("No track
-  information"). Playback buttons work with nearly every phone.
-
-If the lower half never appears, put an empty file named `Nextman-debug` on the internal storage,
-restart the player twice (cable or not) and send `sony_btrx.log` from the internal storage: it
-lists the bridge's start-up and the first events it received.
-
-**r4 users:** the r4 helper could not receive anything from Sony's Bluetooth
-service (it did not start Sony's service framework), so the lower half never
-appeared. r5 fixes this. Tested over ADB with a Galaxy Z Fold7 in receiver
-mode: title, artist and album arrive, including on track changes; play, pause,
-next and the volume keys work; disconnecting and reconnecting the phone is
-followed.
-
-## Wi-Fi (r14)
-
-The ZX300 has a Wi-Fi radio (the MT8590's), but Sony's firmware never uses it.
-r14 switches it on, built from Sony's own NW-ZX300 source code (see
-[`wifi-zx300/`](wifi-zx300/README.md)).
-
-**Settings ▸ Wi-Fi** (a new category after Bluetooth):
-
-| Row | What it does |
-| --- | --- |
-| **Wi-Fi** | Opens the Wi-Fi page. Underneath: Off, the network you are on, or "Connecting to …". |
-
-The Wi-Fi page is laid out like Sony's Bluetooth page and uses Sony's own parts:
-the title bar, a Wi-Fi switch row, the network you are on and its address,
-the **Search networks** button with Sony's searching animation, and the list of
-networks with Sony's list rows and Sony's Wi-Fi signal icon.
-
-- **Join a network:** tap it. A secured network asks for its password on Sony's
-  keyboard (English layout); an open one joins at once. Each network shows its
-  security: Open, WPA2, or WPA2/WPA3. WPA2 personal networks work, and a WPA2/WPA3
-  mixed-mode network joins over WPA2. The ZX300's Wi-Fi cannot do WPA3, so WPA3-only
-  networks, Enhanced Open (OWE) and WEP show "(not supported)", and tapping one says
-  why: set the router to WPA2/WPA3 mixed mode. Enterprise networks (user name and
-  password) cannot be joined from this page. (r42)
-- **Saved networks** say *Saved*; tap one to connect to it. The player also
-  joins a saved network by itself when it is in range.
-- **Forget a network:** tap the one you are on, or hold any saved one, then **Forget**.
-- **Back** closes the keyboard or the Forget question first, then the page.
-- Wi-Fi stays as you left it: if it was on, it comes back on after a restart.
-
-While Wi-Fi is connected, the top bar shows **Sony's own Wi-Fi icon**
-(four strengths), next to the Bluetooth icon. Sony's player carries these icons
-but the ZX300 never showed them. On a 5 GHz connection the icon has a small **5**
-at its lower right, in the top bar and on the connected network's row of
-Settings ▸ Wi-Fi (r40).
-
-How it works: Patchman's **wifid** (a small root helper, started with the
-player) loads the Wi-Fi driver the first time Wi-Fi is turned on, powers the
-radio on and off, runs `wpa_supplicant` and DHCP, and keeps the saved networks in
-`/data/sony-peq/wifi` (readable by root only). With `Nextman-debug` on the internal storage its log
-is exported as `sony_wifid.log`.
-
-**r15: off and on again.** In r14, Wi-Fi could join but get no address after
-being turned off and on. The cause was the DHCP client, not the driver: Off
-stopped only the newest client, older ones lived on, bound to the interface that
-no longer existed, and kept On from starting a fresh one (and any extra client
-wipes the address when it starts). r15 stops every DHCP client at Off and never
-runs two. The driver now stays loaded (r14 reloaded it each time, which hid the
-fault only sometimes). If the player joins a network but gets no address within
-20 seconds, wifid restarts DHCP, then once more the radio with a fresh driver;
-if that does not help, the page says *Connected, but the network gave no
-address.*
-
-### No Spotify client
-
-A Spotify Connect receiver (librespot 0.8.0, 320 kbit/s) was built and tested on
-the player, and is not included: Spotify accepted the account (both through the
-phone's Spotify app and through a full sign-in with 2FA) but refused the
-decryption key for every track (15 of 15), the account restriction that affects
-every librespot-based client (librespot issue #1649). Spotify's lossless streams
-are out of reach for any open client. For Spotify on the ZX300, play from the
-official app on a computer or phone with the ZX300 as its USB DAC (lossless), or
-from a phone over Bluetooth in Sony's receiver mode.
-
 ## Battery FULL (r14)
 
 When the charger reports Full, the battery icon says **FULL** inside instead of
 100%. Before r14, FULL sat beside the icon.
-
-## Network player (r16)
-
-Home gets two more tiles after Sony's own, drawn like the theme's: **YouTube
-Music** and **DLNA**. They need Wi-Fi. Patchman's **netplayd** (started with the
-player, as the player's own user) does the work; its source and notes are in
-[`netplay-zx300/`](netplay-zx300/README.md).
-
-**YouTube Music** (signed out, or [signed in](#signing-in-to-youtube-r19) from
-your phone or computer). The page shows YouTube Music's own
-Home, Search, albums, playlists and artists as Sony's lists: a label per section
-("Quick picks", "Albums", …) and rows with artwork, title and the line under it.
-
-- Tap a **song** to play it. From an album or playlist the rest of it follows; from
-  Home or Search, YouTube Music's radio of that song follows.
-- Tap an **album, playlist or artist** to open it; **Search** opens Sony's keyboard,
-  or the Zhuyin keyboard if you used it last in the list search.
-- The strip at the bottom shows what plays; tap it for **Now Playing** (artwork,
-  title, artist and album, seek bar, previous / play-pause / next; Sony's top bar shows
-  the format).
-- **Back** (Sony's button) closes Now Playing, then goes back a page, then closes
-  YouTube Music. Sony's Library button closes it too (r39: drawn enabled on Home while the
-  page is open, as on Sony's own screens).
-- Sound: AAC, about 128 kbit/s, 44.1 kHz. Not lossless.
-- YouTube may ask the player to prove it is not a bot ("Sign in to confirm you're
-  not a bot"). Playback then stops and the page says so; netplayd leaves YouTube
-  alone for 15 minutes and does not try to get around the check. Browsing keeps
-  working. Signing in (below) is the way past it. Unofficial apps are against
-  YouTube's terms of service; use it at your own risk.
-
-### Your lists and the queue (r24)
-
-- **Recently played** and **Favorites** are rows on YouTube Music's Home. They are kept on the
-  Walkman only (`/data/sony-peq/runtime/ytm-library.json`); the remover deletes them.
-- **Search** first shows your past searches (tap one to search again, hold one to remove it,
-  or **Clear search history**); **New search** opens the keyboard.
-- **Press and hold** a song, album or playlist for **Play next**, **Add to queue** and **Add to
-  favorites** (or **Remove from favorites**); artists can be favourites too.
-- **Shuffle and repeat (r33)** sit beside the transport buttons in Now Playing, drawn as on Sony's
-  player screen: shuffle reorders the songs after the current one (Up next shows the new order; turning
-  it off puts them back), repeat goes off → all → one song. Both are kept across restarts.
-- **Up next (r33)** is laid out as Sony's own playing list (再生リスト): number, title and artist,
-  format and length, Sony's marker on the current song; Autoplay is at its end (r39: pinned at its
-  top).
-- Skipping or seeking (r33) drops what the output still held of the last song, so it is not heard
-  after the change; Now Playing's buttons change as soon as they are tapped.
-- **Now Playing** has **Add to favorites** and **Up next**: the queue (tap a song to play it) and
-  **Autoplay** (on by default): when the queue ends, YouTube Music's suggestions follow.
-- Sony's **Back** button is drawn enabled while the page is open. Sony's **go-to-player** button
-  opens the network player's Now Playing on any screen when the network player is what played
-  last (r25); after Sony's player plays, the button is Sony's again. Sony's **Options** menu
-  opens over the page, as over Sony's own screens (r25); over Now Playing, the player options (r39).
-- Drag **Now Playing** down to close it; seeking stays where you let go (r25).
-- Playback keeps going with the screen off: r24 holds a wake lock while it plays, and r25 plays
-  through the codec's normal output (hw:0,0) instead of the low-power path (hw:0,4), whose
-  coprocessor stopped answering with the screen off.
-- **Sony's sound processing (r26, r31).** The network player's sound goes through Sony's own
-  sound service, so DSEE HX, Sony's EQ and effects and Patchman's PEQ apply, Sony's level meter
-  moves with it, and Now Playing added "Sony sound processing" after the format (until r38). Sony's sound
-  service plays one music track at a time and Sony's player keeps it while paused; from r31
-  Patchman's hook in Sony's app pauses and suspends Sony's player when the network player needs
-  the track (as Sony's app does during its database update: the player closes and keeps its
-  place) and resumes it, paused where it was, 1.5 s after the network player pauses or stops.
-  Pressing play (or picking a song) in Sony's player while the network player plays stops the
-  network player and plays Sony's. (r28–r29 switched Sony's app to "no function" instead, which
-  Sony treats like USB mass storage — a database update on every switch — and looped; r30 dropped
-  it.) `sound_service=off` in `/data/sony-peq/runtime/netplay.conf` turns it off.
-- **Screen off while it plays (r38).** From r31 to r37, when the screen went off by itself while
-  the network player played through Sony's sound processing, the screen sometimes could not be
-  turned on again: the music went on, but neither the power button nor the side buttons did
-  anything until the Walkman was restarted (plugging in USB turned the screen on). Sony's app saw
-  its own player stopped, so 10 s after the screen went off it began going to sleep, and its sleep
-  waits for Sony's player to close, which the hook had already done; the app waited forever. From
-  r38 the hook tells Sony's app "music is playing" while the network player has the track, as
-  Sony's own player does, so the Walkman stays awake while it plays and goes to sleep as usual
-  after it stops.
-- **Side buttons (r28).** While something plays or is paused in the network player, the side
-  buttons control it: play/pause, next, previous; hold next or previous to seek (5 s steps).
-  Volume and HOLD stay Sony's. From r39 the volume keys also work with the screen off while the
-  network player has the output (Sony's app let them through only for its own playing player). Once the network player stops, the buttons are Sony's again.
-- **USB with the screen off (r27).** While a computer is connected, the Walkman stays awake, so
-  adb and the storage stay connected when the screen goes off (before, the Walkman went to sleep
-  and its USB went off with it). A charger alone does not keep it awake. `usb_awake=off` in
-  `netplay.conf` turns it off.
-
-### Now Playing like Sony's player (r39)
-
-- **Swipe** Now Playing to the right for **Up next** (it comes in from the left) and to the left
-  for **Favorites** (from the right), as on Sony's player screen; swipe back or press Back to
-  close them. The buttons under the transport still open them. YouTube Music only.
-- **Up next** has **Autoplay** pinned at the top, under its title, and every song shows its
-  length (netplayd fills in the lengths YouTube Music's radio leaves out). No scrollbar.
-  - **Three dots** on each song: **Play next** and **Remove from Up next** (not for the song
-    playing now), **Add to** / **Remove from favorites**.
-  - **Hold a song** still for half a second to pick it up (it lifts, the others dim), drag it up or
-    down (the list scrolls near its ends) and let go to put it there. A quick tap still plays it.
-- **Favorites** beside Now Playing: tap a song to play it, an album or playlist to open it.
-- **Three dots** at the right of each row (Sony's context button) in YouTube Music's lists and in
-  Favorites open **Play next**, **Add to queue** and **Add to** / **Remove from favorites**;
-  pressing and holding a row still works.
-- Bigger artwork and title; the format line under the buttons is gone (a playback error still
-  shows there). While a song loads, the play/pause button shows a spinner.
-- **Drag Now Playing up** for Sony's **sound settings** (the sound effect last used; swipe sideways
-  for the others), as on Sony's player screen: Now Playing moves up with the finger and the effect
-  comes up under it, and Sony's own slide finishes it once let go past a quarter of the screen (or
-  flicked); short of that it slides back. Drag the effect down (or press Back or Sony's go-to-player
-  button) to slide back to Now Playing. To make this possible Sony waits on its player screen under
-  Now Playing, not drawn, while Now Playing is in front, and goes back to Home underneath when it
-  goes.
-- **Sony's Options button** on Now Playing opens Sony's own option menu with **Sound settings**
-  (the same slide), **Show** / **Hide level meter** and **Settings** (Sony's settings; Back from them
-  comes back to Now Playing):
-  - The **level meter**, like Sony's digital level meter (L and R, −∞ to 0 dB), sits at the top of
-    Now Playing, the artwork smaller to make room; kept across restarts (`meter=` in
-    `netplay.conf`). While the sound goes through Sony's sound service it shows what reaches the
-    DAC, after DSEE HX, Sony's EQ and effects and Patchman's PEQ, as Sony's own meter does
-    (Patchman's `pmlevel` listens to Sony's audio analyzer); otherwise the network player's own
-    levels, before them.
-- On Sony's sound settings pages **Sony's Options menu** has **Settings** added after Sony's own
-  entries; from r40 also when they were opened from Sony's own player (Settings then slides back
-  to Sony's player screen and opens Sony's settings from there).
-- **Sony's mini player** (the bar on Home and under the sound settings pages) shows the network
-  player's song while it has the output, and its buttons control the network player. On Home a
-  **swipe up** (anywhere, or on the bar) or a tap on the bar's title brings Now Playing up in place
-  of Sony's player screen, with Sony's slide.
-- Sony's **go-to-player** button is greyed while Now Playing is in front; **Library** is enabled
-  while the page is open on Home and closes it with Sony's own Library transition (the page fades
-  to black, then Home appears at once, as from Sony's lists); from Now Playing, Now Playing slides
-  down to Home as Sony's player screen does.
-- Now Playing follows the finger smoothly when it is pulled down (it shook before), and the page
-  never draws over Sony's navigation bar while Now Playing slides. Now Playing shows the song's
-  album, never its view or play count (YouTube gives those in the device's language).
-- Back from YouTube Music's first page, like Library, goes to Home with Sony's fade (r40). Also
-  right after Now Playing or Sony's settings, while Sony's player is still on its way back to Home
-  under the page: the screen stays black until Home is there (Back showed Sony's player screen
-  before, and Library slid the page down).
-- **Wi-Fi off or not connected** (r40): the YouTube Music and DLNA pages show a Wi-Fi mark and
-  "This feature requires an Internet connection over Wi-Fi." under their title, with Wi-Fi's state and a **Wi-Fi
-  settings** button that opens Patchman's Wi-Fi page over the page (Sony's Back closes it). A page
-  that failed to load meanwhile loads again once Wi-Fi is back. In Chinese and Japanese too.
-- **Try again** on a page that did not load asks for it again (r40; on YouTube Music's Home it did
-  nothing).
-- YouTube Music's page has no back arrow at its top left (Sony's Back button does that; DLNA's
-  page keeps its arrow), and Sony's line above the navigation bar, as on Sony's own lists. The
-  Recently played and Favorites icons on its Home are redrawn (a clock with a back arrow, a heart),
-  and its Home tile shows YouTube Music's mark (white, as the theme's icons are).
-- **Sony's settings lists** (Settings, Device Settings, Unit Information and four more) end at the
-  navigation bar (r40): their last row was cut off under the 72 px bar. Language Settings' Cancel
-  and OK sit above the bar too.
-- **Sony's navigation bar** at the bottom is Sony's own 72 px tall again, on every screen (Patchman
-  v1.5.1 made it 40 px); Sony's screens fit themselves above it. Two of Sony's screens laid out for
-  40 px are fitted: on the sound settings pages Sony's mini player shows only its buttons, and the
-  USB DAC screen's hidden AVLS row takes no room.
-- **Power menu.** Holding the power button shows **Restart** and **Power off** (in place of Sony's
-  "Power off? OK / Cancel"); each does it at once. Power off is Sony's own; Restart is Sony's power
-  manager's restart. Back closes the menu. (r42: on every screen and in every mode, USB DAC and the
-  Bluetooth receiver included.)
-- While the network player has the output, Sony's own meter screens (the digital and analog level
-  meters, the spectrum) do not start Sony's analyzer: they cannot be seen then, and they cost the
-  sound service and the app (Patchman's hook in Sony's app holds their calls back).
-
-### Signing in to YouTube (r19)
-
-YouTube Music's Home has a **Sign in** row under Search. It opens a screen with an
-address (`http://<the Walkman's address>:49500/`) and a 6-digit code:
-
-1. On a phone or computer on the **same Wi-Fi**, open the address.
-2. Get your YouTube cookies: on a computer, open a private window, sign in at
-   music.youtube.com, export the cookies for youtube.com as a *cookies.txt* with a
-   browser extension (or copy the `Cookie` header from the developer tools), then
-   close the private window.
-3. Enter the code, paste the cookies and tap **Sign in and prepare**. The page
-   checks the cookies with YouTube, then your browser prepares YouTube's player
-   code (a few seconds) and the Walkman checks the result (about 10 seconds).
-4. Keep the Walkman's screen open until the page says it is done.
-
-Signed in, Home is your own, and songs are asked for with YouTube's TV client and
-your session (r20: as a Samsung TV, which is what yt-dlp uses; YouTube refused
-r19's TV client with "The page needs to be reloaded"). A Premium account gets
-256 kbit/s AAC. The Walkman runs part of YouTube's player code (QuickJS) to
-complete each stream's address, as YouTube's own apps do. r21 compiles that code
-once per YouTube player version (about 4 seconds, the first song after preparing)
-and then needs about half a second and 8 MB a song. QuickJS is the first thing the
-system stops if memory runs short, so Sony's player is not pushed out (the Walkman
-restarts when its player is killed); if memory is short, the song says so: try it
-again in a moment. While YouTube rolls out a new player version, songs keep using
-the one you prepared and the Sign in row turns red until you refresh it. When YouTube changes its player (every week or
-two), the Sign in row turns red ("YouTube updated its player"): open the page
-again and tap the button with the cookies left empty.
-
-- The page is plain HTTP on your Wi-Fi: use it only on your own network. It closes
-  when you leave the screen, after 15 minutes, or after 5 wrong codes.
-- The cookies are kept only on the Walkman (`/data/sony-peq/runtime/youtube-session`,
-  readable by the player only) and never logged. **Sign out** on the same screen
-  deletes them, and so does the remover.
-- Your account's name is shown on the Walkman once YouTube confirms the sign-in.
-- YouTube can still refuse the Walkman or flag the account; a second Google account
-  is the safer choice. If YouTube refuses the sign-in later (expired cookies),
-  playback stops and says so: sign in again.
-- Why the browser: preparing YouTube's player takes about 220 MB, more than the
-  Walkman has free (the first attempt on the player ran it out of memory and it
-  restarted). With the prepared player, each song needs 56 MB for about 5 seconds.
-
-**DLNA receiver.** While it is on (the switch on the DLNA page; on by default)
-the Walkman shows up as **Walkman NW-ZX300** in DLNA/UPnP apps (BubbleUPnP,
-Hi-Fi Cast, Windows "Cast to device", …). What they send plays here: FLAC, ALAC,
-WAV, MP3, AAC and Ogg Vorbis, with seek, pause, next track (gapless when the app
-sends the next one ahead) and the app's volume (in software; 100 leaves the audio
-untouched). Above 48 kHz is converted to 44.1 or 48 kHz; 16-bit 44.1/48 kHz plays
-bit for bit.
-
-**Sharing the headphone output.** When the network player starts, Sony's player is
-paused; when you start Sony's player, the network player stops. The volume keys
-work for both. While the network player plays or is paused, the top bar shows its
-play/pause state and its format, as Sony's status bar writes it ("FLAC 96 kHz /
-24 bit" in yellow for hi-res, "AAC 128 kbps"; r17).
 
 ## Top bar and battery (r16)
 
@@ -570,77 +185,6 @@ play/pause state and its format, as Sony's status bar writes it ("FLAC 96 kHz /
 - The battery is 22 px high (24 before), its text at 80% of the volume digits' size,
   and FULL or the percentage is centred on its letters, not its line.
 
-## DSEE Ultimate (r36)
-
-DSEE Ultimate™ is the NW-ZX500's DSEE: the same upscaling as DSEE HX, tuned while the music
-plays by Sony's AI. Patchman runs the ZX500's own engine on the ZX300 in place of DSEE HX.
-
-- **Switch:** Settings ▸ Sound ▸ **DSEE Ultimate**, a checkbox after Sound Settings ("Upgrades
-  the model DSEE uses to DSEE Ultimate. It may use more battery power.", r40). It is on
-  after installing. It changes the sound at once, also in the middle of a song, and Sony's DSEE
-  screens follow it within a second (r37).
-- **While it is on**, Sound Settings calls the DSEE HX row **DSEE Ultimate™** and shows only
-  On or Off, and its page has the ZX500's description and no type selection: the AI chooses
-  for itself. You still turn it on and off there, as you did DSEE HX. **While it is off**, both
-  screens are Sony's DSEE HX as before, types included.
-- **When it applies:** with DSEE HX turned on, as DSEE HX itself, for stereo music. 44.1 and
-  48 kHz music is upscaled to 176.4 and 192 kHz, as DSEE HX does. Anything else, or any error,
-  goes to Sony's DSEE HX instead, and the log (`/tmp/pm-dsee.log`) says why.
-- **Not for hi-res tracks (r40):** a track Sony calls hi-res (the ones its status bar writes in
-  gold: FLAC, WAV, ALAC and other lossless files above 48 kHz or 16 bit, and a computer's audio
-  through Sony's USB DAC route at those rates) plays without DSEE while DSEE Ultimate is on. Decided per track as Sony's sound service sets it up, gapless next
-  tracks too. With DSEE Ultimate off, Sony's DSEE HX treats hi-res tracks as Sony does.
-- **Cost:** about 30% of one processor core while it plays, against 11.5% for DSEE HX (measured
-  on a ZX300 at 1.04 GHz). Battery life with it on was not measured. The sound starts about
-  36 ms after the music (DSEE HX: under 2 ms); Sony's player allows for that itself.
-- **It is Sony's code from another model**, the ZX500's audio library, run on the ZX300 by
-  Patchman's own loader. Sony does not support this. It is turned off with the rest of
-  Patchman's sound processing (`/contents/peq_off`, see the main README).
-- **Building it** needs your own NW-ZX500 firmware file and its key; see
-  [Build the package yourself](#build-the-package-yourself). Sony's files are never kept in this
-  repository.
-
-## Wi-Fi beside Bluetooth (r40)
-
-The ZX300's Wi-Fi and Bluetooth share one 2.4 GHz radio and antenna. With Bluetooth connected,
-Wi-Fi on 2.4 GHz gets almost no airtime: measured on the player, round trips of 2.5–4.5 s with 20%
-of packets lost (15–35 ms without Bluetooth), so the network player seemed to hang. On the same
-network's 5 GHz access point the internet answered in about a tenth of a second with none lost.
-
-So while Bluetooth is the audio output, Patchman's Wi-Fi daemon moves to your network's strongest
-5 GHz access point, if the player hears one well enough (−82 dBm or better), and when Bluetooth goes it
-lets Wi-Fi choose freely again. If the 5 GHz link drops, gets too weak or gives no address, it
-goes back to 2.4 GHz and waits 5 minutes before trying again, with another 5 GHz access point if
-there is one; after two failures it waits until Bluetooth connects again. Nothing about it is
-saved; it needs a network with a 5 GHz access point under the same name. The change of band
-is quick and not shown: the player keeps its address, the join takes about a second, and the
-pages and the Wi-Fi icon go on showing the connection meanwhile.
-
-The ZX300 hears 5 GHz much more weakly than 2.4 GHz: next to the router about −60 to −75 dBm
-against −30 to −50 dBm. Sony built the player for Bluetooth only: its antenna is made for
-2.4 GHz, and its Wi-Fi calibration file is MediaTek's untouched template. So the Wi-Fi icon shows
-fewer bars on 5 GHz; the link itself was clean (no loss, 20–35 ms to the internet with Bluetooth
-playing). Keep the 5 GHz access point fairly close.
-
-## Bluetooth sound effects (r40)
-
-Over Bluetooth, music goes through Sony's sound settings too: the **Equalizer** (10-band and
-tone), **Vinyl Processor**, **Dynamic Normalizer** and VPT, and Patchman's PEQ where it works
-through Sony's equalizer. Sony's sound service has this switch for Bluetooth itself, but the
-ZX300's app never turns it on.
-
-- **Switch:** Settings ▸ Sound ▸ **Bluetooth sound effects**, a checkbox after DSEE Ultimate. It
-  is on after installing and takes effect within a second.
-- **Not DSEE and not DC Phase:** Sony keeps those two off Bluetooth, and so does Patchman. Let
-  onto Bluetooth (tried 2026-11-30), DSEE made Sony's sound service restart the player as it set
-  DSEE up for the Bluetooth output, twice. While Bluetooth is the output, Sound Settings greys
-  their two rows ("Not Supported under Bluetooth Mode"), and their pages cover themselves with
-  "Bluetooth Active" and "This feature is not available under Bluetooth", centred, as Sony's
-  pages do for Source Direct (whose message is centred now too), and turn the switch off. Swipes
-  to the next effect still work. All in English, Traditional Chinese and Japanese.
-- Sony's fatal errors in its sound service, and the switch's changes, are written to
-  `/data/sony-peq/runtime/pm-dsee.log`, which survives the restart they cause.
-
 ## Languages (r36)
 
 Patchman's own text follows Settings ▸ Language: English, Traditional Chinese (Sony's 繁體中文)
@@ -648,10 +192,8 @@ and Japanese. In every other language it is English. It uses Sony's own words wh
 them (演出者/アーティスト, 專輯/アルバム, 程式庫/ライブラリー).
 
 This covers Patchman v1.5.1's Parametric EQ, Audio Path, Go to, Sorting Options and cassette
-settings, including its rows in Settings and its menu items, as well as search, the Bluetooth
-receiver panel, Wi-Fi and the network player. DSEE Ultimate uses the ZX500's own name and
-description. Technical details on the Go to screen, YouTube's own messages and titles, and
-profile file names stay as they are.
+settings, including its rows in Settings and its menu items, as well as search, the keyboards and
+the power menu. Technical details on the Go to screen and profile file names stay as they are.
 
 ## USB DAC: low latency (r40)
 
@@ -701,25 +243,16 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
 - **Swipes** between Sony's screens and the **Home page's snap** ease out over 140–200 ms (less for
   a short distance) instead of finishing in one or two frames.
 - **A touch while the Home page snaps** stops it where it is; lifting the finger finishes the snap,
-  and a second swipe carries on from where the page is (before, it jumped back first). This works on
-  the YouTube Music and DLNA tiles too.
+  and a second swipe carries on from where the page is (before, it jumped back first).
 - **Album rows** ask for their cover once (the All row keeps its three covers).
-- **Fewer stalls.** Patchman's buttons over Sony's navigation bar were placed again every 1.5 s, each
-  time searching Sony's screens up to five times, which held touches for 100–350 ms. They now search
-  once per placement, and every 1.5 s only check whether anything moved (a full placement every
-  6 s). Only the visible top bar asks for the network player's and Wi-Fi's state, the battery's
-  charging sweep steps every 300 ms instead of animating every frame, and YouTube Music's rows lost
-  their chevron (never shown) and their jacket clip.
-- **Logs off by default.** The network pages' diagnostics (`net-diag.txt`) are written only when
-  `/data/sony-peq/runtime/net-debug` (mode 644) exists as the player starts; errors are always
-  written. The player's own console log
-  (`sony_album_player.log`) is captured only when a file named `Nextman-debug` (or `Patchman-debug`)
-  is on the internal storage at start-up. In the final build the helpers (network player, Wi-Fi,
-  Bluetooth receiver bridge, list search, USB DAC loader) log to memory only (`/tmp/patchman-log`,
-  gone at a restart), the network player only what matters (start, errors, whose turn it is) and at
-  most 256 KiB, and nothing is copied to the internal storage. With that file their logs are kept
-  on the data partition, the network player's in full, and copied to the internal storage as
-  `sony_*.log` at the next start.
+- **Fewer stalls.** The battery's charging sweep steps every 300 ms instead of animating every frame.
+  (Lite has none of Nextman's buttons over Sony's navigation bar and nothing in the status bar asks
+  for network player, Wi-Fi or DSEE state.)
+- **Logs off by default.** The player's own console log (`sony_album_player.log`) is captured only
+  when a file named `Nextman-debug` (or `Patchman-debug`) is on the internal storage at start-up.
+  The helpers (list search, USB DAC loader, CPU boost) log to memory only (`/tmp/patchman-log`, gone
+  at a restart), and nothing is copied to the internal storage. With that file their logs are kept
+  on the data partition and copied to the internal storage as `sony_*.log` at the next start.
 - **Fixed animation step: off, not yet tested on the player.** With the file `/data/sony-peq/runtime/fixed-step-on`,
   Patchman's player advances Qt's animations in fixed 16 ms steps (`QSG_FIXED_ANIMATION_STEP`) from
   the next start. It has **not** been compared with the default on the player, so it is off unless
@@ -731,11 +264,7 @@ much as its own size, coefficient of variation about 1), with 67–121 px jumps 
 ran ahead of the finger. **The same measurement has not yet been repeated with r41 on the player.**
 r41's changes were tested in Qt 5.15 on a computer.
 
-**Transitions.** Sony's go-to-player button opens the network player's Now Playing by sliding it up
-(240 ms), as inside its page, from Home, Sony's lists, its player screens and Settings; before, the
-page came in from the right or Now Playing appeared at once. On Sony's sound-effect screens the
-button stays Sony's own slide down. Back slides Now Playing down onto the network page, and Back
-again closes the page. Patchman's Wi-Fi, Sorting Options and Parametric EQ pages in Settings open and
+**Transitions.** Patchman's Sorting Options and Parametric EQ pages in Settings open and
 close with Sony's own Settings transition (Sony's 100 ms fade; on Back, Settings' list fades in), as
 Sony's Device Settings does.
 
@@ -747,50 +276,6 @@ r41 keeps them decoded: the top of the last 4 lists opened (where Albums, Folder
 Artist ▸ Albums open from the Library, up to 16 pictures each) and the 32 other pictures shown last,
 about 2–3 MB, at most about 5 MB. Entering those lists again shows the pictures at once. The file
 `/data/sony-peq/runtime/cover-cache-off` (mode 644) turns this off from the next start.
-
-## DSEE logo in the status bar (r41)
-
-While DSEE processes the playing track, Sony's status bar shows **DSEE HX** or **DSEE Ultimate**
-(white, redrawn from Sony's logotypes) beside the BALANCED, BLUETOOTH or USB AUDIO badge, centred on
-it. With the 3.5 mm jack or line out (no badge) it takes the badge's place, DSEE Ultimate on one line,
-and the format text moves to the second row as it does under the badge.
-
-It follows what Sony's sound service actually does with the track, not the switch: no logo for a
-track DSEE does not take (hi-res with DSEE Ultimate, Bluetooth) or with Direct Source on. Patchman's
-DSEE library in the sound service writes which engine runs to `/tmp/pm-dsee-active` within 0.1 s of a
-track's start, at once when Sony refuses a track or closes the DSEE filter, and 1–2 s after the audio
-stops going through it. The status bar reads it once a second; while the source it shows is paused
-the logo stays for that track, and Sony's Direct Source icon hides it at once.
-
-**USB DAC and the Bluetooth receiver (r41).** Sony shows no format text in these two, so the logo
-used never to appear there. Now it shows whenever DSEE processes the computer's or the phone's sound:
-in USB DAC with **Direct** off (Sony's route), and in the Bluetooth receiver. With Direct on (no Sony
-sound processing, Direct Source on) there is none, and DSEE Ultimate leaves hi-res input alone (a
-computer playing above 48 kHz or 16 bit), as for tracks.
-
-## Status bar and mini player follow the last source played (r41)
-
-The status bar's play glyph, format text and hi-res colour, the mini player over Sony's screens, the
-swipe up from Home and the go-to-player button now follow the player that **started playing last**:
-Sony's player or the network player (YouTube Music, DLNA). Pausing either one keeps it; before, a
-paused YouTube Music song took them back from Sony's player. netplayd publishes this as `owner` in its
-state; Sony's player starting tells it at once.
-
-- **Side buttons** follow the same turn: after Sony's player starts, play/pause and next/previous
-  control Sony's player at once, even with a song paused in the network player (before, play/pause
-  could resume YouTube under Sony's player screen).
-- **USB DAC** has a turn of its own. Opening USB DAC (from Home, a computer connecting, or USB DAC
-  restored at start-up) pauses the network player where it is (song, position and queue kept); the
-  side buttons, mini player, go-to-player button and status bar are Sony's while it is on, and only
-  the YouTube Music page itself starts the network player again (a DLNA controller is refused).
-  Leaving USB DAC gives Sony's player the turn and resumes nothing.
-- **The Bluetooth receiver** has a turn of its own the same way: opening it pauses the network player,
-  the side buttons go to Sony (and on to the phone), the status bar and mini player are Sony's, and
-  leaving it gives Sony's player the turn and resumes nothing.
-- **Go-to-player on a player screen** opens the other player when it is that player's turn: on
-  Sony's player screen while the network player has the turn, Now Playing slides up; on the network
-  player's Now Playing while Sony's player (or USB DAC) has the turn, Now Playing fades out to
-  Sony's player screen with Sony's own fade. On the player whose turn it is, the button is greyed.
 
 ## Sony's player screen fits (r41)
 
@@ -806,37 +291,12 @@ wordmark with "by Kevinowo" and the build's date and time beside it; Sony's copy
 shows Walkman One's lines without empty lines. Credits for Patchman, Wampy, Cinder and Rockbox
 nwztools are at the end.
 
-## Network player fixes (r41)
-
-- **Change Playback Screen**: Options ▸ Change Playback Screen chooses what Now Playing shows in the
-  artwork's place, as on Sony's player: Standard, **Spectrum Analyzer** (Sony's own, 50 Hz to 16 kHz
-  and HIGH, with Sony's peak hold) or Digital Peak Meter. The choice is kept. Through Sony's sound
-  service the bands are Sony's analyzer's (after DSEE and the EQs); otherwise the network player
-  measures them itself, in step with the sound, and only while the spectrum is shown.
-
-- **Search**: the first row of the results shows the query; tapping it opens the keyboard with the
-  query in it, to change it and search again. Search still opens on the history.
-- **Sony's volume dial** shows over the network pages and Now Playing (it was under them).
-- **Show all** under an artist's Albums and Singles & EPs opens the whole discography (YouTube Music's
-  artist page lists only the latest few), up to 500 rows.
-- **Like counts** no longer show as the album in Now Playing and Up next: a music video's YouTube
-  byline is "artist • views • likes", and the Chinese and Japanese counts were not recognised.
-- **Up next and Autoplay** list a song once: when a YouTube Music song and its music video are both
-  offered, the song is kept.
-- **The artist** of a song played from an album, single or EP page is the page's artist; it was the
-  release type ("單曲", "Single", "EP") in some languages.
-- **Now Playing** fits title, artist and album (three lines): the artwork gives way, as on Sony's
-  player screen, and the buttons keep their place.
-- **"The Walkman is short of memory"** no longer stops songs with plenty of memory spare: the
-  per-song YouTube solver now runs at the low-memory killer's level for under 32 MB cached memory
-  (it was taken under 48 MB, which is the Walkman's normal state with Sony's player running).
-
-## New in r42
+## From Nextman r42
 
 - **Keyboards.** Settings ▸ Device Settings ▸ Text Input (文字輸入) lists Sony's keyboards and
   Patchman's 注音 (Zhuyin) as checkboxes. Check the ones you use; the last one checked can't be
   unchecked, and the Text Input row names them. Every text field that opens Sony's text popup
-  (library and YouTube Music search, playlist and bookmark names, the Wi-Fi password) opens with the
+  (library search, playlist and bookmark names) opens with the
   keyboard you used last; with two or more checked, a globe key goes to the next one, keeping what
   you typed. The globe is drawn like Sony's navigation icons and always sits where Sony's Option
   (toolbox) icon would be, at the bottom right under the keys; in a Sony text popup that shows its
@@ -851,46 +311,22 @@ nwztools are at the end.
   check work in every UI language (outside Chinese the row opens Nextman's own page with Sony's
   keyboard names). The search's old 注音 key over Sony's
   candidate row is gone.
-- **Home tiles move.** YouTube Music and DLNA move like Sony's own Home tiles: hold a tile until it
-  lifts, drag it to another cell (to a page's edge for the other page) and let go. Sony's tiles keep
-  Sony's own order around them; Sony's "initialize icon display" puts YouTube Music and DLNA after
-  Sony's tiles again.
 - **Battery percentage calibrates itself.** It learns, from normal use, how far each load pulls the
-  voltage-based reading down (the screen, DSEE HX and Ultimate, the network player, the Bluetooth
-  receiver and USB DAC), from the jump when that load starts or stops; how fast each combination
-  drains; and how long the charger takes to finish. Once learned, turning the screen on or starting
-  DSEE or the network player no longer lowers the number; it falls smoothly, reaches 99 as the
+  voltage-based reading down (in Lite the screen and USB DAC), from the jump when that load starts
+  or stops; how fast each combination drains; and how long the charger takes to finish. Once
+  learned, turning the screen on no longer lowers the number; it falls smoothly, reaches 99 as the
   charger finishes and 100 at Full. Until a load is learned it behaves as before; at 10% or less it
   follows the battery, and it never shows more than 8 above the battery's reading. Learning needs no
   setup (the screen in an hour or two, a load after it has started and stopped three times, a drain
   rate after about an hour in one activity). With `Nextman-debug` on the internal storage a line a
   minute goes to `battery-history-HH.csv` on the data partition.
-- **WPA3.** The ZX300's Wi-Fi driver cannot do WPA3: a WPA2/WPA3 mixed-mode network joins over
-  WPA2, and WPA3-only, Enhanced Open, Enterprise and WEP networks are labelled "(not supported)";
-  tapping one explains why. A network saved with WPA3 listed is cleaned up once at start.
-- **Network player.**
-  - Songs start once their first part is in (about 2 s instead of the whole file's scan), and a
-    weak connection pauses in silence and carries on, with no repeating sound between or after songs.
-  - The queue's songs are kept on the internal storage (`/contents/.nextman-cache`, up to 512 MB) and
-    the next two are fetched ahead while one plays, so going back, repeat and Next play without
-    downloading. It needs no setting: a song is kept only while the storage keeps 512 MB free
-    (otherwise it just plays from the network). A new queue clears the old songs.
-  - Turning Autoplay off removes its suggested songs at once; turning it on adds suggestions at once.
-  - Fewer "short of memory" refusals: a song waits for memory instead of failing, and the player no
-    longer grows over a long session (Qt 5.3 kept every failed file read; the readers now reuse one
-    request each).
-  - The level meter and the spectrum show the levels as they come again (r41 lowered them by
-    YouTube's loudness normalisation).
-  - The status bar's processing mark (Sony's, shown while the library updates) now sits in the
-    row of icons right after the Wi-Fi mark, and also turns while the network player waits for
-    the network or downloads songs.
-  - Switching keyboards with the globe no longer restarts the player (it could after 注音 and
-    Japanese or English had been used in earlier popups).
-  - The DSEE logo in the status bar no longer stays after DSEE stops (for example when DSEE
-    Ultimate is switched off while a song plays).
-  - YouTube Music opens at once: Home appears immediately from the last visit and refreshes itself
-    in place. Search results are titled "Search Result" with the search pinned under the title; tap
-    it to change the search.
+- **The status bar's processing mark** (Sony's, shown while the library updates) sits in the row of
+  icons instead of alone at the left.
+- **Switching keyboards with the globe** no longer restarts the player (it could after 注音 and
+  Japanese or English had been used in earlier popups).
+- **Fewer file reads**: the status bar and settings readers reuse one request each (Qt 5.3 kept every
+  failed file read, so the player grew over a long session).
+- **The power menu** (Restart, Power off) appears on every screen when you hold the power button.
 - **Quicker to respond.** Touching the screen raises the processor to its top speed at once, while
   the finger moves and for a second after it lifts (swipes, scrolling, screen changes, pages
   opening); otherwise it was still at its lowest speed when a swipe began. To turn it off, create
@@ -972,8 +408,9 @@ restart without USB.
 **r41:** the PEQ backend (the PEQ shim, the profile reader and the audio-daemon wrapper) is now
 built for the ZX300's own Cortex-A7, so after installing r41 over an earlier build the one-time
 PEQ playback check runs once more: do step 6 again on the first cable-free start, before restarting.
-If the Walkman restarts first, PEQ switches itself off (and DSEE Ultimate with it, since both run
-through Patchman's audio-daemon wrapper); installing r41 again gives it another try.
+If the Walkman restarts first, PEQ switches itself off (and with it Lite's DSEE HX refusal, since
+both run through Patchman's audio-daemon wrapper: Sony's DSEE HX then follows Sony's own setting);
+installing again gives it another try.
 
 ### Package (r41)
 
@@ -983,7 +420,7 @@ through Patchman's audio-daemon wrapper); installing r41 again gives it another 
   like the rest of the package. The screen table is edited only when it is Sony's own, and the
   remover puts Sony's back.
 - If an install fails part way, the installer puts the previous PEQ backend back (second names on
-  the system partition, no extra space), so PEQ and DSEE Ultimate stay on.
+  the system partition, no extra space), so PEQ stays on.
 - A fresh install no longer writes a `grep` error to `Patchman-install.log`.
 - The progress bar on the update screen now moves through the whole install and removal (with the
   updater's own `fwfb`): 10% after Sony's package check, 20% once the files are unpacked, 25% after
@@ -1101,7 +538,6 @@ have the commands.
 | r2 top bar on a physical ZX300 | **Not yet tested.** Checked by hash and with a pixel mockup built from the device screenshot and Sony's own images. |
 | r3 search and battery filter | Tested in Qt 5.15 on a computer: matching, result taps, the four patched list screens with stand-ins for Sony's C++ parts, and 18 battery scenarios. On the player (r3): Sony's keyboard opens and an Albums search filters the list. |
 | r5 search through Sony's library | Installed and used on the player: an Albums search answered in 87 ms. Over ADB: 15–130 ms per search (about 400 ms for a one-letter search over 1,314 songs), rows matching the Albums list on screen. |
-| r4/r5 Bluetooth receiver | Installed and used on the player with a Galaxy Z Fold7 (track information, play/pause/next, volume keys, reconnecting); the half/half layout seen on the player. |
 | r6 Sony-style results and receiver panel | Installed on the player: the receiver panel seen there with a phone playing. Search results through Sony's real Album, Artist, Folder and All Songs rows tested in Qt 5.15. |
 | r8 larger Walkman picture | Installed and seen on the player (at 93%, which looked too large). |
 | r9 Walkman at 80%, v1.5 battery icon | Installed and seen on the player. |
@@ -1109,24 +545,6 @@ have the commands.
 | r11 Zhuyin keyboard, seeking, high-gain mark, BALANCED without format text | Tested in Qt 5.15 (Zhuyin to pinyin for every syllable shape, typing, candidates, switching keyboards, dragging the seek bar). On the player: the dictionary lookup answers in 10–30 ms; seeking was refused by the phone's app (see above); the Zhuyin keyboard did not load (fixed in r12). |
 | r12 Zhuyin keyboard on Qt 5.3 | Installed on the player: the keyboard opens and lists candidates. |
 | r13 Zhuyin tones | Tested in Qt 5.15 and against Sony's dictionary on a computer (ㄑㄧˋ: 278 characters read qi down to 65). |
-| r14 Wi-Fi driver and tools | Tested on the player over ADB, nothing installed: the modules load, `wlan0` scans (22 networks), joins WPA2 in 3–5 s, gets a DHCP address and reaches the internet; at least 24 Mbit/s on the LAN. |
-| r14 wifid (the Wi-Fi daemon) | Run on the player over ADB as the player's user (setuid root): on at start, off, on again, search; connected with an address in 5 s each time. Left extra DHCP clients behind (fixed in r15). |
-| r14 Settings ▸ Wi-Fi, top-bar icon, battery FULL | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_wifi`: commands, keyboard, Forget, Back, icon, row). Installed on the player (installer: SUCCESS); **not yet seen on screen.** |
-| r15 wifid: one DHCP client, driver kept loaded, repairs for "joined, no address" | Run on the player from `/tmp` (2026-11-28): on; off, off, on, connect, connect (the sequence that failed on r14); then off/on three more times. Every time: joined with an address in 4 s, exactly one DHCP client, gateway pings answered. Before the fix, the same player had three DHCP clients after two cycles. **Not yet installed.** Open: one of the seven access points broadcasting the owner's network name (2.4 GHz channel 1, the strongest where the player sat) accepts the join but passes no traffic for the player, even from a fresh start; the others work. The driver joins the strongest signal, so near that one Wi-Fi joins but never gets an address. |
-| r16 netplayd | Run on the player from `/tmp` (2026-11-28): YouTube Music home over the player's Wi-Fi (2 sections, all artwork); a DLNA control point on a computer found it, subscribed, and played a 24-bit 96 kHz FLAC (play, pause, seek, stop; events for each). The first YouTube Music streams were refused after a burst of requests ("Sign in to confirm you're not a bot"). **Not yet installed.** |
-| r16 Home tiles, YouTube Music and DLNA pages, top bar | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_net`: rows, play, open, Back, errors, the DLNA switch, the tiles' cells, the hand-off with Sony's player, the top bar's play glyph and format). **Not yet installed.** |
-| r18 page closing, Back | Installed on the player: Back and Sony's Now Playing / Library buttons close the page; nothing stays over other screens. |
-| r19 solver on the player | Run on the player from `/tmp` (2026-11-28), capped: completing a stream address from a prepared player took about 5 s with 56 MB at most, with the right answers. An earlier, uncapped run of the full preparation ran the player out of memory and it restarted. |
-| r19 sign-in page, netplayd | On a computer: cookie parsing and the SAPISIDHASH header (unit tests); the pairing page in a browser fetched YouTube's player through netplayd, prepared it in a worker, and netplayd checked and kept it (byte-identical to yt-dlp's own preparation); wrong codes, cookies without SAPISID and cookies YouTube refuses are each answered as such. Signed-in playback needs the owner's cookies and is **not yet tested**. |
-| r20 signed-in song on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: the Samsung TV client answered with a 256 kbit/s AAC stream; QuickJS solved its address in 4.2 s (51 MB at most; free and cached memory never below 61 MB); 3 s decoded. With r19's TV client the same request was refused ("The page needs to be reloaded."), and an earlier run of this test (r19 memory handling) very likely restarted the player. |
-| r21 bytecode solver on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: compile once 4.1 s (QuickJS 42 MB), solve 0.45 s (about 8 MB), stream opened in 2.1 s, 3 s decoded. ZRAM (tried by hand, not shipped) crashed the kernel: its old driver's "scheduling while atomic" bug; the Walkman restarted. |
-| r19 Sign in row and screen | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_net`: the row, the screen's address and code, Back closing the page, Home reloading after sign-in, Sign out, the page closing with the screen). **Not yet installed.** |
-| r36 DSEE Ultimate engine | Run on the player from `/tmp` (2026-11-29), nothing installed: the ZX500 engine (AI mode, 44.1 to 176.4 kHz) took 2.98 s of one core for 10 s of music, Sony's DSEE HX 1.15 s; through Patchman's DSEE layer 3.01 s, and 1.15 s with it switched off. On a computer (ARM emulation, with the ZX300's own `libSoundServiceFw.so`): both engines, switching on and off in the middle of a song, and falling back to DSEE HX. Installed and heard on the player (2026-11-29): the engine loads inside Sony's sound service (with Wampy's and Patchman's PEQ preloads), a song played at 44.1 to 176.4 kHz with the service at about 26% CPU. |
-| r39 Now Playing like Sony's player (swipes, Up next options and drag and drop, Favorites, Sony's option menu and settings, level meter, sound settings, mini player) | Tested in Qt 5.15 (`tst_net`, 33 tests, with stand-ins for Sony's swipe grid, screen controller, dialog manager and mini player) and netplayd's queue edits, meter and lengths (cargo tests, 10). Installed on the player file by file (2026-11-29) and checked there: the swipes, Up next's options and drag and drop, the meter (pmlevel's levels against netplayd's own: the same range), Sony's option menu, Settings and back, the sound settings slides up (following the finger) and down, the mini player on Home and the sound pages, Home's swipe up, the 72 px navigation bar (seen on Home, and kept). Found there and fixed: Sony's "An error has occurred" when its Digital Level Meter screen started the analyzer pmlevel had started; Now Playing over Sony's settings; the Library button gone while Sony waited under Now Playing; the page laid out with a wrong bar height (72 px taken for 40) coming back from Sony's settings. The overlay's player rebuilt with the navigation bar edit equals the player tested. The r39 package: not built; r41 is the first package with these files. |
-| r40 BLUETOOTH label, DSEE Ultimate off for hi-res tracks, Bluetooth sound effects with their Settings row, DSEE and DC Phase greyed on Bluetooth, settings lists above the navigation bar | The rows and the Bluetooth message tested in Qt 5.15 (`tst_dsee`, 9 tests). Installed on the player (2026-11-30) and checked there: hi-res tracks played without DSEE (the shim's log: "hi-res: no DSEE for this track") and 48 kHz music with DSEE Ultimate; Sony's sound service accepted the Bluetooth switch, and Bluetooth played with Sony's Bluetooth effects. DSEE on Bluetooth restarted the player twice and is not used. Seen on the player: the BLUETOOTH label (first row, format text under it), the DC Phase page's Bluetooth panel (the user swiped across the DSEE and DC Phase pages through it), the Settings list ending at the bar. Not checked there: the greyed Sound Settings rows, Language Settings' buttons, and the effects heard over Bluetooth. |
-| r38 screen off during network playback | Caught live on the player with r37 (2026-11-29): power presses reached Sony's app but never turned the screen on; reproduced at will (YouTube through Sony's sound processing, the screen timing out, a press 20 s later: stuck on the first try). With the r38 hook on the player: three such timeouts each woke on one press; Sony's log showed its auto-sleep refusing to start while the network player played. Stopping the network player with the screen off: the Walkman went to sleep 13 s later and woke on one press. Sony's own player after that: it kept playing with the screen off for 25 s and woke on one press. |
-| r37 fixes (switch followed by Sony's DSEE screens, Settings rows in Sony's language, row description) | Tested in Qt 5.15 (`tst_dsee`: a change made on another screen shows when the screen is shown again and within a second while it is visible; text follows a change of Sony's language signal). The description's line breaks measured with the player's fonts. Installed on the player (2026-11-29): the Settings rows in Sony's language without a restart, the description wrapped, Sony's DSEE HX page back when the switch is off. |
-| r36 DSEE Ultimate switch and screens, three languages | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_dsee`: the switch file, the Settings row, the DSEE HX page in both states, every language table). Installed on the player (Qt 5.3): the row, both DSEE screens in both states and Patchman's Traditional Chinese text seen there. |
 | PEQ on the 4.4 mm balanced output | Not tested. The PEQ code passes through any audio format it does not recognise. |
 | r40 USB DAC through llusbdac (low latency, no extra screen) | Run on the player from `/tmp` with a Mac (2026-11-30): Sony's USB DAC mode bound llusbdac; 44.1–384 kHz at 16/24/32 bit reached the DAC (64 kHz did not hold, so it is no longer offered); entering and leaving USB DAC through Sony's screen; 10 gadget off/on cycles and 6 route switches while streaming; about 10 cable pulls and a quick wiggle while playing; a full-speed connection (the original llusbdac reboots the Walkman there); the Mac put to sleep (macOS kept the port awake, so a USB bus suspend itself was not exercised). No restart, no hang; playback came back each time. Installed on the player file by file (2026-11-30): the launcher's helper loads the module at every start, before Sony brings USB DAC mode back. |
 | r40 Direct switch, format line and level meter on Sony's USB DAC screen; Sony's Direct Source while Direct is on | Tested in Qt 5.15 (`tst_usbdac`, 9 tests). Installed on the player (player d0eb554b…) and checked there: the switch at the title's right in Sony's style switches the route at once; the direct route shows "PCM 96 kHz" and moves Sony's meter; with Direct on, Sony's Direct Source switches on (Sony's overlay on the sound pages, Sound Settings greyed, its switch and Settings' row locked) and the owner's setting comes back with Direct off. |
@@ -1141,28 +559,19 @@ have the commands.
 - While testing r40 on the player (2026-11-30), one tap on the Library button started Sony's SensMe
   Channels: Sony's log shows a Home icon selected right after the tap. How the tap reached Sony's
   Home grid was not found.
-- Latent, not fixed: the network player's check for Sony's play controls never matches them (see the
-  [port notes](source/docs/ZX300-PORT.md#not-covered)).
 
 ## Build the package yourself
 
 From the repository root, with Python 3 and the `cryptography` package:
 
 ```bash
-python3 source/tools/zx500-dsee.py NW-ZX500_0000_V4_06_00_NW_WM_FW.UPG KEY_FILE zx500-dsee
-```
-
-```bash
-python3 source/tools/build-zx300.py Patchman_NW-A55.zip out --zx500-dsee zx500-dsee
+python3 source/tools/build-zx300.py Patchman_NW-A55.zip out
 ```
 
 `Patchman_NW-A55.zip` is the official v1.5.1 release asset. The tool checks
-its SHA-256 before using it. The first command takes DSEE Ultimate's engine and
-model from your own NW-ZX500 firmware (V4.06.00). `KEY_FILE` holds its 48-character
-firmware key, which is not part of this repository. Keep both `zx500-dsee` and the key
-out of the repository. The prebuilt helpers are
-`source/targets/nw-zx300/bin/btrx` and `bin/listsearch`;
-`source/targets/nw-zx300/native/build.sh` rebuilds both byte for byte from
+its SHA-256 before using it. Nextman Lite needs no NW-ZX500 firmware (it has no DSEE Ultimate).
+The prebuilt helpers are in `source/targets/nw-zx300/bin/`;
+`source/targets/nw-zx300/native/build.sh` rebuilds them byte for byte from
 their sources (see the port notes). Add `--zx300-player HgrmMediaPlayerApp_n` to the
 build command to also rebuild the player from the ZX300 firmware. See
 [ZX300 port notes](source/docs/ZX300-PORT.md) for how to extract that file and
@@ -1175,7 +584,7 @@ After changing anything under `ui/`, `bin/` or `patches/` there, regenerate ever
 `--check` only reports stale ones):
 
 ```bash
-python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee
+python3 source/tools/pin-zx300.py Patchman_NW-A55.zip
 ```
 
 ## Unicode data

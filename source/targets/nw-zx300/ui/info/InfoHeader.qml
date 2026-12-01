@@ -66,7 +66,7 @@ Item {
     Text {
         id: by
         objectName: "patchmanInfoBy"
-        text: "by Kevinowo"
+        text: "Lite · by Kevinowo"      // (Nextman Lite)
         font.family: header.fontFamily
         font.pixelSize: 15
         color: header.white

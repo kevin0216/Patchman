@@ -121,8 +121,8 @@ Item {
             compare(word.x, 24)
             verify(Math.abs(word.y + word.baseRow - 270) <= 0.5)
             verify(word.y > rule.y + rule.height + 12)
-            // "by Kevinowo" over the version beside it
-            compare(by.text, "by Kevinowo")
+            // "Lite · by Kevinowo" (Nextman Lite) over the version beside it
+            compare(by.text, "Lite \u00b7 by Kevinowo")
             compare(by.x, word.x + word.width + 12)
             compare(root.baselineOf(by), 249)
             compare(ver.text, Build.version)

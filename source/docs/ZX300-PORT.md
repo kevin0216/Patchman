@@ -4,6 +4,109 @@ How the NW-ZX300 package is derived from Patchman v1.5.1, what was checked,
 and how to reproduce every step from the Walkman One download. User
 instructions are in [README-ZX300.md](../../README-ZX300.md).
 
+
+## Nextman Lite (branch nextman-lite, r42-lite1)
+
+Nextman Lite is Nextman r42 without the network player, Wi-Fi, DSEE, Bluetooth and NFC, for
+performance and battery (owner's request, 2026-12-01). The sections below are Nextman's notes; the
+parts about removed features describe the `zx300-port` branch.
+
+- **Removed from the package:** netplayd, QuickJS and yt-dlp's solver scripts, pmlevel, sstrack and
+  every `ui/net` file but the power menu (now `ui/power/PowerMenu.qml` with `PowerText.js`); wifid,
+  the Wi-Fi modules and tools and `ui/wifi`; DSEE Ultimate (libpm_dsee.so, the ZX500 engine and
+  model, `ui/dsee`) and the status bar's DSEE logo; btrx and `ui/btrx`. 40 new members instead of
+  104; 37 player resource edits instead of 38 (no 0x694701 Bluetooth receiver screen, 0x633519
+  NetHome, Nextman's 0x678bb6 DSEE page or 0x671aa1 DC Phase page edits; Lite's own: 0x5fab69,
+  0x678bb6 and 0x5fdecc, below). `netplay-zx300/` and `wifi-zx300/` are not in
+  this branch. The tools take `--zx500-dsee` only when a member needs it (Lite has none).
+- **Reworked edits:** Settings 0x649c14 (`649c14-settings.json`): no Wi-Fi category or DSEE row;
+  Sony's Bluetooth category (string 230000: its Bluetooth rows and the NFC switch) `visible:false`,
+  and the quick bar's Bluetooth button (`blueToothIconVisible:false`).
+  Sound Settings 0x66ee00 (`66ee00-sound-settings.json`): Sony's `dseeHx` row `visible:false`. Home
+  grid 0x5f7d91 (`5f7d91-home-grid.json`): r41's page snap only, no network tiles. Status bar
+  0x5fefd6: Sony's own format text, no DSEE logo. RightCluster: no NetState, owner or Wi-Fi glyph;
+  ActivityMark shows Sony's processing frames only (no timer, nothing polled). PlaybackGlyph: Sony's
+  state only. The launcher starts listsearch, llusbdac and pmboost (and still removes the data
+  partition's old btrx, wifid and netplayd logs). The battery learner reads 6 files a minute (no
+  `/tmp/pm-dsee-active`, no netplayd state; `classOf` treats them as off).
+- **DSEE HX off:** `native/dseeoff.cpp` (libpm_dseeoff.so, 1372 bytes, the `dsee` member at
+  `$ROOT/preload/SoundServiceFw.so`) defines only
+  `pst::services::sound::mobile::DseeHxCustom::CheckAudioInfo` and returns 0, so Sony's DSEE filter
+  takes no track and never sets up or runs DSX (`EffectExecuteDSX`), whatever Sony's hidden setting
+  is (Nextman's DSEE Ultimate shim refused hi-res tracks this way, checked on the player in r40).
+  Like every preload it depends on Patchman's hagodaemon wrapper (PEQ on).
+- **Bluetooth and NFC off from the start** (owner: at boot, not when Settings is opened). Sony's
+  own switches are the slots of Settings' view model, `dmpapp::SettingTopViewModel::BtQuickButtonClicked()`
+  and `OnNfcOnOffToggled()`; the view model exists from the player's start, but Settings' page is
+  given its values (`isNfcOn`, `btQuickButtonState`: `BtOn`, `BtOff`, `Connected`) only once it is
+  shown, so a timer in Settings' QML (tried first) did nothing until then. Patchman's hook in the
+  player (`native/apphook.cpp`) finds the view model as it connects `OnNotifyNfcStatusChanged()` /
+  `OnNotifyBtStatusChanged()` (class name checked), and 3 s later, and 2 s after it emits
+  `isNfcOnChanged()` or `btQuickButtonStateChanged()`, reads both properties on the app's main thread
+  (`QObject::property`) and calls the slot for each one that is on (`QMetaObject::invokeMethod`).
+  A slot is only called after such a look, so a slow answer is never toggled back.
+  `/data/sony-peq/runtime/radios-on` leaves both alone. On the player (2026-12-01): found 41 s after
+  a boot with Settings never opened, values read ("radios: NFC 0, Bluetooth BtOff" in
+  `/tmp/patchman-app/log`). Sony keeps the off state across restarts.
+- **No Bluetooth Receiver:** Home's function icons 0x5fab69 (`5fab69-function-icons.json`, Sony's
+  FunctionIconArea, slot 590 bytes; its comment lines go so it fits) show the Bluetooth Receiver icon
+  `visible:false`.
+- **No DSEE HX page in the sound pages** (player and USB DAC): Sony works out each page's
+  neighbours in its C++ from the page's slot, not from its view model, and only DSEE HX's slot gives
+  its SwipeRight the equalizer in use (conditions 1 to 3); DC Phase Linearizer's own slot has only
+  condition 0. A first try that linked the equalizer pages to DC Phase Linearizer's slot left no
+  way back to the equalizer from it (checked on the player, 2026-12-01). So Lite keeps DSEE HX's
+  slot and shows DC Phase Linearizer in it: Sony's DseeHx.qml (0x678bb6, `678bb6-dsee-slot.json`)
+  is a three-line `DcPhaseLinearizer {}` from `qrc:/sid_0511_dc_phase_linearizer`, and
+  `sony-edits/ScreenSettings-settingtop.sed` (result `240ed239…`) gives DSEE HX's slots
+  (`DseeHXFromPlayer`, `DseeHXFromDAC`, and Settings' `DseeHx`, hidden in Lite) the
+  `DcPhaseLinearizerModel` view model and sends the links to DC Phase Linearizer's own slot there
+  (SwipeUp condition 6) or past it (DSEE HX's SwipeLeft 1 to Dynamic Normalizer, Dynamic
+  Normalizer's SwipeRight 2 back to DSEE HX's slot). With the view model alone, the slot showed DC
+  Phase Linearizer's title over DSEE HX's page: the page file follows the slot. Sony's page dots
+  (0x5fdecc, `5fdecc-page-dots.json`, uncompressed, slot 1194 bytes: comments and indentation go)
+  show four instead of five (Sony's index 2, DC Phase Linearizer's own slot, dropped; 3 and 4 move
+  down). install.sh makes Lite's table from Sony's, or from `.pm-orig` over Nextman's (`2e5d73b2…`)
+  or the first Lite build's (`758f97c9…`); remove.sh restores Sony's from any of them. Nextman
+  (`zx300-port`) does not know Lite's tables: remove Lite before installing Nextman.
+- **Awake while a computer is connected** (r27's, owner's request 2026-12-01: a system function, in
+  a system daemon). Nextman held the wake lock from netplayd, so the first Lite build lost it: the
+  Walkman dropped off USB (adb and mass storage) whenever its screen went off. `native/usbawake.cpp`
+  (`libpm_usbawake.so`, 3364 bytes, member `usb-awake`) is installed as
+  `$ROOT/preload/UsbMgrServiceFw.so`, the wrapper's per-service preload door, so it loads into Sony's
+  USB system daemon UsbMgrServiceFw (hagoromo22, user system). Only there (it reads
+  `/proc/self/cmdline`), its constructor starts one thread: it holds `patchman-usb` in
+  `/sys/power/wake_lock` while `/sys/class/android_usb/android0/state` is `CONFIGURED`, and waits on
+  a NETLINK_KOBJECT_UEVENT socket for uevents naming android_usb (and at most 30 s). No allocation,
+  no stdio. `/data/sony-peq/runtime/usb-awake-off` turns it off; it needs the wrapper (PEQ on), like
+  every preload. install.sh refuses an unknown `UsbMgrServiceFw.so`; remove.sh deletes its own.
+- **Over Nextman:** install.sh removes Nextman's extra binaries (wifid with its setuid bit, netplayd,
+  qjs, btrx, sstrack, pmlevel), `$PM/wifi`, `$PM/yt-solver`, `$PM/dsee` (the ZX500 files), the
+  removed `ui` folders and status bar files, `/data/sony-peq/wifi` (saved networks and their
+  passwords), the YouTube sign-in, `netplay.conf`, `home-tiles.json`, the DSEE and Bluetooth
+  settings files and `/contents/.nextman-cache`.
+- **Branding:** target.json `name` Nextman Lite, `package_name` NextmanLite_NW-ZX300, `revision`
+  r42-lite1, products "Nextman Lite {version} for NW-ZX300 - Install/Remove", disclaimers (English,
+  Traditional Chinese) say what Lite leaves out and what it removes over Nextman. Device
+  information: "Lite · by Kevinowo" beside the wordmark.
+- **Sony's services cannot simply be stopped.** A lasting stop of a hagoromo service reboots the
+  Walkman: another session held NfcService (`hagoromo25`) stopped for about 20 s on 2026-12-01 and
+  Sony's supervisor `fr_job` restarted the system (last_kmsg: a clean software restart, bootreason
+  `wdt_by_pass_pwk`, no panic); a quick `ctl.stop` / `ctl.start` is harmless. So Lite does not stop
+  Bluetooth (`hagoromo27`), NFC (`hagoromo25`) or MemmonService (`hagoromo26`); it switches
+  Bluetooth and NFC off through Sony's own switches (above). Still to do: turn Sony's logging down (`icx_syslog`; libpstcore's `/var/log/logc*`
+  through `PST_LOG_*` levels set by the hagodaemon wrapper; the Watchman call log
+  `/var/log/chagomon*`). Not starting the services at all is untested: the master hagodaemon is
+  started with `daemonNum=28`, and Sony's player may wait on a service that never comes.
+- **Tests:** the preflight's 33 checks (dropped: the wifid host test, tst_net, tst_wifi,
+  tst_btreceiver, tst_dsee, tst_dsee_badge, tst_topbar_source; tst_screens lost its network tile and
+  Bluetooth receiver tests and checks the hidden Bluetooth category instead, the Bluetooth and NFC
+  switches (once per report, 2 s later, not again while Sony still says on) and the hidden quick
+  Bluetooth button and Bluetooth Receiver icon; `stubs/SCmnIcon.qml` stands in for Sony's icon
+  button). The screen table edit
+  was run with the Walkman's own busybox (arm/v7 under Docker) on Sony's, Nextman's, Lite's and an
+  unknown table, through install.sh's and remove.sh's blocks.
+
 ## Result in one paragraph
 
 Walkman One for ZX300 01.10 (inner updater version 3.02) contains the NW-A55

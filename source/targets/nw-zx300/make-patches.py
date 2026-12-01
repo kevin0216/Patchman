@@ -22,24 +22,10 @@ spec.loader.exec_module(ap)
 
 SEARCH_URL = 'file:///system/vendor/sony-peq/ui/search/ListSearch.qml'
 HOOK = 'Loader{anchors.fill:parent;source:"%s";onLoaded:item.attach(screen,listView,title_text)}\n' % SEARCH_URL
-BTRX_HOOK = 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml";onLoaded:item.attach(parent)}\n'
-WIFI_ROWS_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml";onLoaded:item.attach(rootSetting)}\n'
-WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
-NET_TILES_HOOK = 'Loader{id:pmTiles;z:-1;source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'   # r42: id, under the lifted tile
-POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
+POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/power/PowerMenu.qml"\n'
                    'onLoaded:item.dialog=Qt.binding(function(){return loader.item})\n}\n')
-NET_HOME_HOOK = ('Loader{id:netLoader;anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/net/NetHome.qml";onLoaded:item.attach(root)}\n'
-                 'function closePeqPanel(){return !!(netLoader.item&&netLoader.item.back())}\n'
-                 'function openNetPanel(k){if(netLoader.item)netLoader.item.openPanel(k)}\n')
 ALL_TRACKS_SHIM ='import "file:///system/vendor/sony-peq/ui/search" as Search\nSearch.AllTracks{}\n'
-DSEE_UI = 'file:///system/vendor/sony-peq/ui/dsee/'
-DSEE_ROW_HOOK = 'Loader{source:"%sDseeRow.qml";onLoaded:item.attach(rootSetting)}\n' % DSEE_UI
-BT_ROW_HOOK = 'Loader{source:"%sBtEffectsRow.qml";onLoaded:item.attach(rootSetting)}\n' % DSEE_UI   # r40
-DSEE_LIST_STATE = 'Loader{id:pmDsee;source:"%sDseeState.qml"}\n' % DSEE_UI
-BT_LIST_STATE = 'Loader{id:pmBt;source:"%sBtState.qml"}\n' % DSEE_UI   # r40
 PM_TEXT = 'file:///system/vendor/sony-peq/ui/i18n/PatchmanText.js'
-DSEE_PAGE_HOOK = 'Loader{source:"%sDseePage.qml";onLoaded:item.attach(base,soundSettingHeader,pullDown,heading,typeImage,explanation,dseeHxSwitch)}\n' % DSEE_UI
-DCPHASE_PAGE_HOOK = 'Loader{source:"%sBtUnavailable.qml";onLoaded:item.attach(base,soundSettingHeader,dcPhaseLinearizerSwitch)}\n' % DSEE_UI   # r40
 
 
 def once(text, old, new):
@@ -289,8 +275,8 @@ def main():
     t = once(t, 'id: balanceIcon\nwidth: 114\n', 'id: balanceIcon\nx: soundQualityText.length ? 3 : 0\ny: soundQualityText.length ? -7 : 0\nscale: soundQualityText.length ? 0.75 : 1\ntransformOrigin: Item.TopLeft\nsmooth: true\nwidth: 114\n')
     t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\n',
              'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon ? 8 : 0\n')
-    # r16: while the network player is active, its format (from RightCluster) replaces Sony's.
-    t = once(t, 'Rectangle{\nwidth: 480\nheight: 54\n', 'Rectangle{\nid: volumeRect\nreadonly property string qualityText: extras.item && extras.item.netFormat ? extras.item.netFormat : soundQualityText\nreadonly property bool qualityHiRes: extras.item && extras.item.netFormat ? extras.item.netHiRes : isHighResolution\nwidth: 480\nheight: 54\n')
+    # (Lite: Sony's own format text; Nextman's network player replaced it while it played.)
+    t = once(t, 'Rectangle{\nwidth: 480\nheight: 54\n', 'Rectangle{\nid: volumeRect\nreadonly property string qualityText: soundQualityText\nreadonly property bool qualityHiRes: isHighResolution\nwidth: 480\nheight: 54\n')
     t = once(t, 'x: soundQualityText.length ? 3 : 0\ny: soundQualityText.length ? -7 : 0\nscale: soundQualityText.length ? 0.75 : 1\n',
              'x: volumeRect.qualityText.length ? 3 : 0\ny: volumeRect.qualityText.length ? -7 : 0\nscale: volumeRect.qualityText.length ? 0.75 : 1\n')
     t = once(t, 'text: soundQualityText\ncolor: isHighResolution ? viewstyle.textcolor.Y1 : viewstyle.textcolor.L1\n',
@@ -301,18 +287,9 @@ def main():
     t = once(t, 'id: outputTypeLabel\nwidth: 114\n', 'id: outputTypeLabel\nx: volumeRect.qualityText.length ? 3 : 0\ny: volumeRect.qualityText.length ? -7 : 0\nscale: volumeRect.qualityText.length ? 0.75 : 1\ntransformOrigin: Item.TopLeft\nsmooth: true\nwidth: 114\n')
     t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon ? 8 : 0\n',
              'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n')
-    # r41: Sony's DSEE logo while DSEE processes the playback (ui/topbar/DseeBadge.qml, which reads
-    # libpm_dsee.so's /tmp/pm-dsee-active and places itself): on row 1 after the badge or the label,
-    # or in the badge's place without either, centred on the badge's pill (or where it would be),
-    # the format text then on row 2 at the left as under it.
-    # It also gets the cluster's Loader (extras): Sony's status icons (Source Direct on: no logo) and
-    # the play glyph of the source the bar shows (the logo is held for the track while it is paused).
-    t = once(t, 'fillMode: Image.Pad\n}\nSCmnLabel {\n',
-             'fillMode: Image.Pad\n}\nLoader {\nid: dsee\nsource: "file:///system/vendor/sony-peq/ui/topbar/DseeBadge.qml"\nonLoaded: item.attach(volumeRect, balanceIcon, outputTypeLabel, extras)\n}\nSCmnLabel {\n')
-    t = once(t, 'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n',
-             'anchors.leftMargin: outputType === "HeadPhone" || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 12 : 114\nanchors.verticalCenter: parent.verticalCenter\nanchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 8 : 0\n')
+    # (Lite: no DSEE logo; Nextman Lite has no DSEE.)
     write('5fefd6-status-bar.json', before, t,
-          'NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony\'s position and size. r40: Sony\'s BLUETOOTH and USB AUDIO labels the same way. r41: Sony\'s DSEE HX / DSEE Ultimate logo (ui/topbar/DseeBadge.qml) while DSEE processes the playback (held for the track through a pause), on row 1 after the badge or label or in the badge\'s place, centred on the badge\'s pill.')
+          'NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony\'s position and size. r40: Sony\'s BLUETOOTH and USB AUDIO labels the same way.')
 
     # r39: Sony's navigation bar at Sony's own height (player 0x5ef44c, on top of the v1.5.1 edit,
     # which made it 40 px): 72 px, as asked on the player (56 was tried: worse). Sony's windows size
@@ -433,12 +410,7 @@ def main():
              '    readonly property bool nativeSize: nativeName === "stat_notify_audio_track_play.png" || nativeName === "stat_notify_audio_track_pause.png"\n')
     t = once(t, '        inkHeight: Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n',
              '        inkHeight: playback.nativeSize ? inkRect.height : Math.min(22, 28 * inkRect.height / Math.max(1, inkRect.width))\n')
-    # r16: the network player's own play/pause state replaces Sony's while it plays or is paused.
-    # r41: while the bar shows the network player, it is the source shown (RightCluster's owner);
-    # Sony's own icon stays known (sonyName: RightCluster sees Sony's player start).
-    t = once(t, '    property string nativeName: ""\n', '    property string nativeName: ""\n    property string overrideName: ""\n    property string sonyName: ""\n    onOverrideNameChanged: playbackRefresh.restart()\n')
-    t = once(t, '        nativeName = selected\n', '        sonyName = selected\n        nativeName = overrideName.length ? overrideName : selected\n')
-    write('PlaybackGlyph.json', before, t, 'NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px); show the network player\'s play/pause state while the bar shows it (overrideName); r41: Sony\'s own icon kept as sonyName.')
+    write('PlaybackGlyph.json', before, t, 'NW-ZX300: draw the play/pause status glyphs at native size (pause 18 px instead of 22 px).')
     # r9: the battery indicator is Patchman v1.5's own file (ui/topbar/BatteryIndicator.qml), not a patch.
     # r11 (high-gain mark) and r14 (Wi-Fi icon): RightCluster.json is written with the r14 edits below.
 
@@ -532,36 +504,17 @@ def main():
     write('5e9d71-list-flick.json', before, t,
           'NW-ZX300 r41: Sony\'s list base glides on Flickable\'s own timeline (one flick() per flick with the deceleration that keeps Sony\'s distance, v0*T/4) instead of restarting flick() from JavaScript on every frame; lists with no stop duration of their own glide like the album list (2500 ms); content on whole pixels (pixelAligned); whole-line comments removed.')
 
-    # r4: Bluetooth receiver screen (0x694701, no root id) loads the Now Playing panel.
-    before = sony(6899457)
-    lines = drop_comment_lines(before).splitlines(keepends=True)
-    assert lines[-1].strip() == '}'
-    write('694701-bt-receiver.json', before, ''.join(lines[:-1]) + BTRX_HOOK + lines[-1],
-          'NW-ZX300: the Bluetooth receiver screen loads the Now Playing panel; whole-line comments removed to fit the slot.')
-    # r4/r5: the launcher starts the Bluetooth bridge and the list search helper
-    # next to Patchman's other helpers.
+    # (Lite: Sony's Bluetooth receiver screen as Sony made it: no Bluetooth in Nextman Lite.)
+    # r4/r5 (Lite: list search only): the launcher starts the list search helper next to Patchman's
+    # other helpers.
     before = (SRC / 'src/runtime/player-launch.sh').read_text()
+    listsearch = ('# NW-ZX300 port: list search through Sony\'s media store (one per boot).\n'
+                  'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n')
     t = once(before, 'if [ -x /system/vendor/patchman/goto-target ]; then\n    /system/vendor/patchman/goto-target serve /db/MTPDB.dat /data/sony-peq/runtime </dev/null >/dev/null 2>&1 &\nfi\n',
              'if [ -x /system/vendor/patchman/goto-target ]; then\n    /system/vendor/patchman/goto-target serve /db/MTPDB.dat /data/sony-peq/runtime </dev/null >/dev/null 2>&1 &\nfi\n'
-             '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n'
-             'if [ -x /system/vendor/patchman/btrx ]; then\n    /system/vendor/patchman/btrx </dev/null >/data/sony-peq/runtime/btrx.log 2>&1 &\nfi\n'
-             '# NW-ZX300 port: list search through Sony\'s media store (one per boot).\n'
-             'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n')
+             + listsearch)
     # Export the previous run's helper logs to the internal storage, with Patchman's other diagnostics.
-    t = once(t, 'for file in battery-diagnostic.json ', 'for file in btrx.log listsearch.log battery-diagnostic.json ')
-    # r14: the Wi-Fi daemon (wifid, setuid root).
-    t = once(t, 'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n',
-             'if [ -x /system/vendor/patchman/listsearch ]; then\n    /system/vendor/patchman/listsearch </dev/null >/data/sony-peq/runtime/listsearch.log 2>&1 &\nfi\n'
-             '# NW-ZX300 port: Wi-Fi daemon (setuid root, one per boot).\n'
-             'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n')
-    t = once(t, 'for file in btrx.log listsearch.log ', 'for file in btrx.log listsearch.log wifid.log ')
-    # r16: the network player (netplayd: signed-out YouTube Music and the DLNA receiver), as the
-    # player's own user (no root); its log starts afresh each boot.
-    t = once(t, 'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n',
-             'if [ -x /system/vendor/patchman/wifid ]; then\n    /system/vendor/patchman/wifid </dev/null >>/data/sony-peq/runtime/wifid.log 2>&1 &\nfi\n'
-             '# NW-ZX300 port: network player (YouTube Music, DLNA receiver; one per boot).\n'
-             'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n')
-    t = once(t, 'for file in btrx.log listsearch.log wifid.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log ')
+    t = once(t, 'for file in battery-diagnostic.json ', 'for file in listsearch.log battery-diagnostic.json ')
     # r23: Sony's own player when the HOLD switch is on at start-up, instead of when USB is
     # connected (any USB power counted, a charger too). Sony's key service reads the switch from
     # the key driver's module parameter; on the player it reads 1 with HOLD off and 0 with HOLD on.
@@ -577,8 +530,7 @@ def main():
              '    original hold "$@"\n'
              'fi\n')
     # r28: the modified player (only it: `original` has exec'd Sony's player before this line) gets
-    # Patchman's hook (native/apphook.cpp), which lets the network player borrow Sony's music track
-    # and gives it the side buttons while it plays.
+    # Patchman's hook (native/apphook.cpp); in Lite for the power menu's Restart (its "reboot").
     t = once(t, 'export LD_LIBRARY_PATH="/system/vendor/sony/lib:/system/lib:/usr/lib:/lib:$LD_LIBRARY_PATH"\n',
              'export LD_LIBRARY_PATH="/system/vendor/sony/lib:/system/lib:/usr/lib:/lib:$LD_LIBRARY_PATH"\n'
              '# NW-ZX300 port r28: the track hand-off and side-button hook (only the modified player gets it).\n'
@@ -591,35 +543,32 @@ def main():
              'if [ -e /data/sony-peq/runtime/fixed-step-on ]; then export QSG_FIXED_ANIMATION_STEP=1; fi\n')
     # r40: llusbdac (llusbdac-zx300/, native/llusbdac.cpp), setuid root: loads the USB DAC module once
     # per boot with the saved route; its log is exported with the others.
-    t = once(t, 'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n',
-             'if [ -x /system/vendor/patchman/netplayd ]; then\n    /system/vendor/patchman/netplayd serve </dev/null >/data/sony-peq/runtime/netplayd.log 2>&1 &\nfi\n'
+    t = once(t, listsearch,
+             listsearch +
              '# NW-ZX300 port r40: llusbdac, the low-latency USB DAC: loads its module once per boot (setuid root),\n'
              '# so Sony\'s USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony\'s own.\n'
              'if [ -x /system/vendor/patchman/llusbdac ]; then\n    /system/vendor/patchman/llusbdac </dev/null >/data/sony-peq/runtime/llusbdac.log 2>&1 &\nfi\n')
-    t = once(t, 'for file in btrx.log listsearch.log wifid.log netplayd.log ', 'for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log ')
+    t = once(t, 'for file in listsearch.log ', 'for file in listsearch.log llusbdac.log ')
     # r41 (final build): little logging unless asked for. The helpers' logs are in RAM
     # (/tmp/patchman-log, gone at a restart) and nothing is copied to the internal storage; with
     # /contents/Patchman-debug or /contents/Nextman-debug (log-policy.sh's PATCHMAN_DEBUG) they are
-    # on the data partition as before, wifid's appended log capped at 256 KiB, and exported at the
-    # next start. netplayd's log is opened for appending, so netplayd can keep it under its own cap.
+    # on the data partition as before, and exported at the next start. (The data partition's logs
+    # of Nextman's other helpers, from an earlier install, are removed too.)
     t = once(t, '    if [ -r "/data/sony-peq/runtime/$file" ]; then\n',
              '    if [ "${PATCHMAN_DEBUG:-0}" = 1 ] && [ -r "/data/sony-peq/runtime/$file" ]; then\n')
-    t = once(t, '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n',
+    t = once(t, '# NW-ZX300 port: list search through Sony\'s media store (one per boot).\n',
              '# NW-ZX300 port r41: the helpers\' logs, in RAM unless debugging (log-policy.sh).\n'
              'PM_LOG=/tmp/patchman-log\n'
              'if [ "${PATCHMAN_DEBUG:-0}" = 1 ]; then\n'
              '    PM_LOG=/data/sony-peq/runtime\n'
-             '    if command -v pm_cap_log >/dev/null 2>&1; then pm_cap_log "$PM_LOG/wifid.log" 262144; fi\n'
              'else\n'
              '    (rm -f /data/sony-peq/runtime/btrx.log /data/sony-peq/runtime/listsearch.log /data/sony-peq/runtime/wifid.log /data/sony-peq/runtime/netplayd.log /data/sony-peq/runtime/llusbdac.log) 2>/dev/null\n'
              'fi\n'
              '(mkdir -p "$PM_LOG") 2>/dev/null\n'
-             '# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n')
-    for name, mode in (('btrx', '>'), ('listsearch', '>'), ('wifid', '>>'), ('netplayd serve', '>'), ('llusbdac', '>')):
-        exe, log = name.split()[0], name.split()[0] + '.log'
-        new_mode = '>>' if exe in ('wifid', 'netplayd') else '>'
-        t = once(t, f'/system/vendor/patchman/{name} </dev/null {mode}/data/sony-peq/runtime/{log} 2>&1 &\n',
-                 f'/system/vendor/patchman/{name} </dev/null {new_mode}"$PM_LOG/{log}" 2>&1 &\n')
+             '# NW-ZX300 port: list search through Sony\'s media store (one per boot).\n')
+    for name in ('listsearch', 'llusbdac'):
+        t = once(t, f'/system/vendor/patchman/{name} </dev/null >/data/sony-peq/runtime/{name}.log 2>&1 &\n',
+                 f'/system/vendor/patchman/{name} </dev/null >"$PM_LOG/{name}.log" 2>&1 &\n')
     # r42 (owner): pmboost (native/pmboost.cpp), setuid root and run by the player's group only (it leaves
     # root at once): the CPU's floor at the top while the screen is touched; one per boot; its log with
     # the others (exported only when debugging)
@@ -628,9 +577,9 @@ def main():
              '# NW-ZX300 port r42: pmboost, the CPU at its top speed while the screen is touched (setuid root,\n'
              '# leaves root at once; one per boot). /data/sony-peq/runtime/boost-off turns it off.\n'
              'if [ -x /system/vendor/patchman/pmboost ]; then\n    /system/vendor/patchman/pmboost </dev/null >"$PM_LOG/pmboost.log" 2>&1 &\nfi\n')
-    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log ')
+    t = once(t, 'for file in listsearch.log llusbdac.log ', 'for file in listsearch.log llusbdac.log pmboost.log ')
     t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log) 2>/dev/null')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).")
+    write('launcher-helpers.json', before, t, "NW-ZX300 Lite: start the list search helper (listsearch) with the modified player; export its log as sony_listsearch.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28; in Lite for the power menu's Restart); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).")
 
     # r41: release builds log nothing by default (src/runtime/log-policy.sh, upstream's text, forces
     # the capped stderr capture on for a HeaderProbe test). /contents/Patchman-debug still turns it
@@ -673,22 +622,16 @@ def main():
           'on their v1.5.1 hashes; BUILD_ID is sha256 of "Patchman NW-ZX300 PEQ backend\\n" plus "wrapper|shim|profile <sha256>\\n" '
           'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries).')
 
-    # r14: Settings (0x649c14, on top of the v1.5.1 edit) gets a Wi-Fi category after Bluetooth
-    # (ui/wifi/WifiRows.qml, Sony's own setting rows) and the Wi-Fi page as a panel, closed by
-    # Sony's back key through closePeqPanel() like the PEQ and sorting panels.
+    # Settings (0x649c14, on top of the v1.5.1 edit). Lite: no Wi-Fi category and no DSEE Ultimate
+    # row; and no Bluetooth or NFC: Sony's Bluetooth category, which holds its Bluetooth rows and the
+    # NFC switch, and the quick bar's Bluetooth button are hidden. (Both are switched off from the
+    # player's start by Patchman's hook, native/apphook.cpp, through Settings' view model: Settings'
+    # page gets Sony's values only once it has been shown.)
     before = v151(6593556)
-    t = once(before, 'function closePeqPanel(){\nif(sortPanelLoader.active){\n',
-             'function openWifiPanel(){wifiPanelLoader.active=true}\n'
-             'function closePeqPanel(){\n'
-             'if(wifiPanelLoader.active){\nif(!wifiPanelLoader.item||wifiPanelLoader.item.close())wifiPanelLoader.active=false\nreturn true\n}\n'
-             'if(sortPanelLoader.active){\n')
-    t = once(t, '}\n}\nSettingItemCategory{\nid:functionCategory\n',
-             '}\n}\n' + WIFI_ROWS_HOOK + 'SettingItemCategory{\nid:functionCategory\n')
-    lines = t.splitlines(keepends=True)
-    assert lines[-1] == '}' or lines[-1].strip() == '}', lines[-1]
-    t = ''.join(lines[:-1]) + WIFI_PANEL_HOOK + lines[-1]
-    # r36: Sound gets a DSEE Ultimate checkbox row after Sound Settings (ui/dsee/DseeRow.qml).
-    t = once(t, 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n', DSEE_ROW_HOOK + BT_ROW_HOOK + 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n')
+    t = once(before, 'SettingItemCategory{\nvisible:isNotSettingForDac\ntitle:qsTr("230000")',
+             'SettingItemCategory{\nvisible:false\ntitle:qsTr("230000")')
+    t = once(t, 'blueToothIconVisible:rootSetting.blueToothIconVisible && rootSetting.is_not_setting_for_bt_receiver\n',
+             'blueToothIconVisible:false\n')
     # r36: v1.5.1's Settings rows (Sorting Options, Cassette Screen, Parametric EQ) in Sony's language;
     # r37: with Sony's "+viewstyle.empty_string", as Settings is made before Sony's translation loads.
     t = translated(t, PM_TEXT, [
@@ -707,29 +650,27 @@ def main():
     t = with_line(t, 'property bool pmLlOn:pmLl.item?pmLl.item.on:false\n'
                      'Loader{id:pmLl;source:"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml"}\n')
     t = fit_settings_list(t)       # r40: the list fits above the 72 px navigation bar
-    # r41: Patchman's pages here (Wi-Fi, Sorting Options, Parametric EQ) open and close with Sony's
+    # r41: Patchman's pages here (Sorting Options, Parametric EQ) open and close with Sony's
     # transition between its Settings screens instead of at once: ui/settings/PanelFade.qml drives
     # Sony's own TransitFaderAnimation as FrameWork does for them (the table's default effect, "fade",
     # in one window: the screen leaving fades out over 100 ms OutCirc, the one arriving shown at the
     # end), and on Back Settings' blind fades its list in, as when Sony shows Settings again. Every
     # open and close of the three goes through pmOpen / pmClose; without that file, at once as before.
-    t = once(t, 'function openWifiPanel(){wifiPanelLoader.active=true}\n',
-             'function openWifiPanel(){pmOpen(wifiPanelLoader)}\n'
+    t = once(t, 'function closePeqPanel(){\n',
              'function pmOpen(l){if(pmFade.item)pmFade.item.open(l);else l.active=true}\n'
-             'function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n')
-    t = once(t, 'wifiPanelLoader.item.close())wifiPanelLoader.active=false\n', 'wifiPanelLoader.item.close())pmClose(wifiPanelLoader)\n')
+             'function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n'
+             'function closePeqPanel(){\n')
     t = once(t, '!sortPanelLoader.item.saving)sortPanelLoader.active=false\n', '!sortPanelLoader.item.saving)pmClose(sortPanelLoader)\n')
     t = once(t, 'peqPanelLoader.active=false\nreturn true\n}\n', 'pmClose(peqPanelLoader)\nreturn true\n}\n')
     t = once(t, 'onClicked:sortPanelLoader.active = true\n', 'onClicked:pmOpen(sortPanelLoader)\n')
     t = once(t, 'onClicked:peqPanelLoader.active = true\n', 'onClicked:pmOpen(peqPanelLoader)\n')
-    for close in ('peqPanelLoader.active = false', 'sortPanelLoader.active=false', 'wifiPanelLoader.active=false'):
+    for close in ('peqPanelLoader.active = false', 'sortPanelLoader.active=false'):
         t = once(t, 'item.closed.connect(function(){%s})' % close, 'item.closed.connect(function(){pmClose(%s)})' % close.split('.')[0])
     t = with_line(t, 'Loader{id:pmFade;source:"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml";onLoaded:item.attach(rootSetting,blindState,controller)}\n')
-    write('649c14-wifi-settings.json', before, t,
-          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back).')
+    write('649c14-settings.json', before, t,
+          'NW-ZX300 Lite: Sony\'s Bluetooth category (Bluetooth and NFC) and quick Bluetooth button are hidden (Bluetooth and NFC are switched off by native/apphook.cpp); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back).')
 
-    # r14: the top bar's wireless group shows Sony's Wi-Fi strength icon while Wi-Fi is connected
-    # (ui/topbar/WifiGlyph.qml), beside Sony's Bluetooth and NFC icons.
+    # The top bar's cluster (src/ui/topbar/RightCluster.qml, Patchman v1.5.1's).
     before = (SRC / 'src/ui/topbar/RightCluster.qml').read_text()
     t = once(before, '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter }\n',
              '            // NW-ZX300 port: at high gain (4.4 mm balanced), Sony\'s high-gain mark instead of the speaker, as in Sony\'s status bar.\n'
@@ -758,65 +699,24 @@ def main():
     t = once(t, '    spacing: 8\n    height: 28\n', '    spacing: 6\n    height: 28\n')
     t = once(t, '        height: cluster.height\n        spacing: 8\n', '        height: cluster.height\n        spacing: 6\n')
     t = once(t, '        width: Math.ceil(volumeContent.implicitWidth) + 12\n', '        width: Math.ceil(volumeContent.implicitWidth) + 4\n')
-    t = once(t, '            hasWireless = found\n', '            if (wifiGlyph.enabledIcon) found = true\n            hasWireless = found\n')
-    # r16: the network player's state: its play/pause glyph, and its format for the status bar's text
-    t = once(t, 'import "HeaderLayout.js" as Layout\n', 'import "HeaderLayout.js" as Layout\nimport "../net"\n')
-    # r41: Sony keeps a top bar in every window and hides the inactive ones: only the visible top bar
-    # polls the network player and Wi-Fi state (NetState.polling, WifiGlyph.pollActive; a bar that
-    # shows again reads at once). The visible bar keeps polling with the screen off, so it is never
-    # stale after a wake.
-    t = once(t, '    BatteryState { id: batteryState; visible: false }\n',
-             '    BatteryState { id: batteryState; visible: false }\n'
-             '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n'
-             '    // r41: the bar shows the source that last started playing, paused or not, until the other one\n'
-             '    // starts: netplayd\'s "owner" ("net" from the moment the network player starts, "sony" from\n'
-             '    // the moment Sony\'s player takes over); without it (an older netplayd), the network player\n'
-             '    // starting to play (or a new track while it plays) or Sony\'s own play icon coming on.\n'
-             '    // "sony" at start-up unless the network player plays. Its glyph, the status bar\'s format\n'
-             '    // text and hi-res colour (netFormat, netHiRes) and the DSEE logo\'s pause hold follow it.\n'
-             '    property string lastStarted: "sony"\n'
-             '    readonly property string owner: netTop.s.owner === "net" || netTop.s.owner === "sony" ? netTop.s.owner : lastStarted\n'
-             '    readonly property bool netShown: owner === "net" && netTop.active\n'
-             '    readonly property string netStart: netTop.playing ? "seq " + netTop.s.seq : ""\n'
-             '    onNetStartChanged: if (netStart !== "") lastStarted = "net"\n'
-             '    readonly property bool sonyPlaying: playback.sonyName === "stat_notify_audio_track_play.png"\n'
-             '    onSonyPlayingChanged: if (sonyPlaying) lastStarted = "sony"\n'
-             '    readonly property string netFormat: netShown ? netTop.format : ""\n'
-             '    readonly property bool netHiRes: netShown && netTop.hiRes\n')
-    t = once(t, '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n    }\n',
-             '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n'
-             '        overrideName: cluster.netShown ? (netTop.playing ? "stat_notify_audio_track_play.png" : "stat_notify_audio_track_pause.png") : ""\n    }\n')
-    t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n',
-             '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n'
-             '        // NW-ZX300 port: Sony\'s Wi-Fi strength icon while Wi-Fi is connected.\n'
-             '        WifiGlyph {\n'
-             '            id: wifiGlyph\n'
-             '            imagePath: cluster.imagePath\n'
-             '            pollActive: cluster.visible\n'
-             '            onEnabledIconChanged: wirelessRefresh.restart()\n'
-             '        }\n')
-    # r42 (owner): Sony's processing mark right after the Wi-Fi mark (ui/topbar/ActivityMark.qml): the
-    # library being updated, the network player waiting for the network or downloading songs
-    t = once(t, '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n',
-             '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n'
-             '    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.')
+    # r42 (owner): Sony's processing mark (the library being updated) right after the wireless icons
+    # (ui/topbar/ActivityMark.qml). Lite: no network player, no Wi-Fi mark, nothing polled.
+    t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n    }\n',
+             '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n    }\n'
+             '    ActivityMark { statusModel: cluster.statusModel; imagePath: cluster.imagePath }\n')
+    write('RightCluster.json', before, t, 'NW-ZX300: at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; 6 px spacing and 2 px volume padding. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) beside the other status icons while the library is updated.')
     # r42 (owner): Sony's processing mark (stat_sys_processing_anim1-8.png, the library being updated)
     # moves from the left of Sony's own status row (0x5e7b36, on top of v1.5.1's edit) to Patchman's
-    # cluster, right after the Wi-Fi mark (ActivityMark.qml), as its Bluetooth, NFC and battery icons did
+    # cluster (ActivityMark.qml), as its Bluetooth, NFC and battery icons did
     before = v151(6191926)
     t = once(before, '/^stat_sys_battery_[a-z0-9_]+\\.png$/.test(movedName))', '/^stat_sys_(battery_[a-z0-9_]+|processing_anim[0-9])\\.png$/.test(movedName))')
     write('5e7b36-status-row.json', before, t,
-          'NW-ZX300 r42: Sony\'s processing mark (stat_sys_processing_anim1-8.png, the library being updated) is not drawn at the left of Sony\'s status row while the compact cluster is active: the cluster draws it right after the Wi-Fi mark (ui/topbar/ActivityMark.qml).')
+          'NW-ZX300 r42: Sony\'s processing mark (stat_sys_processing_anim1-8.png, the library being updated) is not drawn at the left of Sony\'s status row while the compact cluster is active: the cluster draws it beside the other status icons (ui/topbar/ActivityMark.qml).')
 
-    # r16: the network player on Home. The library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91,
-    # on top of the v1.5.1 edit) counts two more tiles in its pages and loads ui/net/LibraryTiles.qml,
-    # which draws them after Sony's in its own cells; the Home screen (qrc:/sid_0901_library/
-    # Contents.qml, 0x633519, uncompressed, not edited by v1.5.1; whole-line comments removed to make
-    # room) loads ui/net/NetHome.qml, opens its pages, and hands it Sony's back key.
+    # The Home library grid (qrc:/components/LibraryIcon.qml, 0x5f7d91, on top of the v1.5.1 edit).
+    # (Lite: Sony's tiles only; Nextman added the network player's.)
     before = v151(6258065)
-    t = once(before, 'property int icon_image_top_margin: 0\n', 'property int icon_image_top_margin: 0\nproperty int extraCount: 0\nproperty int baseCount: 0\n')
-    t = once(t, 'p.iconCount = base.list.count();\n', 'p.iconCount = (base.baseCount = base.list.count()) + base.extraCount;\n')
+    t = before
     # r41: the page snap after a swipe was linear at 1/6 ms per px left (at most 72 ms, four frames).
     # Now OutCubic over a time scaled with the distance left (snapTo, at most 200 ms); a snap back to
     # the same page under a tenth of the width stays short. Without an interrupted snap the distance
@@ -844,7 +744,7 @@ def main():
     # The press then ends with a snap, unless Flickable takes the drag (moving: onMovementEnded
     # snaps). A press during a snap no longer switches back to the page under the finger
     # (checkIndex). (r41: presses on the network tiles, then LibraryTiles' own MouseArea, did not
-    # reach loc: onMovementStarted stops the snap for them. Since r42 loc takes those presses too.)
+    # reach loc: onMovementStarted stops the snap for them.)
     t = once(t, 'onMovementStarted: {\n', 'onMovementStarted: {\nstopSnap()\n')
     t = once(t, 'property real pressedXPos: 0.0\n', 'property real pressedXPos: 0.0\nproperty bool resnap: false\n')
     t = once(t, 'index = checkIndex(mouseX, mouseY, 0)\n',
@@ -853,32 +753,8 @@ def main():
     t = once(t, 'onReleased: {\n', 'onReleased: {\nif (resnap) { resnap = false; base.snapTo(pageIndex) }\n')
     t = once(t, 'onCanceled: {\npressedId = -1\n}\n',
              'onCanceled: {\npressedId = -1\nif (resnap) { resnap = false; if (!base.moving) base.snapTo(pageIndex) }\n}\n')
-    # r42: the network tiles move like Sony's (Sony's long press, drag and drop; LibraryTiles.qml,
-    # `pmTiles`, has the slots). Sony's touch handling (loc) works in display slots, the cells on
-    # screen: its hit test asks pmTiles.at(); loc's own `list` (Sony's code in loc reads every tile
-    # through list.get(i)) gives the tile in slot i, Sony's row or a network tile; a step of the
-    # drag, the drop and a tap go through pmTiles.move(), moveEnd() and touch(), which send Sony's
-    # iconMove / iconMoveEnd / touchAt with Sony's row numbers. Sony's delegates stay at their rows
-    # in each page's GridView and are shifted (a Translate, sliding with Sony's 300 ms while a tile is
-    # moved) to the slot of their row (pmTiles.slotOf), their margin following the slot's column.
-    # Without LibraryTiles (pmTiles.item null) every one of these is Sony's own code.
-    pm = 'pmTiles.item ? pmTiles.item.'
-    slide = 'Behavior on %s { enabled: base.iconAnimation; NumberAnimation { duration: base.icon_move_duration } }\n'
-    t = once(t, 'delegate: Item {\nid: main\n',
-             'delegate: Item {\nid: main\nproperty int pmS: ' + pm + 'slotOf(index) : index\n'
-             'transform: Translate {\nx: (main.pmS % 2 - index % 2) * base.cellWidth\n'
-             'y: (Math.floor(main.pmS / 2) - Math.floor(index / 2)) * base.cellHeight\n' + slide % 'x' + slide % 'y' + '}\n')
-    t = once(t, 'leftMargin: ((index % 2) == 0)', 'leftMargin: ((main.pmS % 2) == 0)')
-    t = once(t, 'property bool resnap: false\n',
-             'property bool resnap: false\nproperty QtObject list: QtObject { function get(i) { return ' + pm + 'get(i) : base.list.get(i) } }\n')
-    t = once(t, 'touchAt(index)\n', pm + 'touch(index) : touchAt(index)\n')
-    t = once(t, 'if (iconMoved) {\niconMoveEnd()\n', 'if (iconMoved) {\n' + pm + 'moveEnd() : iconMoveEnd()\n')
-    t = once(t, 'iconMove(newIndex, newIndex = index)\n', pm + 'move(newIndex, newIndex = index) : iconMove(newIndex, newIndex = index)\n')
-    t = once(t, 'return items.children[pageIndex].indexAt(', 'return ' + pm + 'at(x - base.width * pageIndex, y) : items.children[pageIndex].indexAt(')
-    lines = t.splitlines(keepends=True)
-    assert lines[-1].strip() == '}', lines[-1]
-    write('5f7d91-net-tiles.json', before, ''.join(lines[:-1]) + NET_TILES_HOOK + lines[-1],
-          'NW-ZX300: the Home library grid counts two network-player tiles (YouTube Music, DLNA) after Sony\'s and loads ui/net/LibraryTiles.qml to draw them. r41: the page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag. r42: the network tiles move like Sony\'s (long press, drag, drop): Sony\'s touch handling works in the cells on screen and asks LibraryTiles.qml what is in each; Sony\'s tiles are shifted to the cells the network tiles leave them, and Sony\'s own move, save and tap signals carry Sony\'s row numbers.')
+    write('5f7d91-home-grid.json', before, t,
+          'NW-ZX300 r41: the Home grid\'s page snap eases out (OutCubic) over a time scaled with the distance left (at most 200 ms, snap-backs short); a press stops a running snap where it is, so a second swipe does not jump back, and does not switch back a page; the snap resumes when the press ends without a drag.')
 
     # r41: Sony's screen swipe (FrameWork, 0x611889, on top of the v1.5.1 edit) finished with OutCirc
     # over |dx|/3.1 ms (|dy|/3.9): about half the way in the first frame. OutCubic, over a time scaled
@@ -891,50 +767,56 @@ def main():
              'var d = Math.abs(gridArea.x - targetX); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.0))\n')
     t = once(t, 'var dur = Math.abs(gridArea.y - targetY)/ 3.9\n',
              'var d = Math.abs(gridArea.y - targetY); var dur = d < 2 ? 1 : Math.max(Math.min(140, d * 1.5), Math.min(200, d / 2.5))\n')
-    # r42 (owner: "Power Menu should be system wide"): the power menu (ui/net/PowerMenu.qml) is loaded
+    # r42 (owner: "Power Menu should be system wide"): the power menu (ui/power/PowerMenu.qml) is loaded
     # by Sony's main window itself, over its dialog layer, once at start, so it stands in Sony's "Power
     # off?" dialog on every screen and in every mode (it was made by Home's NetHome before).
     t = once(t, 'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n',
              'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n' + POWER_MENU_HOOK)
     write('611889-swipe.json', before, t,
-          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony\'s main window loads the power menu (ui/net/PowerMenu.qml) over its dialog layer, so it works on every screen.')
-    before = sony(6501657, False)
-    lines = drop_comment_lines(before).splitlines(keepends=True)
-    assert lines[-1].strip() == '}', lines[-1]
-    write('633519-net-home.json', before, ''.join(lines[:-1]) + NET_HOME_HOOK + lines[-1],
-          'NW-ZX300: Home loads the network player (ui/net/NetHome.qml), opens its pages from the library tiles, and passes Sony\'s back key to them; whole-line comments removed to fit the slot.')
+          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony\'s main window loads the power menu (ui/power/PowerMenu.qml) over its dialog layer, so it works on every screen.')
 
-    # r36: DSEE Ultimate. With its switch on (ui/dsee/DseeState.qml), Sound Settings (0x66ee00)
-    # names the DSEE HX row DSEE Ultimate and shows only On/Off, without the type; the DSEE HX page
-    # (0x678bb6) is relabelled and loses its type selection through ui/dsee/DseePage.qml. With the
-    # switch off both are Sony's. Comments are removed to make room in the resource slots.
+    # Lite: no Bluetooth, so no Bluetooth Receiver: Home's function icons (0x5fab69, Sony's
+    # FunctionIconArea) never show its icon. (Its comment lines go so the edit fits Sony's slot.)
+    before = sony(0x5fab69)
+    t = once(drop_comment_lines(before), '            visible: is_available_bt_receiver\n', '            visible: false\n')
+    write('5fab69-function-icons.json', before, t,
+          'NW-ZX300 Lite: Home\'s function icons never show the Bluetooth Receiver icon (Lite has no Bluetooth).')
+
+    # Lite: no DSEE HX page among the sound pages. Sony's DseeHx.qml (0x678bb6, the page of DSEE HX's
+    # slots) becomes Sony's DC Phase Linearizer page (qrc:/sid_0511_dc_phase_linearizer), and Lite's
+    # screen table gives those slots DC Phase Linearizer's view model (sony-edits/ScreenSettings-
+    # settingtop.sed): Sony gives DSEE HX's slot the equalizer in use for its SwipeRight, which DC Phase
+    # Linearizer's own slot does not have, so the pages still go round. Nothing of Sony's text is kept.
+    before = sony(0x678bb6)
+    write('678bb6-dsee-slot.json', before,
+          'import QtQuick 2.3\nimport "qrc:/sid_0511_dc_phase_linearizer"\n'
+          '// Nextman Lite: DSEE HX\'s slot shows DC Phase Linearizer (its view model: Lite\'s screen table).\n'
+          'DcPhaseLinearizer {}\n',
+          'NW-ZX300 Lite: DSEE HX\'s page is Sony\'s DC Phase Linearizer page, for the slots Lite\'s screen table gives DC Phase Linearizer\'s view model.')
+    # Lite: Sony's page dots (0x5fdecc, PageIndicator) of the sound pages, five on the ZX300 (equalizer,
+    # DSEE HX's slot, DC Phase Linearizer's own, Dynamic Normalizer, Vinyl Processor): four, without
+    # DC Phase Linearizer's own slot, which Lite's table no longer reaches. Other counts as Sony's.
+    before = sony(0x5fdecc, False)
+    # (in place, compact: with its comment lines gone it fits Sony's 1194-byte slot; dot i stands for
+    # Sony's page i, or i + 1 from DC Phase Linearizer's own slot on when there are five)
+    t = once(drop_comment_lines(before), '        return (index === properties["now_index"])\n',
+             '        return (index+(index>1&&properties["mark_count"]===5) === properties["now_index"])\n')
+    t = once(t, '            model: properties["mark_count"]\n', '            model: properties["mark_count"]-(properties["mark_count"]===5)\n')
+    write('5fdecc-page-dots.json', before, t,
+          'NW-ZX300 Lite: the sound pages\' five page dots are four (no dot for DC Phase Linearizer\'s own slot, which Lite\'s screen table no longer reaches).')
+
+    # Lite: no DSEE. Sound Settings (0x66ee00) hides Sony's DSEE HX row; DSEE HX itself never runs
+    # (libpm_dseeoff.so, preloaded into Sony's sound service, refuses it every track).
     before = sony(6745600)
-    t = drop_comment_lines(before)
-    t = once(t, 'title: qsTr("020102") + viewstyle.empty_string\n',
-             'title: pmDsee.item && pmDsee.item.on ? "DSEE Ultimate\u2122" : qsTr("020102") + viewstyle.empty_string\n')
-    t = once(t, 'description: hasFeatureVpt ? dispEnableText(dsee_hx_enabled) : dispTypeText(dsee_hx_enabled, dsee_hx_type)\n',
-             'description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt || pmDsee.item && pmDsee.item.on ? dispEnableText(dsee_hx_enabled) : dispTypeText(dsee_hx_enabled, dsee_hx_type)\n'
-             'enabled: !(pmBt.item && pmBt.item.bluetooth)\n')
-    # r40: on Bluetooth (ui/dsee/BtState.qml) the DSEE and DC Phase rows are disabled (Sony greys
-    # them) and say they are not supported: Sony's sound service runs neither on Bluetooth.
-    t = once(t, 'description: hasFeatureVpt ? dispEnableText(dc_phase_enabled) : dispTypeText(dc_phase_enabled, dc_phase_type)\n',
-             'description: pmBt.item && pmBt.item.bluetooth ? pmBt.item.notSupported : hasFeatureVpt ? dispEnableText(dc_phase_enabled) : dispTypeText(dc_phase_enabled, dc_phase_type)\n'
-             'enabled: !(pmBt.item && pmBt.item.bluetooth)\n')
-    write('66ee00-dsee-list.json', before, with_line(t, DSEE_LIST_STATE + BT_LIST_STATE),
-          'NW-ZX300: with DSEE Ultimate on (ui/dsee/DseeState.qml), Sound Settings names the DSEE HX row DSEE Ultimate and shows On/Off without the type (r36); on Bluetooth the DSEE and DC Phase rows are disabled and say they are not supported (ui/dsee/BtState.qml, r40); comments removed to fit the slot.')
-    before = sony(6785974)
-    write('678bb6-dsee-page.json', before, with_line(drop_inline_comments(before), DSEE_PAGE_HOOK),
-          'NW-ZX300: with DSEE Ultimate on, the DSEE HX page is titled DSEE Ultimate, shows Sony\'s DSEE AI picture and has no type selection (ui/dsee/DseePage.qml, r36); on Bluetooth its switch is off and it says DSEE is not available (r40); comments removed to fit the slot.')
-    # r40: Sony's DC Phase Linearizer page (0x671aa1), built as the DSEE HX page: on Bluetooth its
-    # switch is off and it says the feature is not available (ui/dsee/BtUnavailable.qml).
-    before = sony(6757025)
-    write('671aa1-dc-phase-page.json', before, with_line(drop_inline_comments(before), DCPHASE_PAGE_HOOK),
-          'NW-ZX300: on Bluetooth the DC Phase Linearizer page\'s switch is off and it says the feature is not available (ui/dsee/BtUnavailable.qml, r40); comments removed to fit the slot.')
+    t = once(before, '              id: dseeHx\n              visible: !has_feature_dsee_ai\n',
+             '              id: dseeHx\n              visible: false\n')
+    write('66ee00-sound-settings.json', before, t,
+          'NW-ZX300 Lite: Sound Settings hides Sony\'s DSEE HX row (DSEE HX never runs in Lite: native/dseeoff.cpp).')
     # r40: Sony's Source Direct / ClearAudio+ message on the sound settings pages (0x670eb3,
-    # SrcDirectOrClearAudioDialog) centred, as the Bluetooth panel's (ui/dsee/BtUnavailable.qml).
+    # SrcDirectOrClearAudioDialog) centred.
     before = sony(0x670eb3)
     write('670eb3-src-direct-dialog.json', before, once(before, 'horizontalAlignment: Text.AlignLeft\n', 'horizontalAlignment: Text.AlignHCenter\n'),
-          'NW-ZX300 r40: the Source Direct / ClearAudio+ message on the sound settings pages is centred, as the Bluetooth panel\'s.')
+          'NW-ZX300 r40: the Source Direct / ClearAudio+ message on the sound settings pages is centred.')
 
     # r36: Patchman v1.5.1's own text in Sony's language (English, Traditional Chinese, Japanese;
     # ui/i18n/PatchmanText.js). Its menu items and titles in Sony's screens, on top of the v1.5.1 edits:

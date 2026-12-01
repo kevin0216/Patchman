@@ -1,10 +1,10 @@
 {
-  "name": "Nextman",
+  "name": "Nextman Lite",
   "version": "1.5.1-stable",
   "port": "nw-zx300",
-  "build": "nw-zx300-v1.5.1-r42",
+  "build": "nw-zx300-v1.5.1-r42-lite1",
   "target": "NW-ZX300 / NW-ZX300A with Walkman One for ZX300 (package 01.10, internal 3.02)",
-  "package_name": "Nextman_NW-ZX300",
+  "package_name": "NextmanLite_NW-ZX300",
   "upstream": {
     "release": "https://github.com/farukuruc/Patchman/releases/tag/v1.5.1",
     "zip": "Patchman_NW-A55.zip",
@@ -17,17 +17,17 @@
     "note": "Walkman One on every model accepts UPGs signed with the nw-wm1a Walkman One key/IV, and a Walkman One ZX300 reports itself to Sony's updater as NW-WM1A/NW-WM1Z."
   },
   "products": {
-    "Install": "Nextman {version} for NW-ZX300 - Install",
-    "Remove": "Nextman {version} for NW-ZX300 - Remove"
+    "Install": "Nextman Lite {version} for NW-ZX300 - Install",
+    "Remove": "Nextman Lite {version} for NW-ZX300 - Remove"
   },
   "disclaimers": {
     "Install": {
-      "*": "{product}\n\nSony NW-ZX300 / NW-ZX300A with Walkman One for ZX300 01.10. Nextman is an unofficial add-on based on Patchman v1.5.1, not made or supported by Sony or the Walkman One author; use it at your own risk. Music, profiles and preferences are kept. Keep USB connected until the Walkman has restarted, then play a song on wired headphones once before restarting it again. Read README.md.",
-      "zh-Hant": "Nextman {version}（NW-ZX300）安裝\n\n適用於已安裝 Walkman One for ZX300 01.10 的 Sony NW-ZX300 / NW-ZX300A。Nextman 是以 Patchman v1.5.1 為基礎的非官方附加元件，並非由 Sony 或 Walkman One 作者製作或提供支援，使用風險請自行承擔。音樂、設定檔與偏好設定都會保留。請保持 USB 連線，直到 Walkman 重新啟動；之後請先用有線耳機播放一首歌，再重新啟動。請閱讀 README.md。"
+      "*": "{product}\n\nSony NW-ZX300 / NW-ZX300A with Walkman One for ZX300 01.10. Nextman Lite is the lighter Nextman, for performance and battery: no network player, Wi-Fi, DSEE, Bluetooth or NFC. It is an unofficial add-on based on Patchman v1.5.1, not made or supported by Sony or the Walkman One author; use it at your own risk. Music, profiles and preferences are kept; installed over Nextman, Nextman's network player, Wi-Fi and DSEE files, saved Wi-Fi networks and YouTube sign-in are removed. Keep USB connected until the Walkman has restarted, then play a song on wired headphones once before restarting it again. Read README.md.",
+      "zh-Hant": "Nextman Lite {version}（NW-ZX300）安裝\n\n適用於已安裝 Walkman One for ZX300 01.10 的 Sony NW-ZX300 / NW-ZX300A。Nextman Lite 是較輕量的 Nextman，著重效能與續航：不含網路播放器、Wi-Fi、DSEE、藍牙與 NFC。它是以 Patchman v1.5.1 為基礎的非官方附加元件，並非由 Sony 或 Walkman One 作者製作或提供支援，使用風險請自行承擔。音樂、設定檔與偏好設定都會保留；若安裝在 Nextman 之上，Nextman 的網路播放器、Wi-Fi 與 DSEE 檔案、已儲存的 Wi-Fi 網路及 YouTube 登入資料都會移除。請保持 USB 連線，直到 Walkman 重新啟動；之後請先用有線耳機播放一首歌，再重新啟動。請閱讀 README.md。"
     },
     "Remove": {
-      "*": "{product}\n\nSony NW-ZX300 / NW-ZX300A with Walkman One for ZX300 01.10. Removes Nextman and keeps Walkman One. Nextman is an unofficial add-on based on Patchman v1.5.1, not made or supported by Sony or the Walkman One author; use it at your own risk. Music and PEQ profiles are kept. Keep USB connected until the Walkman has restarted. Read README.md.",
-      "zh-Hant": "Nextman {version}（NW-ZX300）移除\n\n適用於已安裝 Walkman One for ZX300 01.10 的 Sony NW-ZX300 / NW-ZX300A。移除 Nextman 並保留 Walkman One。Nextman 是以 Patchman v1.5.1 為基礎的非官方附加元件，並非由 Sony 或 Walkman One 作者製作或提供支援，使用風險請自行承擔。音樂與 PEQ 設定檔都會保留。請保持 USB 連線，直到 Walkman 重新啟動。請閱讀 README.md。"
+      "*": "{product}\n\nSony NW-ZX300 / NW-ZX300A with Walkman One for ZX300 01.10. Removes Nextman Lite (or Nextman) and keeps Walkman One; Sony's Bluetooth, NFC and DSEE HX work again. Nextman Lite is an unofficial add-on based on Patchman v1.5.1, not made or supported by Sony or the Walkman One author; use it at your own risk. Music and PEQ profiles are kept. Keep USB connected until the Walkman has restarted. Read README.md.",
+      "zh-Hant": "Nextman Lite {version}（NW-ZX300）移除\n\n適用於已安裝 Walkman One for ZX300 01.10 的 Sony NW-ZX300 / NW-ZX300A。移除 Nextman Lite（或 Nextman）並保留 Walkman One；Sony 的藍牙、NFC 與 DSEE HX 會恢復運作。Nextman Lite 是以 Patchman v1.5.1 為基礎的非官方附加元件，並非由 Sony 或 Walkman One 作者製作或提供支援，使用風險請自行承擔。音樂與 PEQ 設定檔都會保留。請保持 USB 連線，直到 Walkman 重新啟動。請閱讀 README.md。"
     }
   },
   "scripts": {
@@ -60,7 +60,7 @@
     },
     "zx300_marker": "/system/etc/.mod/stockrevert/StockRevert_Walkman_One_ZX300.exe"
   },
-  "revision": "r42",
+  "revision": "r42-lite1",
   "layout_overlay": "targets/nw-zx300/overlay.json",
   "version_source": "targets/nw-zx300/ui/info/InfoVersion.js"
 }

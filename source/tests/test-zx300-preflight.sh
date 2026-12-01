@@ -141,7 +141,7 @@ for text in (install, remove):
 assert install.count(f'head -c {ov["bundle_size"]} ') == 3 and f"'{ov['bundle_sha256']}'" in install
 dsee = next(n['sha256'] for n in ov['new_members'] if n['name'] == 'dsee')
 for text in (install, remove):
-    assert f'known_dsee() {{\n  hash_is "$1" "{dsee}" && return 0' in text, 'known_dsee lacks the DSEE Ultimate shim'
+    assert f'known_dsee() {{\n  hash_is "$1" "{dsee}" && return 0' in text, 'known_dsee lacks the DSEE shim'
 PY
 ok "overlay: patches and sources rebuild their pinned files; installer and remover pin the overlay player, bundle and files"
 
@@ -149,11 +149,6 @@ ok "overlay: patches and sources rebuild their pinned files; installer and remov
 python3 -I -B "$HERE/tools/check-zx300-members.py" ${ZX500_DSEE:+--zx500-dsee "$ZX500_DSEE"} > "$WORK/members.log" 2>&1 ||
     { cat "$WORK/members.log"; die "check-zx300-members"; }
 ok "$(tail -1 "$WORK/members.log")"
-
-# r42: wifid's text work (wifi_conf.h): scan-flag security, WPA3 refusals, saved networks without SAE,
-# the debug log's event filter.
-sh "$HERE/tests/zx300-wifid/run-tests.sh" > "$WORK/wifid-conf.log" 2>&1 || { cat "$WORK/wifid-conf.log"; die "zx300-wifid"; }
-ok "$(tail -1 "$WORK/wifid-conf.log" | sed 's/^ok - //')"
 
 # r42: pmboost, the CPU's floor at the top while the screen is touched (touches into a FIFO).
 sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
@@ -175,16 +170,11 @@ for q in qmltestrunner /opt/homebrew/opt/qt@5/bin/qmltestrunner /usr/lib/qt5/bin
     if command -v "$q" >/dev/null 2>&1; then QMLTEST=$q; break; fi
 done
 if [ -n "$QMLTEST" ]; then
-    for t in tst_listsearch tst_zhuyin tst_battery tst_btreceiver; do
+    for t in tst_listsearch tst_zhuyin tst_battery; do
         QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
             "$QMLTEST" -input "$HERE/tests/zx300-qml/$t.qml" > "$WORK/$t.log" 2>&1 || { cat "$WORK/$t.log"; die "$t"; }
         ok "$t: $(grep '^Totals' "$WORK/$t.log" | cut -d, -f1-2)"
     done
-    # r36: DSEE Ultimate's Settings row and DSEE HX page, and Patchman's three languages (ui/i18n).
-    python3 -I -B "$HERE/tests/zx300-qml/prepare-dsee.py" "$WORK/dsee" >/dev/null
-    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
-        "$QMLTEST" -input "$WORK/dsee/tst_dsee.qml" > "$WORK/dsee.log" 2>&1 || { cat "$WORK/dsee.log"; die "tst_dsee"; }
-    ok "tst_dsee: $(grep '^Totals' "$WORK/dsee.log" | cut -d, -f1-2)"
     # r40/r41: USB DAC through llusbdac (the screen's Direct switch, format line and meter, Sony's
     # Direct Source lock) and Settings' Direct Mode row.
     python3 -I -B "$HERE/tests/zx300-qml/prepare-usbdac.py" "$WORK/usbdac" >/dev/null
@@ -195,19 +185,8 @@ if [ -n "$QMLTEST" ]; then
     python3 -I -B "$HERE/tests/zx300-qml/prepare-info.py" "$WORK/info" >/dev/null
     QT_QPA_PLATFORM=offscreen "$QMLTEST" -input "$WORK/info/tst_info.qml" > "$WORK/info.log" 2>&1 || { cat "$WORK/info.log"; die "tst_info"; }
     ok "tst_info: $(grep '^Totals' "$WORK/info.log" | cut -d, -f1-2)"
-    # r14: Wi-Fi settings, page, top-bar icon and battery FULL, from a fixture with Sony's imports mapped.
-    python3 -I -B "$HERE/tests/zx300-qml/prepare-wifi.py" "$WORK/wifi" >/dev/null
-    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
-        "$QMLTEST" -input "$WORK/wifi/tst_wifi.qml" > "$WORK/wifi.log" 2>&1 || { cat "$WORK/wifi.log"; die "tst_wifi"; }
-    ok "tst_wifi: $(grep '^Totals' "$WORK/wifi.log" | cut -d, -f1-2)"
-    # r16: the network player (Home tiles, YouTube Music and DLNA pages, the hand-off with Sony's player).
-    python3 -I -B "$HERE/tests/zx300-qml/prepare-net.py" "$WORK/net" >/dev/null
-    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
-        "$QMLTEST" -input "$WORK/net/tst_net.qml" > "$WORK/net.log" 2>&1 || { cat "$WORK/net.log"; die "tst_net"; }
-    ok "tst_net: $(grep '^Totals' "$WORK/net.log" | cut -d, -f1-2)"
     if [ $# -ge 1 ]; then
         python3 -I -B "$HERE/tests/zx300-qml/prepare-screens.py" "$1" "$WORK/screens" >/dev/null
-        # (r42: Home's tiles save their slots in the fixture's state/)
         QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
             "$QMLTEST" -input "$WORK/screens/tst_screens.qml" > "$WORK/screens.log" 2>&1 || { cat "$WORK/screens.log"; die "tst_screens"; }
         ok "tst_screens: $(grep '^Totals' "$WORK/screens.log" | cut -d, -f1-2)"
@@ -221,16 +200,6 @@ if [ -n "$QMLTEST" ]; then
         QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
             "$QMLTEST" -input "$WORK/covers/tst_covers.qml" > "$WORK/covers.log" 2>&1 || { cat "$WORK/covers.log"; die "tst_covers"; }
         ok "tst_covers: $(grep '^Totals' "$WORK/covers.log" | cut -d, -f1-2)"
-        # r41: the DSEE logo in the status bar (ui/topbar/DseeBadge.qml, player resource 0x5fefd6).
-        python3 -I -B "$HERE/tests/zx300-qml/prepare-dsee-badge.py" "$1" "$WORK/dsee-badge" >/dev/null
-        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
-            "$QMLTEST" -input "$WORK/dsee-badge/tst_dsee_badge.qml" > "$WORK/dsee-badge.log" 2>&1 || { cat "$WORK/dsee-badge.log"; die "tst_dsee_badge"; }
-        ok "tst_dsee_badge: $(grep '^Totals' "$WORK/dsee-badge.log" | cut -d, -f1-2)"
-        # r41: the status bar follows the source that started playing last (netplayd's owner).
-        python3 -I -B "$HERE/tests/zx300-qml/prepare-topbar-source.py" "$WORK/topbar-source" >/dev/null
-        QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
-            "$QMLTEST" -input "$WORK/topbar-source/tst_topbar_source.qml" > "$WORK/topbar-source.log" 2>&1 || { cat "$WORK/topbar-source.log"; die "tst_topbar_source"; }
-        ok "tst_topbar_source: $(grep '^Totals' "$WORK/topbar-source.log" | cut -d, -f1-2)"
     fi
 else
     echo "skip - Qt 5 qmltestrunner not found; QML tests not run"
