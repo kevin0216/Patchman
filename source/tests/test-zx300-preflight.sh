@@ -159,6 +159,11 @@ ok "$(tail -1 "$WORK/wifid-conf.log" | sed 's/^ok - //')"
 sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
 ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, other floors, stop)"
 
+# r43: the card emulator: the FeliCa engine, the NfcService shim against a stand-in
+# NFC stack, and pmnfc serve end to end (host builds).
+sh "$HERE/tests/zx300-nfc/run-tests.sh" > "$WORK/nfc.log" 2>&1 || { cat "$WORK/nfc.log"; die "zx300-nfc"; }
+ok "card emulator: $(grep -c '^ok ' "$WORK/nfc.log") checks (engine, shim, pmnfc)"
+
 # r42: pmsplash, the boot splash made on the player from Walkman One's own LOGO partition (skipped
 # without the owner's Walkman One partition, which never enters the repository).
 sh "$HERE/tests/zx300-splash/run-tests.sh" > "$WORK/splash.log" 2>&1 || { cat "$WORK/splash.log"; die "zx300-splash"; }
@@ -200,6 +205,11 @@ if [ -n "$QMLTEST" ]; then
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
         "$QMLTEST" -input "$WORK/wifi/tst_wifi.qml" > "$WORK/wifi.log" 2>&1 || { cat "$WORK/wifi.log"; die "tst_wifi"; }
     ok "tst_wifi: $(grep '^Totals' "$WORK/wifi.log" | cut -d, -f1-2)"
+    # r43: the card emulator's page and its Settings row (ui/nfc).
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-nfc.py" "$WORK/nfc" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/nfc/tst_nfc.qml" > "$WORK/nfcqml.log" 2>&1 || { cat "$WORK/nfcqml.log"; die "tst_nfc"; }
+    ok "tst_nfc: $(grep '^Totals' "$WORK/nfcqml.log" | cut -d, -f1-2)"
     # r16: the network player (Home tiles, YouTube Music and DLNA pages, the hand-off with Sony's player).
     python3 -I -B "$HERE/tests/zx300-qml/prepare-net.py" "$WORK/net" >/dev/null
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \

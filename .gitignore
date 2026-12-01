@@ -21,3 +21,6 @@ secrets_kas
 # Third-party Windows update packages (MrWalkman's stock icons; they carry
 # Sony firmware). Never commit; see README-ZX300.md before using them.
 /Walkman_stock_icons/
+
+# Nextman personal builds: local only, never committed (tools/make-zx300.sh personal)
+/personal/

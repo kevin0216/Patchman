@@ -2,7 +2,7 @@
   "name": "Nextman",
   "version": "1.5.1-stable",
   "port": "nw-zx300",
-  "build": "nw-zx300-v1.5.1-r42",
+  "build": "nw-zx300-v1.5.1-r43",
   "target": "NW-ZX300 / NW-ZX300A with Walkman One for ZX300 (package 01.10, internal 3.02)",
   "package_name": "Nextman_NW-ZX300",
   "upstream": {
@@ -60,7 +60,7 @@
     },
     "zx300_marker": "/system/etc/.mod/stockrevert/StockRevert_Walkman_One_ZX300.exe"
   },
-  "revision": "r42",
+  "revision": "r43",
   "layout_overlay": "targets/nw-zx300/overlay.json",
   "version_source": "targets/nw-zx300/ui/info/InfoVersion.js"
 }

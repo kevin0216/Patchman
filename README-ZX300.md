@@ -302,6 +302,10 @@ networks with Sony's list rows and Sony's Wi-Fi signal icon.
   password) cannot be joined from this page. (r42)
 - **Saved networks** say *Saved*; tap one to connect to it. The player also
   joins a saved network by itself when it is in range.
+- **Moving between access points (r43):** when the signal gets weak, the Walkman
+  looks for a clearly stronger access point of the same network and moves to it in
+  about a second, keeping its address; if the new one passes no traffic it goes
+  back. Fast roaming (802.11r/k/v) is not possible with the ZX300's Wi-Fi driver.
 - **Forget a network:** tap the one you are on, or hold any saved one, then **Forget**.
 - **Back** closes the keyboard or the Forget question first, then the page.
 - Wi-Fi stays as you left it: if it was on, it comes back on after a restart.
@@ -807,6 +811,14 @@ wordmark with "by Kevinowo" and the build's date and time beside it; Sony's copy
 shows Walkman One's lines without empty lines. Credits for Patchman, Wampy, Cinder and Rockbox
 nwztools are at the end.
 
+## Network player after a network change (r43)
+
+When Wi-Fi drops, the Walkman joins another network or gets another address while the network
+player is in the background, it no longer hangs: the network player notices the change within a
+few seconds, drops the old connections, picks the song up again where it was (or stops with a
+message if the network stays away), and the page in front reads itself again when you come back
+to it. Moving between access points of the same network is not a change and does nothing.
+
 ## Network player fixes (r41)
 
 - **Change Playback Screen**: Options ▸ Change Playback Screen chooses what Now Playing shows in the
@@ -899,6 +911,53 @@ nwztools are at the end.
 - **Boot splash.** Installing makes a new boot splash on the Walkman from its own: the Walkman's W in
   white, without the WALKMAN text, and "POWERED BY nextman" near the bottom. The installer keeps
   Walkman One's splash and only replaces Walkman One's own; Remove puts it back.
+
+## Card emulator (r43)
+
+Card emulator (a tile on Home beside YouTube Music and DLNA, and Settings ▸ Card emulator under
+Sony's NFC switch) lets the Walkman act as one of your own FeliCa cards at a reader: a FeliCa Lite-S
+card with its card ID, system code and card key.
+
+- **Adding a card on the Walkman.** Open Card emulator ▸ **Add a card** (the row under the title, which
+  stays while the list scrolls), type the card's 16-digit card ID
+  (the FeliCa IDm, which a reader app such as felica-tool or NFC Tools shows as the card's serial
+  number) or choose **Generate an ID** (a random one; tap it for another), its card key if you have it
+  (optional) and a name, and tap Save. The Walkman checks the
+  card and says what is wrong if it cannot use it.
+- **Reading a card instead of typing it.** In Add a card, tap **Read from a card** and hold the
+  card to the Walkman's N mark (NFC on): the form fills in the card ID (and its system code), then
+  take the card away — until you do, the Walkman keeps the field to itself, so its own NFC pairing
+  never sees the card ("cannot connect"). Then give it a name and tap Save. What went wrong is shown in
+  red.
+- **Editing or removing a card.** Press and hold a card: **Edit** opens it in the same form (its name
+  can change too), **Remove** deletes its file after asking.
+- **Challenge-response (the MAC).** A FeliCa Lite-S can prove itself to a reader with its card key:
+  the reader writes a challenge (RC) and checks the card's answer (MAC / MAC_A). The Walkman answers
+  under the card key you give (**Card key**, or `ck=` in a card file); without one, under a factory
+  Lite-S's all-zero key. The card itself never gives its key out, so a reader that checks the MAC
+  only accepts the emulated card when you know the key.
+- **A card stays emulated in the background** after you leave Card emulator: the status bar shows the
+  card emulator's mark (a card with a small N) in place of the NFC mark. **While a card is emulated the
+  Walkman's own NFC receiver is off** (so its reader doesn't compete for the field); tap the card again
+  to stop it and the receiver comes back.
+- **What a reader sees.** The card answers as a FeliCa Lite-S does, with the system blocks and read
+  rules of a real one (felica-tool scans compared on 2026-12-01) and the real chip's PMm. The Walkman
+  answers through its NFC chip in a few milliseconds, more slowly than a card's own chip: a reader that
+  allows only the real Lite-S chip's time (about 1 ms for a read) may miss its answers. It cannot do
+  what needs a card's secret keys (mutual authentication).
+- **Adding cards from a computer.** Put card files in the `NFC` folder, one `.txt` file per card,
+  with `key=value` lines (cards added on the Walkman are saved there the same way):
+  - `idm=` the card's 16-digit ID;
+  - `ck=` the card key (32 hex digits), optional;
+  - `system=` a FeliCa system code other than `88B4`, optional;
+  - `type=felica`, optional (the one type).
+- **Using one.** Turn NFC on (Sony's NFC switch), open Card emulator, tap a card, and hold the
+  Walkman's N mark to the reader. Tap it again to stop. The row in Settings says which card is in use.
+  With NFC off the page says so; opened from Settings, its Turn on NFC button switches NFC on.
+- **Not supported:** MIFARE cards, and secured (encrypted) FeliCa cards such as Suica or Edy.
+- **Checked with a phone (felica-tool):** the reader sees the card's own ID.
+- **Turning it off:** create `/data/sony-peq/runtime/nfcemu-off` (through adb) and restart; Remove
+  takes it off and leaves your `NFC` folder.
 
 ## Cortex-A7 builds (r41)
 
@@ -1178,6 +1237,20 @@ After changing anything under `ui/`, `bin/` or `patches/` there, regenerate ever
 ```bash
 python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee
 ```
+
+`source/tools/make-zx300.sh` does a whole release in one go (r43): it rebuilds the card emulator's
+helpers, stamps the version (the date and time), regenerates the pins, builds the package and runs the
+preflight test. `WORK` holds `sysroot-zx300/` (the device libraries for `native/build.sh`),
+`upstream/Patchman_NW-A55.zip`, `zx500/dsee/` and, optionally, `zx300/HgrmMediaPlayerApp_n`:
+
+```bash
+sh source/tools/make-zx300.sh normal WORK out
+```
+
+`normal` is this repository's build. `personal` is a local build that is never published: it adds
+the owner's own parts from a `personal/` folder that git ignores, in a staging copy of the tree, and
+changes nothing in the repository; its version is tagged with the commit
+(`YYYY.MM.DD.HHMM.pb-XXXXXXXX`).
 
 ## Unicode data
 

@@ -239,8 +239,9 @@ def main():
     new['Install/Data/Device/NW_WM_FW.UPG'] = write_upg([exec_file, zx_install, zx_bundle])
     new['Remove/Data/Device/NW_WM_FW.UPG'] = write_upg([exec_file, zx_remove])
     # r41: the version people see is the build's date and time (YYYY.MM.DD.HHMM), the one the Device
-    # information page shows (ui/info/InfoVersion.js); rNN stays the port's internal revision.
-    vm = re.search(r'^var version = "(\d{4}\.\d{2}\.\d{2}\.\d{4})"$', (HERE / target['version_source']).read_text(), re.M)
+    # information page shows (ui/info/InfoVersion.js); rNN stays the port's internal revision. r43: a
+    # local build may tag it, .TAG-COMMIT (tools/make-zx300.sh personal: .pb- and 8 hex digits).
+    vm = re.search(r'^var version = "(\d{4}\.\d{2}\.\d{2}\.\d{4}(?:\.[a-z]+-[0-9a-f]{8})?)"$', (HERE / target['version_source']).read_text(), re.M)
     check(vm is not None, f'{target["version_source"]}: no YYYY.MM.DD.HHMM version')
     version = vm.group(1)
     for folder_name in ('Install', 'Remove'):

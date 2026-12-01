@@ -77,11 +77,14 @@
     "Status bar activity mark (r42): Sony's processing animation (the library being updated) shows in the row of status icons, right after the Wi-Fi mark, instead of alone at the left; it also shows while the network player waits for the network or downloads songs (the one playing, and the next ones kept in its cache).",
     "Level meter and spectrum (r42, owner): the network player's level meter and spectrum show the levels as they come again (r41's lowering by YouTube's loudness normalisation is reverted).",
     "Keyboard switch crash (r42): switching keyboards in a text popup (globe or the hold list) could crash the player when one of Sony's keyboards was loaded again after 注音 (Sony's plugin kept the earlier popup's deleted field); every switch now leaves Sony's keyboard with the focus away from the field first.",
-    "CPU boost while touching (r42, owner's request): pmboost raises the CPU's lowest speed to its top (1.3 GHz) at the first touch report, keeps it while the finger moves and for 1 s after it lifts (the fling, the transition, a page opening), then puts it back; MediaTek's governor otherwise starts a swipe at 598 MHz until it samples the load. setuid root to read the touch panel, it leaves root at once; /data/sony-peq/runtime/boost-off turns it off."
+    "CPU boost while touching (r42, owner's request): pmboost raises the CPU's lowest speed to its top (1.3 GHz) at the first touch report, keeps it while the finger moves and for 1 s after it lifts (the fling, the transition, a page opening), then puts it back; MediaTek's governor otherwise starts a swipe at 598 MHz until it samples the load. setuid root to read the touch panel, it leaves root at once; /data/sony-peq/runtime/boost-off turns it off.",
+    "Card emulator (r43, owner's request): Settings > Card emulator, under Sony's NFC checkbox, makes the Walkman present one of the owner's own FeliCa cards (a FeliCa Lite-S: its card ID, system code and card key) to a reader. Cards are added on the Walkman (Card emulator > Add a card: the card ID, the card key and a name, typed with Sony's keyboard, or the ID read from a card held to the N mark) or as files in the NFC folder from a computer; the page also opens from its own Home tile beside YouTube Music and DLNA; pmnfc (the bridge the launcher starts) lists them and hands the chosen one to libpm_nfcemu.so, which the hagodaemon wrapper preloads into Sony's NfcService and which answers the reader there (Sony's framework restarts the Walkman if that service stays down, so it never takes the chip). Inert until a card is chosen; nfcemu-off turns it off; MIFARE and secured (encrypted) FeliCa cards are not supported; it answers as a real FeliCa Lite-S does (system blocks, read rules; felica-tool scans compared), and a reader's challenge with MAC/MAC_A under the card key; with NFC off the page is covered by a notice (as the network pages without Wi-Fi) whose button, from Settings, turns NFC on; while a card is emulated the Walkman's NFC receiver is off; a card stays emulated after the page closes, with the card emulator's mark in the status bar in place of the NFC mark; Add a card stays under the title; press and hold a card to edit or remove it; a card read is held until taken away, so Sony's own NFC pairing never meets it; a read's error is in red and long values wrap; the card types' marks are line icons.",
+    "Wi-Fi roaming (r43, owner's request): when the signal gets weak, the Walkman moves to a clearly stronger access point of the same network in about a second, keeping its address (wifid; the driver never roamed). 802.11r/k/v are not possible with its Wi-Fi driver.",
+    "Network changes (r43, owner's request): the network player no longer hangs after Wi-Fi drops, changes network or address while it is in the background; netplayd notices the change, drops the old connections, resumes the song where it was, and NetHome re-reads its page (every request now has a time-out: ureq's kept connections had none)."
   ],
   "player": {
     "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
-    "output_sha256": "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac",
+    "output_sha256": "5a6dde02b9c3c642d5c38c23225c61abd15bb78e28bb48bff6900d3138c74322",
     "resources": [
       {
         "offset": 6287318,
@@ -336,12 +339,12 @@
     },
     "launcher": {
       "input_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-      "output_sha256": "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac",
+      "output_sha256": "1d9f70374abce18d45cba5f3431140a57250c11bcf7a20e2e0498deaabb9dc44",
       "patch": "targets/nw-zx300/patches/launcher-helpers.json"
     },
     "topbar-rightcluster": {
       "input_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-      "output_sha256": "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38",
+      "output_sha256": "15ed0c5af54d74b643a8b3f3242133553c7cc599bc47cd5306017b2b9cf6cd0b",
       "patch": "targets/nw-zx300/patches/RightCluster.json"
     },
     "panel": {
@@ -415,8 +418,8 @@
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
     }
   },
-  "bundle_sha256": "09753f142c45510908aa1df90e52eeab305027ccc8740b524afda8d63bacb10d",
-  "bundle_size": 16076977,
+  "bundle_sha256": "28e0dd83c1514be5c58e58d62c470936f00a87f6f6bf70fcd0682be4d8cb6e87",
+  "bundle_size": 16154537,
   "new_members": [
     {
       "name": "list-search",
@@ -535,7 +538,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "a2176e8d47bb137ca1ade387ee13d815c6d4168e8859e023c1e594aa3b5be0b8",
+      "sha256": "41352ff5a66367921f2e01bd86d299ea6cbe60f2b1bd8407723bfa29fd16f7da",
       "owner": "0:100"
     },
     {
@@ -627,28 +630,28 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "01a81a3effa80e2e740524947f8da527b794d50534bb43479d4b8f992df5d6ee"
+      "sha256": "68f787d1068d1c365221b7771f13caedb13cb4e60b55af445a31b017f98e9031"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "20fb0fe7dca60109598ffc2faa5c25f3dce1df4509896b3e443db7d1d23b9475"
+      "sha256": "63b566f6f421fc50b7bf2cdbf715d3394c33b19760b681eef71cd901df1e4d38"
     },
     {
       "name": "net-home",
       "source": "targets/nw-zx300/ui/net/NetHome.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetHome.qml",
-      "sha256": "47e2fd16aa269012e086d5cb22292b8d3010153790734fe3b681cf7b6f3a2f70"
+      "sha256": "e3ac1efb310aeda247fdb8132fa05fc72eef3af84e7e02edd1ebe593f948f759"
     },
     {
       "name": "net-tiles",
       "source": "targets/nw-zx300/ui/net/LibraryTiles.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LibraryTiles.qml",
-      "sha256": "d9350091db2869e967fc4611da6d369629c95892b07114a9fd03b77914b56b60"
+      "sha256": "df64a78cc2ed0497185c2b80f2605095c4c4ac4febdd3fc244b625a0b2dd3bc4"
     },
     {
       "name": "net-row",
@@ -669,14 +672,14 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "87c64a5b46b17d1e0678ee32ee8756374e53c2255860d56d45f70a5b4d747b78"
+      "sha256": "1e4ae300ea331b88a7ca7055f97d37276eba8d36ee5657b77c9910dab3453244"
     },
     {
       "name": "net-music",
       "source": "targets/nw-zx300/ui/net/MusicPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/MusicPanel.qml",
-      "sha256": "30bf013fb5b569f33ba5e3a8ca206cecf8a9f8e412927e624cba0555ee09d05f"
+      "sha256": "7df9044ec1cddfec24bfb94af2fdf3c7285ac0179c5fdc9bf8ae19f47476dd10"
     },
     {
       "name": "net-receiver",
@@ -851,7 +854,7 @@
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "189cb232166ca3a563b517e22fcf04e06745a88dd1b929fa2e2873f877931b35"
+      "sha256": "354eeb919f9ad5453788b75d4f845f93d39eb33b1f5297a8ae771497a80bd9c0"
     },
     {
       "name": "net-swipe",
@@ -1062,7 +1065,7 @@
       "source": "targets/nw-zx300/ui/info/InfoHeader.qml",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoHeader.qml",
-      "sha256": "d4a0b391b4fb96f26a39a7eee360b3ef1a4a310e642835497ffbf8c0b17f523f"
+      "sha256": "c3ed4cc70bc2863cde37d8b61be68ac17a76724b0014b08b3397fdc84024be2d"
     },
     {
       "name": "info-credits",
@@ -1083,7 +1086,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "db9c6679a6262baba9dbbe6c9c66fc7c51634bd9e5d75ff577b00ced5655f895"
+      "sha256": "ecc7109878cc6b2d10be8b44f50166288b0f6c20fc929696fa9d2072757d7e45"
     },
     {
       "name": "info-art",
@@ -1155,6 +1158,125 @@
       "destination": "$PM/pmboost",
       "sha256": "4a72b1a9e7a06f460e0db8081e6ff602b95eed004f48fe2610dfd385f141fdc9",
       "owner": "0:100"
+    },
+    {
+      "name": "nfcemu",
+      "source": "targets/nw-zx300/bin/libpm_nfcemu.so",
+      "mode": "644",
+      "destination": "$ROOT/preload/NfcService.so",
+      "sha256": "34de1832e7b9a62e91b24bc69081bad17a34431a68ff71bc41c883fac996cbca"
+    },
+    {
+      "name": "pmnfc",
+      "source": "targets/nw-zx300/bin/pmnfc",
+      "mode": "755",
+      "destination": "$PM/pmnfc",
+      "sha256": "13fd3956d8af9f5aff1bc935d93a5b1f19d04c1951d24b77167e3482f01b4581"
+    },
+    {
+      "name": "nfc-panel",
+      "source": "targets/nw-zx300/ui/nfc/NfcPanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcPanel.qml",
+      "sha256": "ab4dcf352fef438c9746d468b3f487c75657a48e8ca33fff12ae2090daa28a62"
+    },
+    {
+      "name": "nfc-state",
+      "source": "targets/nw-zx300/ui/nfc/NfcState.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcState.qml",
+      "sha256": "cba1a8228ba82cd6e6c23de4f69377df742740f4afd8f6a5fcb8567928b28e46"
+    },
+    {
+      "name": "nfc-text",
+      "source": "targets/nw-zx300/ui/nfc/NfcText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcText.js",
+      "sha256": "17472eda5e21bdd285376c454a992a4d100e7541a1fc112ce286de7b546d9c2c"
+    },
+    {
+      "name": "nfc-row",
+      "source": "targets/nw-zx300/ui/nfc/NfcRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcRow.qml",
+      "sha256": "e3dff7d996f11c47c5051327e5dc357db25b466aea39cd81728f786395f12207"
+    },
+    {
+      "name": "net-img-card",
+      "source": "targets/nw-zx300/ui/net/images/net_card_normal.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_card_normal.png",
+      "sha256": "c3bb33627f8f3223d871ea4803191a2904079c0937e07949dd86c9b2a4009f81"
+    },
+    {
+      "name": "net-img-card-pressed",
+      "source": "targets/nw-zx300/ui/net/images/net_card_pressed.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/images/net_card_pressed.png",
+      "sha256": "504cf12c4778718e76f40fc4f5a828c03218cc07a136dbbb0f613e623052c0e4"
+    },
+    {
+      "name": "net-nfc-page",
+      "source": "targets/nw-zx300/ui/net/NfcHomePage.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/NfcHomePage.qml",
+      "sha256": "38189637df60f1813160d5ad56b0259d30687746c323545a3fd11cb246b2616c"
+    },
+    {
+      "name": "nfc-add",
+      "source": "targets/nw-zx300/ui/nfc/NfcAddCard.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcAddCard.qml",
+      "sha256": "1042690ef410fdbc86ef162a19f3faa3b7fb6c1d6580c84d7b7927f1b03f2424"
+    },
+    {
+      "name": "nfc-list-row",
+      "source": "targets/nw-zx300/ui/nfc/NfcListRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcListRow.qml",
+      "sha256": "cc764ef5c030bc835768aea9a075c1a2833115c68cf2140e31dcb190b24d7993"
+    },
+    {
+      "name": "nfc-types",
+      "source": "targets/nw-zx300/ui/nfc/NfcTypes.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcTypes.js",
+      "sha256": "e5a43e94caa4e2e6f0837031c1a327477f9e921b95d98007d7ddd27cfdd2c306"
+    },
+    {
+      "name": "nfc-img-felica",
+      "source": "targets/nw-zx300/ui/nfc/images/type_felica.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/images/type_felica.png",
+      "sha256": "9e6e07d0c36a4d1525c049cabaa0fac9ec8e08b9f38ed66a96d66883a4ab576b"
+    },
+    {
+      "name": "nfc-img-stat",
+      "source": "targets/nw-zx300/ui/nfc/images/stat_card_emu.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/images/stat_card_emu.png",
+      "sha256": "5d70c64280003055c6cfdbacffa34e6d8e72e9eabcd8a0bf6ac466b23784cc4a"
+    },
+    {
+      "name": "nfc-img-add",
+      "source": "targets/nw-zx300/ui/nfc/images/add_card.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/images/add_card.png",
+      "sha256": "0c25e8ff64f106ba8eae72f4b8aae5d9ce2ba309e9e620e5bed60b64d7cdb906"
+    },
+    {
+      "name": "nfc-off",
+      "source": "targets/nw-zx300/ui/nfc/NfcOffNotice.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcOffNotice.qml",
+      "sha256": "3dae7064a35d001da5acc80688f0bd9168a330f200ac1e6c49b14fbec91b3edb"
+    },
+    {
+      "name": "nfc-img-large",
+      "source": "targets/nw-zx300/ui/nfc/images/nfc_large.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/images/nfc_large.png",
+      "sha256": "2ccb1263c3b3b4642fb00c72b1b00101f7663e5122866de80f1f8dbab3bae3ce"
     }
   ]
 }
