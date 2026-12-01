@@ -1,0 +1,21 @@
+{
+  "description": "NW-ZX300 Lite: DSEE HX's page is Sony's DC Phase Linearizer page, for the slots Lite's screen table gives DC Phase Linearizer's view model.",
+  "before_sha256": "930d13f6f54514e34e4e18e6e2b0f6b86e351363b51659adc1959a108c2fdd93",
+  "after_sha256": "3919e8881e2d3602c3e0320782f7fc046b4256cc76a91c6efa6499d2a1cdb389",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 4,
+      "delete": 211,
+      "insert": [
+        "import \"qrc:/sid_0511_dc_phase_linearizer\"\n",
+        "// Nextman Lite: DSEE HX's slot shows DC Phase Linearizer (its view model: Lite's screen table).\n",
+        "DcPhaseLinearizer {}\n"
+      ]
+    }
+  ]
+}

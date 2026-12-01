@@ -1,0 +1,14 @@
+{
+  "description": "NW-ZX300 Lite: Sound Settings hides Sony's DSEE HX row (DSEE HX never runs in Lite: native/dseeoff.cpp).",
+  "before_sha256": "3e12c3f8f277301b061681bcb492896ba2338821972a5cda3ebb85341c7d8d1f",
+  "after_sha256": "fe59a639aafe5ab673c073b36ac5a2c0efcfa8e8e876cb379b5ead8afcbe898f",
+  "edits": [
+    {
+      "start": 96,
+      "delete": 1,
+      "insert": [
+        "              visible: false\n"
+      ]
+    }
+  ]
+}
