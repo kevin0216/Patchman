@@ -44,8 +44,9 @@
 # API at compile time; nothing of that reaches the binary.
 #
 # Verify: the build is reproducible. With rustc 1.92.0 (ded5c06cf) $WORK/out/netplayd must be the
-# shipped source/targets/nw-zx300/bin/netplayd, 01a81a3effa80e2e740524947f8da527b794d50534bb43479d4b8f992df5d6ee
-# (A7 musl 1.2.3 libc.a 3612956e...; 2026-12-01: without r27's USB wake lock, which moved into Sony's
+# shipped source/targets/nw-zx300/bin/netplayd, 68f787d1068d1c365221b7771f13caedb13cb4e60b55af445a31b017f98e9031
+# (r43, 2026-12-01: network changes, src/net.rs; two builds byte for byte the same; before it,
+# 01a81a3e...: A7 musl 1.2.3 libc.a 3612956e...; 2026-12-01: without r27's USB wake lock, which moved into Sony's
 # USB daemon; r42's 6ebb910c... was rebuilt byte for byte from its source first). The relink itself
 # was checked on the program before those fixes: A7 build 52336fe1..., while A7_LIBC=0 gave 1cd8e3b5...
 # (the same program on rustup's generic C runtime). Behaviour, old vs new under

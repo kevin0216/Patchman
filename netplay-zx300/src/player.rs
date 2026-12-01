@@ -8,7 +8,8 @@ use crate::http::HttpSource;
 use crate::output::Output;
 use crate::resample::{output_rate, Converter};
 use crate::yt;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -328,7 +329,72 @@ enum Flow {
     Jump(usize),
     Stop,
     Ended,
+    /// r43: the same song again from this position (the network changed under its stream, or it
+    /// waited for the network): asked for anew, the output kept
+    Reopen(f64),
 }
+
+impl Cmd {
+    /// r43: a command that changes what plays or whether it plays: a stalled stream, a song being
+    /// asked for and a wait for the network give way to it (http.rs INTERRUPTED)
+    fn urgent(&self) -> bool {
+        matches!(self, Cmd::Pause | Cmd::Toggle | Cmd::Next | Cmd::Prev | Cmd::Stop | Cmd::Yield | Cmd::Away(_) | Cmd::Play { .. } | Cmd::Seek(_))
+    }
+}
+
+/// r43: the player's commands, with a count of the urgent ones waiting (Cmd::urgent), which a
+/// stalled read sees (http.rs). Every command passes a forwarding thread that counts it in before
+/// the engine can take it; taking one counts it out.
+struct Cmds {
+    rx: Receiver<Cmd>,
+    urgent: Arc<AtomicUsize>,
+}
+
+impl Cmds {
+    fn new(from: Receiver<Cmd>) -> Cmds {
+        let urgent = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let n = urgent.clone();
+        std::thread::Builder::new()
+            .name("player-cmds".into())
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                for c in from {
+                    if c.urgent() {
+                        n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    if tx.send(c).is_err() {
+                        return;
+                    }
+                }
+            })
+            .expect("player commands thread");
+        Cmds { rx, urgent }
+    }
+    fn took(&self, c: Cmd) -> Cmd {
+        if c.urgent() {
+            self.urgent.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        c
+    }
+    fn recv(&self) -> Result<Cmd, RecvError> {
+        self.rx.recv().map(|c| self.took(c))
+    }
+    fn try_recv(&self) -> Result<Cmd, TryRecvError> {
+        self.rx.try_recv().map(|c| self.took(c))
+    }
+    fn recv_timeout(&self, d: Duration) -> Result<Cmd, RecvTimeoutError> {
+        self.rx.recv_timeout(d).map(|c| self.took(c))
+    }
+    fn waiting(&self) -> bool {
+        self.urgent.load(std::sync::atomic::Ordering::SeqCst) > 0
+    }
+}
+
+/// r43: how long the player waits for the network for a song that lost it (then it stops, saying so)
+const NET_WAIT: Duration = Duration::from_secs(45);
+/// r43: said when the network did not come back for a song
+pub const NETWORK_LOST: &str = "The network connection was lost. Playback stopped.";
 
 /// (tests: the cache from NETPLAY_CACHE, else /contents)
 #[cfg(test)]
@@ -343,7 +409,8 @@ pub fn spawn_with(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>, cache
     std::thread::Builder::new()
         .name("player".into())
         .stack_size(1024 * 1024)
-        .spawn(move || Engine { yt, sh: s2, rx, tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, mem_waits: 0, ended_after: String::new() }.run())
+        .spawn(move || Engine { yt, sh: s2, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, mem_waits: 0,
+                                ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }.run())
         .expect("player thread");
     sh
 }
@@ -351,7 +418,7 @@ pub fn spawn_with(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>, cache
 struct Engine {
     yt: Arc<yt::Client>,
     sh: Arc<Shared>,
-    rx: Receiver<Cmd>,
+    rx: Cmds,
     tx: Sender<Cmd>,
     out: Option<Output>,
     vol: u32,
@@ -366,6 +433,13 @@ struct Engine {
     mem_waits: u32,
     /// r42: the last song suggestions were asked after as the queue's last song started (end_early)
     ended_after: String,
+    /// r43: where the next play_one starts the song (Flow::Reopen)
+    resume_at: Option<f64>,
+    /// r43: waits for the network for the song loading (wait_for_network: three, then it stops)
+    net_waits: u32,
+    /// r43: a seek while paused did not land (a command came first, or the stream failed): the song
+    /// is read on from the paused position only after a seek there
+    lost_pos: bool,
 }
 
 /// YouTube's bot check ("Sign in to confirm you're not a bot") or a refused stream: playback stops
@@ -575,7 +649,8 @@ impl Engine {
             let v = self.sh.queue.lock().unwrap()[start.min(n - 1)].v.clone();
             let sh = self.sh.clone();
             std::thread::spawn(move || {
-                if let Ok(more) = yt.up_next(&v) {
+                // (r43: asked again on the new network if it changed meanwhile)
+                if let Ok(more) = crate::net::retry("radio", || yt.up_next(&v)) {
                     fill_lengths(&sh, &more);
                     let items: Vec<QItem> = more.into_iter().filter(|i| i.v != v).map(|i| yt_item(&i)).collect();
                     let _ = tx.send(Cmd::Append(items));
@@ -613,6 +688,8 @@ impl Engine {
                 }
                 Flow::Prev => i = if i == 0 && repeat_all { self.qlen().saturating_sub(1) } else { i.saturating_sub(1) },
                 Flow::Jump(j) => i = j,
+                // r43: the same song, from there (what the output holds plays on meanwhile)
+                Flow::Reopen(t) => self.resume_at = Some(t),
                 Flow::Stop => {
                     self.out = None;
                     self.set(|s| { if s.st != "error" { s.st = "stopped".into(); } s.pos = 0.0; });
@@ -641,18 +718,22 @@ impl Engine {
             }
             // signed in: YouTube's TV client with the owner's session (yt.rs stream_tv); if that
             // fails for another reason than an out-of-date player, the signed-out client is tried
-            let s = if self.yt.signed_in() {
-                match self.yt.stream_tv(&it.v) {
-                    Ok(s) => s,
-                    Err(e) if e == yt::NEED_PREPARE || e == crate::jsc::SHORT_OF_MEMORY => return Err(e),
-                    Err(e) => {
-                        eprintln!("[netplayd] signed-in stream failed ({e}); trying signed out");
-                        self.yt.stream(&it.v).map_err(|e2| if is_bot_check(&e2) { e } else { e2 })?
+            // (r43: on a thread of its own, so that a command waiting is taken at once)
+            let (yt, v) = (self.yt.clone(), it.v.clone());
+            let s = self.in_background(move || {
+                if yt.signed_in() {
+                    match yt.stream_tv(&v) {
+                        Ok(s) => Ok(s),
+                        Err(e) if e == yt::NEED_PREPARE || e == crate::jsc::SHORT_OF_MEMORY => Err(e),
+                        Err(e) => {
+                            eprintln!("[netplayd] signed-in stream failed ({e}); trying signed out");
+                            yt.stream(&v).map_err(|e2| if is_bot_check(&e2) { e } else { e2 })
+                        }
                     }
+                } else {
+                    yt.stream(&v)
                 }
-            } else {
-                self.yt.stream(&it.v)?
-            };
+            })?;
             let mut meta = it.clone();
             if meta.t.is_empty() { meta.t = s.title.clone(); }
             if meta.a.is_empty() { meta.a = s.author.clone(); }
@@ -674,11 +755,19 @@ impl Engine {
         };
         // awake while the track loads (the output holds its own wake lock once open)
         let mut loading = Some(crate::output::WakeLock::take("netplayd-load"));
-        self.set(|s| {
-            s.st = "loading".into(); s.src = it.src.clone(); s.t = it.t.clone(); s.a = it.a.clone(); s.al = it.al.clone();
-            s.art = it.art.clone(); s.dur = it.d as f64; s.pos = 0.0; s.idx = i; s.msg.clear(); s.uri = it.url.clone(); s.seq += 1;
-            s.meter_gain = 0.0;
-        });
+        // r43: the same song again from where it was (Flow::Reopen): not a new track for the page
+        let resume = self.resume_at.take();
+        if let Some(p) = resume {
+            self.set(|s| { s.st = "loading".into(); s.msg.clear(); s.pos = p; s.idx = i; });
+        } else {
+            self.set(|s| {
+                s.st = "loading".into(); s.src = it.src.clone(); s.t = it.t.clone(); s.a = it.a.clone(); s.al = it.al.clone();
+                s.art = it.art.clone(); s.dur = it.d as f64; s.pos = 0.0; s.idx = i; s.msg.clear(); s.uri = it.url.clone(); s.seq += 1;
+                s.meter_gain = 0.0;
+            });
+        }
+        // r43: the network as the song is asked for (a change meanwhile: wait_for_network)
+        let epoch = crate::net::epoch();
         // r42: the song from this queue's cache (cache.rs): no YouTube request, no solve, no download
         let cached = if it.src == "yt" { self.sh.cache.hit(&it.v) } else { None };
         let from_cache = cached.and_then(|h| {
@@ -704,6 +793,7 @@ impl Engine {
         if from_cache.is_none() {
             eprintln!("[netplayd] track {}: {}", i + 1, it.src);   // (r41: no title or address)
         }
+        let streamed = from_cache.is_none();
         let opened = match from_cache {
             Some(x) => Ok(x),
             None => self.resolve(&it).and_then(|(url, headers, len, meta, keep)| {
@@ -724,7 +814,8 @@ impl Engine {
                     }
                     _ => None,
                 };
-                let src = HttpSource::open(self.yt.agent().clone(), &url, headers, len, sink)?;
+                // (r43: a new agent for each song, and its waits give way to commands)
+                let src = HttpSource::open_with(crate::http::stream_agent(), &url, headers, len, sink, Some(self.rx.urgent.clone()))?;
                 let bytes = src.len();
                 let mime = if meta.mime.is_empty() { src.content_type().to_string() } else { meta.mime.clone() };
                 let hint = hint_from(&mime, &url);
@@ -744,6 +835,19 @@ impl Engine {
                 x
             }
             Err(e) => {
+                let at = resume.unwrap_or(0.0);
+                // r43: a command waited while the song was asked for or opened: taken now
+                if e.contains(crate::http::INTERRUPTED) {
+                    return self.loading_interrupted(i, at);
+                }
+                // r43: the network changed or went away meanwhile (a request on the old network was
+                // ended, or YouTube refused an address had on it): the song again once the network
+                // is there (before the bot check: a 403 then is the old address, not YouTube's
+                // refusal)
+                if crate::net::epoch() != epoch || !crate::net::up() || e.contains(crate::http::NET_CHANGED) {
+                    eprintln!("[netplayd] track {}: the network changed or went away ({e})", i + 1);
+                    return self.wait_for_network(i, at);
+                }
                 if it.src == "yt" && is_bot_check(&e) {
                     if self.yt_blocked_until.map_or(true, |t| Instant::now() >= t) {
                         eprintln!("[netplayd] youtube refused a stream ({e}); no stream requests for 15 min");
@@ -789,6 +893,7 @@ impl Engine {
         };
         self.fails = 0;
         self.mem_waits = 0;
+        self.net_waits = 0;
         let rate = output_rate(tr.rate);
         let mut conv = Converter::new(tr.rate, rate, tr.channels as usize, tr.bits);
         conv.volume = if self.mute { 0 } else { self.vol };
@@ -804,12 +909,17 @@ impl Engine {
         // r41: Sony's app left music playback while this track loaded (an Away waits in the queue):
         // paused at its start without taking the output, so nothing opens Sony's sound service (and
         // suspends Sony's player) inside the other function; a resume goes on from where it is then
-        let mut start_at = 0.0f64;
+        // r43: (a song opened again: from where it was, by a seek once the loop runs: want_pos)
+        let mut want_pos: Option<f64> = resume.filter(|t| *t > 0.5);
+        let mut start_at = want_pos.unwrap_or(0.0);
         if self.sh.away.swap(false, std::sync::atomic::Ordering::SeqCst) {
             loading = None;
-            match self.paused(0.0, &mut tr) {
+            match self.paused(start_at, Some(&mut tr)) {
                 Some(f) => return f,
-                None => start_at = self.sh.state.lock().unwrap().pos,
+                None => {
+                    start_at = self.sh.state.lock().unwrap().pos;
+                    if std::mem::take(&mut self.lost_pos) || want_pos.is_some() { want_pos = Some(start_at); }
+                }
             }
         }
         // the output: reuse an open one at the same rate, otherwise ask Sony's player to let go
@@ -842,13 +952,15 @@ impl Engine {
                         // r41: Away pauses as Pause does, with its owner (after `playing` made it "net")
                         c @ (Cmd::Pause | Cmd::Toggle | Cmd::Away(_)) => {
                             if let Cmd::Away(o) = c { self.away(o); }
-                            let pos = base + frames as f64 / tr.rate as f64;
-                            match self.paused(pos, &mut tr) {
+                            let pos = want_pos.unwrap_or(base + frames as f64 / tr.rate as f64);
+                            match self.paused(pos, Some(&mut tr)) {
                                 Some(f) => return f,
                                 None => {
                                     // resumed (possibly after a seek while paused)
                                     let p = self.sh.state.lock().unwrap().pos;
                                     base = p; frames = 0;
+                                    // (r43: read on from there only after a seek there)
+                                    if std::mem::take(&mut self.lost_pos) || want_pos.is_some() { want_pos = Some(p); }
                                     if self.out.is_none() {
                                         self.set(|s| s.want += 1);
                                         match Output::open(rate, Duration::from_secs(6), &|| true) {
@@ -864,14 +976,23 @@ impl Engine {
                         Cmd::Seek(t) => {
                             // the target at once (the seek itself waits for the stream from there)
                             self.set(|s| s.pos = t.max(0.0));
-                            if let Ok(l) = tr.seek(t) { base = l; frames = 0; self.set(|s| s.pos = l); }
+                            match tr.seek(t) {
+                                Ok(l) => { base = l; frames = 0; want_pos = None; self.set(|s| s.pos = l); }
+                                // (r43: a command came first, or the stream failed: tried again below)
+                                Err(_) => { base = t.max(0.0); frames = 0; want_pos = Some(t.max(0.0)); }
+                            }
                             // r33: the old position's sound still queued is dropped
                             if let Some(o) = self.out.as_mut() { o.flush(); }
                         }
                         Cmd::Next => return Flow::Next,
                         Cmd::Prev => {
-                            let pos = base + frames as f64 / tr.rate as f64;
-                            if pos > 3.0 { if let Ok(l) = tr.seek(0.0) { base = l; frames = 0; } } else { return Flow::Prev; }
+                            let pos = want_pos.unwrap_or(base + frames as f64 / tr.rate as f64);
+                            if pos > 3.0 {
+                                match tr.seek(0.0) {
+                                    Ok(l) => { base = l; frames = 0; want_pos = None; }
+                                    Err(_) => { base = 0.0; frames = 0; want_pos = Some(0.0); }
+                                }
+                            } else { return Flow::Prev; }
                         }
                         Cmd::Stop | Cmd::Yield => return Flow::Stop,
                         Cmd::Volume(v) => { self.vol = v.min(100); conv.volume = if self.mute { 0 } else { self.vol }; self.set(|s| s.vol = v.min(100)); }
@@ -891,6 +1012,19 @@ impl Engine {
                         Cmd::Autoplay(on) => self.autoplay(on),
                     },
                     Err(_) => break,
+                }
+            }
+            // r43: on from a position, after a read that gave way to a command (it may have stopped
+            // in the middle of a frame), a seek that did not land, or a song opened again
+            if let Some(p) = want_pos {
+                match tr.seek(p) {
+                    Ok(l) => { base = l; frames = 0; want_pos = None; self.set(|s| s.pos = l); }
+                    Err(e) if e.contains(crate::http::INTERRUPTED) => continue,   // (the command first)
+                    Err(e) if streamed && (e.contains(crate::http::NET_CHANGED) || crate::net::epoch() != epoch || !crate::net::up()) => {
+                        return Flow::Reopen(p);
+                    }
+                    // (not seekable: on as it is)
+                    Err(_) => { want_pos = None; base = p; frames = 0; }
                 }
             }
             match tr.next(&mut block) {
@@ -930,7 +1064,9 @@ impl Engine {
                     let last = self.sh.queue.lock().unwrap().last().map(|q| q.v.clone()).unwrap_or_default();
                     if self.idx + 1 >= n && (self.radio || autoplay) && repeat != 2 && !last.is_empty() {   // (r39: idx, as Up next may move it)
                         // the queue ran out: YouTube Music's suggestions after the last track
-                        if let Ok(more) = self.yt.up_next(&last) {
+                        // (r43: on a thread of its own, giving way to a command; again on a new network)
+                        let yt = self.yt.clone();
+                        if let Ok(more) = self.in_background(move || crate::net::retry("suggestions", || yt.up_next(&last))) {
                             fill_lengths(&self.sh, &more);
                             // (r41: not the songs already queued; up_next keeps YouTube Music's song over its video)
                             // (r42: Autoplay's marked as its own)
@@ -943,6 +1079,19 @@ impl Engine {
                     return Flow::Ended;
                 }
                 Err(e) => {
+                    let pos = base + frames as f64 / tr.rate as f64;
+                    // r43: the read gave way to a command: the commands, then on from here
+                    if e.contains(crate::http::INTERRUPTED) {
+                        want_pos = Some(pos);
+                        continue;
+                    }
+                    // r43: the network changed under the stream (its address no longer works), or
+                    // went away and the stream gave up: the same song again from here, once the
+                    // network is there (YouTube's addresses are tied to the address that asked)
+                    if streamed && (e.contains(crate::http::NET_CHANGED) || crate::net::epoch() != epoch || !crate::net::up()) {
+                        eprintln!("[netplayd] track {}: the network changed under it; again from {:.0} s", i + 1, pos);
+                        return Flow::Reopen(pos);
+                    }
                     self.set(|s| s.msg = e.clone());
                     return Flow::Next;
                 }
@@ -969,7 +1118,8 @@ impl Engine {
             let v = self.sh.queue.lock().unwrap()[_start.min(n - 1)].v.clone();
             let sh = self.sh.clone();
             std::thread::spawn(move || {
-                if let Ok(more) = yt.up_next(&v) {
+                // (r43: asked again on the new network if it changed meanwhile)
+                if let Ok(more) = crate::net::retry("radio", || yt.up_next(&v)) {
                     fill_lengths(&sh, &more);
                     let items: Vec<QItem> = more.into_iter().filter(|i| i.v != v).map(|i| yt_item(&i)).collect();
                     let _ = tx.send(Cmd::Append(items));
@@ -1021,9 +1171,122 @@ impl Engine {
         }
     }
 
+    /// r43: `f` on a thread of its own while the commands are watched: an urgent command waiting ends
+    /// the wait (http::INTERRUPTED; what `f` gives is dropped when it ends). One at a time: an
+    /// abandoned one (a song's solve takes memory) finishes before the next starts.
+    fn in_background<T: Send + 'static>(&self, f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("resolve".into())
+            .stack_size(1024 * 1024)
+            .spawn(move || {
+                let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = tx.send(f());
+            })
+            .map_err(|e| e.to_string())?;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(r) => return r,
+                Err(RecvTimeoutError::Disconnected) => return Err("stopped".into()),
+                Err(RecvTimeoutError::Timeout) => {
+                    if self.rx.waiting() {
+                        return Err(crate::http::INTERRUPTED.into());
+                    }
+                }
+            }
+        }
+    }
+
+    /// r43: a command that changes nothing of what plays, taken while waiting
+    fn take(&mut self, c: Cmd) {
+        match c {
+            Cmd::Volume(v) => { self.vol = v.min(100); self.set(|s| s.vol = v.min(100)); }
+            Cmd::Mute(m) => { self.mute = m; self.set(|s| s.mute = m); }
+            Cmd::Append(v) => { self.append(v); let n = self.qlen(); self.set(|s| s.qlen = n); }
+            Cmd::Insert { items, next } => self.insert(items, next),
+            Cmd::Edit { from, key, remove, to } => self.edit(from, &key, remove, to),
+            Cmd::Autoplay(on) => self.autoplay(on),
+            Cmd::SetNext(it) => { let mut q = self.sh.queue.lock().unwrap(); q.truncate(self.idx + 1); q.push(it); }
+            _ => {}
+        }
+    }
+
+    /// r43: the song at `i` (from `pos`) gave way to a command while it was asked for or opened: the
+    /// command now. Pause (or Sony's app leaving music) pauses it there, to be opened again on
+    /// resume; a seek opens it again from there.
+    fn loading_interrupted(&mut self, i: usize, pos: f64) -> Flow {
+        loop {
+            match self.rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(Cmd::Stop) | Ok(Cmd::Yield) | Err(RecvTimeoutError::Disconnected) => return Flow::Stop,
+                Ok(Cmd::Pause) | Ok(Cmd::Toggle) => return self.paused_loading(i, pos),
+                Ok(Cmd::Away(o)) => { self.away(o); return self.paused_loading(i, pos); }
+                Ok(Cmd::Next) => return Flow::Next,
+                Ok(Cmd::Prev) => return Flow::Prev,
+                Ok(Cmd::Play { items, start, radio }) => return Flow::Jump(self.restart(items, start, radio)),
+                Ok(Cmd::Seek(t)) => return Flow::Reopen(t.max(0.0)),
+                Ok(Cmd::Resume) => {}
+                Ok(c) => self.take(c),
+                Err(RecvTimeoutError::Timeout) => return Flow::Reopen(pos),
+            }
+        }
+    }
+
+    /// r43: paused before the song opened: on resume it is opened from where it was paused
+    fn paused_loading(&mut self, _i: usize, pos: f64) -> Flow {
+        self.sh.away.store(false, std::sync::atomic::Ordering::SeqCst);
+        match self.paused(pos, None) {
+            Some(f) => f,
+            None => Flow::Reopen(self.sh.state.lock().unwrap().pos),
+        }
+    }
+
+    /// r43: the song at `i` could not be asked for or opened because the network changed or went
+    /// away: loading, until the network is there (a second at least), then the song again from `pos`
+    /// (Flow::Reopen); commands are taken meanwhile. After NET_WAIT, or a fourth time in a row, it
+    /// stops saying the network was lost.
+    fn wait_for_network(&mut self, i: usize, mut pos: f64) -> Flow {
+        self.net_waits += 1;
+        if self.net_waits > 3 {
+            self.net_waits = 0;
+            self.set(|s| { s.st = "error".into(); s.msg = NETWORK_LOST.into(); });
+            return Flow::Stop;
+        }
+        self.set(|s| { s.st = "loading".into(); s.msg.clear(); s.pos = pos; });
+        let t0 = Instant::now();
+        let mut said = false;
+        loop {
+            if t0.elapsed() >= Duration::from_secs(1) && crate::net::up_for(Duration::from_secs(1)) {
+                return Flow::Reopen(pos);
+            }
+            if !said && t0.elapsed() >= Duration::from_secs(2) {
+                said = true;
+                eprintln!("[netplayd] track {}: waiting for the network", i + 1);
+            }
+            if t0.elapsed() >= NET_WAIT {
+                self.net_waits = 0;
+                self.set(|s| { s.st = "error".into(); s.msg = NETWORK_LOST.into(); });
+                return Flow::Stop;
+            }
+            match self.rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(Cmd::Stop) | Ok(Cmd::Yield) | Err(RecvTimeoutError::Disconnected) => { self.net_waits = 0; return Flow::Stop; }
+                Ok(Cmd::Pause) | Ok(Cmd::Toggle) => { self.net_waits = 0; return self.paused_loading(i, pos); }
+                Ok(Cmd::Away(o)) => { self.away(o); self.net_waits = 0; return self.paused_loading(i, pos); }
+                Ok(Cmd::Next) => { self.net_waits = 0; return Flow::Next; }
+                Ok(Cmd::Prev) => { self.net_waits = 0; return Flow::Prev; }
+                Ok(Cmd::Play { items, start, radio }) => { self.net_waits = 0; return Flow::Jump(self.restart(items, start, radio)); }
+                Ok(Cmd::Seek(t)) => { pos = t.max(0.0); self.set(|s| s.pos = pos); }
+                Ok(Cmd::Resume) => {}
+                Ok(c) => self.take(c),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
     /// Paused at `pos`: the output is released; wait for Resume (None), or a command that ends
-    /// this track (Some).
-    fn paused(&mut self, pos: f64, tr: &mut Track) -> Option<Flow> {
+    /// this track (Some). r43: `tr` None: paused before the song opened (its stream is opened again
+    /// from the position on resume); a seek that does not land sets lost_pos.
+    fn paused(&mut self, pos: f64, mut tr: Option<&mut Track>) -> Option<Flow> {
         // r33: the state first (the page shows the pause at once), then the device goes
         self.set(|s| { s.st = "paused".into(); s.pos = pos; });
         self.out = None;
@@ -1033,7 +1296,14 @@ impl Engine {
                 Ok(Cmd::Resume) | Ok(Cmd::Toggle) => return None,
                 Ok(Cmd::Pause) => {}
                 Ok(Cmd::Away(o)) => self.away(o),   // (r41: paused already: the owner)
-                Ok(Cmd::Seek(t)) => { self.set(|s| s.pos = t.max(0.0)); if let Ok(l) = tr.seek(t) { self.set(|s| s.pos = l); } }
+                Ok(Cmd::Seek(t)) => {
+                    self.set(|s| s.pos = t.max(0.0));
+                    match tr.as_deref_mut().map(|tr| tr.seek(t)) {
+                        Some(Ok(l)) => { self.lost_pos = false; self.set(|s| s.pos = l); }
+                        Some(Err(_)) => self.lost_pos = true,
+                        None => {}
+                    }
+                }
                 Ok(Cmd::Next) => return Some(Flow::Next),
                 Ok(Cmd::Prev) => return Some(Flow::Prev),
                 Ok(Cmd::Stop) | Ok(Cmd::Yield) => return Some(Flow::Stop),
@@ -1567,7 +1837,8 @@ mod autoplay_tests {
         let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(queue), unblock: Default::default(),
             autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default(),
             cache: Arc::new(crate::cache::AudioCache::new(dir.join("c"), Some(dir.join("no-mount")))) });
-        Engine { yt: Arc::new(yt::Client::new()), sh, rx, tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, mem_waits: 0, ended_after: String::new() }
+        Engine { yt: Arc::new(yt::Client::new()), sh, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, mem_waits: 0,
+                 ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }
     }
 
     fn song(v: &str, auto: bool) -> QItem {
@@ -1757,6 +2028,117 @@ mod stream_tests {
         let gaps: Vec<usize> = r[first..last].iter().filter(|x| x.0 == 0 && x.1 >= 882).map(|x| x.1).collect();
         assert_eq!(gaps.len(), 1, "one silence, under the stall: {gaps:?}");
         assert!((sound as f64 / 44100.0 - 60.0).abs() < 0.5, "the whole song, once: {} s", sound as f64 / 44100.0);
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// frames of sound in a recording (silent stretches of 20 ms or more left out)
+    fn sound_secs(rec: &std::path::Path) -> f64 {
+        let r = runs(&std::fs::read(rec).unwrap());
+        r.iter().filter(|x| x.0 != 0 || x.1 < 882).map(|x| x.1).sum::<usize>() as f64 / 44100.0
+    }
+
+    /// r43: the network changes in the middle of a song: the range on its way is ended (net::sweep),
+    /// the server then refuses the song's address once (as YouTube refuses an address had on another
+    /// network), and the song is opened again from where it was: no new track, no error, the whole
+    /// song once
+    #[test]
+    fn a_network_change_reopens_the_song_where_it_was() {
+        let _env = crate::output::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _net = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-netchange-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rec, mark) = recorder(&dir);
+        let data = std::fs::read(format!("{}/testdata/frag-sine-60s.m4a", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        // slow enough that the song is still coming when the network changes
+        let s = serve(data, "audio/mp4", Opts { rate: 48 * 1024, refuse_once: Some(refuse.clone()), ..Default::default() });
+        let (tx, rx) = channel();
+        let sh = spawn(Arc::new(yt::Client::new()), rx, tx.clone());
+        tx.send(Cmd::Play { items: vec![item(&s.url, "audio/mp4")], start: 0, radio: false }).unwrap();
+        let before = wait_for(&sh, "playing", 10, |s| s.st == "playing" && s.pos > 3.0);
+        let asked = s.ranges.lock().unwrap().len();
+        refuse.store(true, std::sync::atomic::Ordering::SeqCst);
+        let port = s.port;
+        assert!(crate::net::change_for_test(&|a| a.port() == port) >= 1, "a range was on its way");
+        let t = Instant::now();
+        // opened again at once: a request from the start (its first range, which this slow server
+        // takes 5 s to give), then on from where it was
+        wait_for(&sh, "opened again", 10, |_| s.ranges.lock().unwrap()[asked..].iter().filter(|r| r.0 == 0).count() >= 1);
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        let again = wait_for(&sh, "playing again", 15, |s| s.st == "playing");
+        assert_eq!((again.seq, again.idx), (before.seq, before.idx), "the same track, not a new one");
+        assert!(again.pos >= before.pos - 0.5, "from where it was: {} after {}", again.pos, before.pos);
+        let end = wait_for(&sh, "the song's end", 30, |s| s.st == "stopped");
+        assert!(end.msg.is_empty(), "no error: {}", end.msg);
+        while !mark.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let secs = sound_secs(&rec);
+        assert!((secs - 60.0).abs() < 0.5, "the whole song, once: {secs} s");
+        std::env::remove_var("NETPLAY_SSTRACK");
+        std::env::remove_var("NETPLAY_APP");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// r43: a stream waiting for the network takes commands: pause while it waits (paused at once,
+    /// the output let go), resume (it waits on), the network changes (on from where it was); stop
+    /// while a song is being opened
+    #[test]
+    fn commands_go_through_a_stall() {
+        let _env = crate::output::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _net = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("netplay-stall-cmds-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (rec, mark) = recorder(&dir);
+        let data = std::fs::read(format!("{}/testdata/frag-sine-60s.m4a", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        // the song's second range is never answered (as on a network gone under it)
+        let s = serve(data, "audio/mp4", Opts { hang_at: Some(crate::http::CHUNK), ..Default::default() });
+        let (tx, rx) = channel();
+        let sh = spawn(Arc::new(yt::Client::new()), rx, tx.clone());
+        tx.send(Cmd::Play { items: vec![item(&s.url, "audio/mp4")], start: 0, radio: false }).unwrap();
+        // the first range played (about 40 s of the song; Symphonia reads a block ahead, so it waits
+        // for the second from about 26 s on)
+        wait_for(&sh, "the first range played", 30, |st| st.st == "playing" && st.pos > 20.0);
+        let mut last = sh.state.lock().unwrap().pos;
+        loop {
+            std::thread::sleep(Duration::from_millis(400));
+            let p = sh.state.lock().unwrap().pos;
+            if p == last { break; }
+            last = p;
+        }
+        let t = Instant::now();
+        tx.send(Cmd::Pause).unwrap();
+        let paused = wait_for(&sh, "paused", 5, |s| s.st == "paused");
+        assert!(t.elapsed() < Duration::from_secs(1), "paused at once: {:?}", t.elapsed());
+        assert!(paused.pos > 20.0, "{}", paused.pos);
+        tx.send(Cmd::Resume).unwrap();
+        wait_for(&sh, "playing again", 5, |s| s.st == "playing");
+        // the network changes: the range waiting on the old one is ended and asked again
+        let port = s.port;
+        assert!(crate::net::change_for_test(&|a| a.port() == port) >= 1);
+        let end = wait_for(&sh, "the song's end", 30, |s| s.st == "stopped");
+        assert!(end.msg.is_empty(), "no error: {}", end.msg);
+        while !mark.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // (the pause let the output go: the recording is what played after the resume)
+        let secs = sound_secs(&rec);
+        assert!((secs - (60.0 - paused.pos)).abs() < 0.5, "the rest of the song from the pause, once: {secs} s after {} s", paused.pos);
+        // a song whose server takes 5 s to answer: stop while it is opened
+        let slow = serve(wav(1.0, 1000), "audio/wav", Opts { delay: Duration::from_secs(5), ..Default::default() });
+        tx.send(Cmd::Play { items: vec![item(&slow.url, "audio/wav")], start: 0, radio: false }).unwrap();
+        wait_for(&sh, "loading", 3, |s| s.st == "loading");
+        std::thread::sleep(Duration::from_millis(300));
+        let t = Instant::now();
+        tx.send(Cmd::Stop).unwrap();
+        wait_for(&sh, "stopped", 3, |s| s.st == "stopped");
+        assert!(t.elapsed() < Duration::from_secs(1), "stopped at once: {:?}", t.elapsed());
         std::env::remove_var("NETPLAY_SSTRACK");
         std::env::remove_var("NETPLAY_APP");
         let _ = std::fs::remove_dir_all(&dir);

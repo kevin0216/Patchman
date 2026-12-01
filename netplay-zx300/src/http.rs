@@ -8,10 +8,10 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) const CHUNK: u64 = 256 * 1024;
 const AHEAD: u64 = 16; // chunks
@@ -19,6 +19,28 @@ const BEHIND: u64 = 2;
 /// r42: the rest of a song for the cache, after the playback buffer is full: about 1 MB/s at most
 /// (Wi-Fi shares the 2.4 GHz radio with Bluetooth)
 const FILL_PACE: Duration = Duration::from_millis(250);
+/// r43: one range request at most this long (net.rs: a request sent on a kept connection had no
+/// time-out until its answer's headers; a range cut short goes on from where it broke)
+pub(crate) const RANGE_DEADLINE: Duration = Duration::from_secs(30);
+/// r43: what a stream says when the network changed under it and its address did not work on the
+/// new one (player.rs asks for the song again where it was)
+pub const NET_CHANGED: &str = "the network changed";
+/// r43: what a stalled read says when a command waits (player.rs takes it, then goes on)
+pub const INTERRUPTED: &str = "a command is waiting";
+/// r43: how long a stream waits for a network that is gone before it gives up (the page shows
+/// the song waiting meanwhile, and its commands go through)
+const OFFLINE_WAIT: Duration = Duration::from_secs(60);
+
+/// r43: the agent a song's stream is fetched with, new for each song: its first request goes out
+/// on a new connection, which has its read and write time-outs from the start (ureq takes them off
+/// a kept connection: net.rs); later ranges have RANGE_DEADLINE
+pub fn stream_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(20))
+        .build()
+}
 
 #[derive(Default)]
 struct Cache {
@@ -43,6 +65,8 @@ pub struct HttpSource {
     content_type: String,
     /// r42: counted in STALLED
     stalled: bool,
+    /// r43: commands waiting for the player (player.rs): a stalled read gives way to them
+    interrupt: Option<Arc<AtomicUsize>>,
 }
 
 fn parse_total(content_range: Option<&str>) -> Option<u64> {
@@ -53,6 +77,13 @@ impl HttpSource {
     /// Opens `url`; blocks until the first chunk (or an error) arrives.
     /// r42: `sink`, the song's cache writer, if it is to be kept (cache.rs)
     pub fn open(agent: ureq::Agent, url: &str, headers: Vec<(String, String)>, known_len: Option<u64>, sink: Option<crate::cache::Writer>) -> Result<Self, String> {
+        Self::open_with(agent, url, headers, known_len, sink, None)
+    }
+
+    /// r43: `open`, giving way to commands (`interrupt`: how many wait) while it waits for the
+    /// first answer and whenever a read stalls (INTERRUPTED)
+    pub fn open_with(agent: ureq::Agent, url: &str, headers: Vec<(String, String)>, known_len: Option<u64>, sink: Option<crate::cache::Writer>,
+                     interrupt: Option<Arc<AtomicUsize>>) -> Result<Self, String> {
         let sh = Arc::new(Shared { cache: Mutex::new(Cache::default()), cv: Condvar::new(), stop: AtomicBool::new(false) });
         let (tx_ct, rx_ct) = std::sync::mpsc::channel::<String>();
         {
@@ -64,8 +95,22 @@ impl HttpSource {
                 .spawn(move || fetcher(agent, url, headers, known_len, sh, tx_ct, sink))
                 .map_err(|e| e.to_string())?;
         }
-        let content_type = rx_ct.recv_timeout(Duration::from_secs(25)).unwrap_or_default();
-        let src = HttpSource { sh, pos: 0, content_type, stalled: false };
+        // (r43: in steps, so that a command waiting ends the wait)
+        let t0 = Instant::now();
+        let content_type = loop {
+            match rx_ct.recv_timeout(Duration::from_millis(100)) {
+                Ok(ct) => break ct,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break String::new(),
+                Err(_) if t0.elapsed() >= Duration::from_secs(25) => break String::new(),
+                Err(_) => {}
+            }
+            if interrupt.as_ref().map_or(false, |n| n.load(Ordering::SeqCst) > 0) {
+                sh.stop.store(true, Ordering::SeqCst);
+                sh.cv.notify_all();
+                return Err(INTERRUPTED.into());
+            }
+        };
+        let src = HttpSource { sh, pos: 0, content_type, stalled: false, interrupt };
         {
             let c = src.sh.cache.lock().unwrap();
             if let Some(e) = &c.error {
@@ -108,10 +153,17 @@ impl Drop for HttpSource {
     }
 }
 
-pub(crate) fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)], range: Option<(u64, u64)>) -> Result<ureq::Response, String> {
+/// A GET, tried up to 4 times; r43: within `deadline` each (None: the agent's own time-outs, for a
+/// song's first request, whose answer may be the whole song), and no further try once the network
+/// changed or went away (the caller decides then)
+pub(crate) fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)], range: Option<(u64, u64)>, deadline: Option<Duration>) -> Result<ureq::Response, String> {
     let mut last = String::new();
+    let e0 = crate::net::epoch();
     for attempt in 0..4 {
         if attempt > 0 {
+            if crate::net::epoch() != e0 || !crate::net::up() {
+                break;
+            }
             thread::sleep(Duration::from_millis(400 * attempt));
         }
         let mut req = agent.get(url);
@@ -120,6 +172,9 @@ pub(crate) fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)], 
         }
         if let Some((a, b)) = range {
             req = req.set("Range", &format!("bytes={a}-{b}"));
+        }
+        if let Some(d) = deadline {
+            req = req.timeout(d);
         }
         match req.call() {
             Ok(r) => return Ok(r),
@@ -134,21 +189,37 @@ pub(crate) fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)], 
 }
 
 /// One range of the stream, read whole. r42: a connection that drops in the middle of it is asked
-/// again for the rest only (Range from where it broke), up to 4 times.
+/// again for the rest only (Range from where it broke), up to 4 times. r43: each request within
+/// RANGE_DEADLINE (a try that brought bytes does not count as one of the 4), and none once the
+/// network changed or went away (the caller decides).
 pub(crate) fn fetch_range(agent: &ureq::Agent, url: &str, headers: &[(String, String)], a: u64, b: u64) -> Result<Vec<u8>, String> {
+    fetch_range_within(agent, url, headers, a, b, RANGE_DEADLINE)
+}
+
+pub(crate) fn fetch_range_within(agent: &ureq::Agent, url: &str, headers: &[(String, String)], a: u64, b: u64, deadline: Duration) -> Result<Vec<u8>, String> {
     let want = (b - a + 1) as usize;
     let mut v = Vec::with_capacity(want);
     let mut last = String::new();
-    for attempt in 0..5u64 {
-        if attempt > 0 {
-            thread::sleep(Duration::from_millis(300 * attempt));
+    let e0 = crate::net::epoch();
+    let mut tries = 0u64;
+    let t0 = Instant::now();
+    while tries < 5 && t0.elapsed() < deadline * 4 {
+        if tries > 0 || !v.is_empty() {
+            if crate::net::epoch() != e0 || !crate::net::up() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(300 * tries.max(1)));
         }
         let from = a + v.len() as u64;
-        let r = get(agent, url, headers, Some((from, b)))?;
+        let had = v.len();
+        let r = get(agent, url, headers, Some((from, b)), Some(deadline))?;
         match r.into_reader().take(b - from + 1).read_to_end(&mut v) {
             Ok(_) if v.len() == want => return Ok(v),
             Ok(_) => last = format!("short range ({} of {want} bytes)", v.len()),
             Err(e) => last = e.to_string(),
+        }
+        if v.len() == had {
+            tries += 1;
         }
     }
     Err(last)
@@ -174,10 +245,77 @@ impl HttpSource {
 /// hiccup, a moment out of range): the song waits, its output fed silence (output.rs)
 const GIVE_UP: Duration = Duration::from_secs(30);
 
+/// r43: what a failed fetch does next (`Fetching::failed`)
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// try again at once (the network changed: the same address once more, on a new connection)
+    Now,
+    /// try again after a moment
+    Wait(Duration),
+    /// give up with this error
+    End(String),
+}
+
+/// r43: the fetcher's failures, against the network: tried again for GIVE_UP while the network is
+/// up; waited out (OFFLINE_WAIT) while it is gone; after a change of network the same address once
+/// more, then NET_CHANGED (the player asks for the song anew where it is: YouTube's addresses are
+/// tied to the address that asked for them) — at once if the server refuses it.
+struct Fetching {
+    epoch: u64,
+    failing: Option<Instant>,
+    offline: Option<Instant>,
+    after_change: u32,
+}
+
+impl Fetching {
+    fn new() -> Self {
+        Fetching { epoch: crate::net::epoch(), failing: None, offline: None, after_change: 0 }
+    }
+
+    fn failed(&mut self, e: &str, epoch: u64, up: bool) -> Next {
+        if epoch != self.epoch {
+            let refused = ["HTTP 403", "HTTP 404", "HTTP 410", "range not satisfiable"].iter().any(|r| e.contains(r));
+            if refused || self.after_change >= 1 {
+                return Next::End(NET_CHANGED.into());
+            }
+            self.after_change += 1;
+            self.failing = None;
+            return Next::Now;
+        }
+        if !up {
+            let since = *self.offline.get_or_insert_with(Instant::now);
+            self.failing = None;
+            if since.elapsed() >= OFFLINE_WAIT {
+                return Next::End(e.to_string());
+            }
+            return Next::Wait(Duration::from_secs(1));
+        }
+        self.offline = None;
+        let since = *self.failing.get_or_insert_with(Instant::now);
+        if since.elapsed() < GIVE_UP {
+            return Next::Wait(Duration::from_secs(2));
+        }
+        Next::End(e.to_string())
+    }
+
+    /// a range came: the network as it is now is this stream's (a change it lived through is over)
+    fn ok(&mut self) {
+        self.failing = None;
+        self.offline = None;
+        if self.after_change > 0 {
+            self.after_change = 0;
+            self.epoch = crate::net::epoch();
+        }
+    }
+}
+
 fn fetcher(agent: ureq::Agent, url: String, headers: Vec<(String, String)>, known_len: Option<u64>, sh: Arc<Shared>, tx_ct: std::sync::mpsc::Sender<String>,
            mut sink: Option<crate::cache::Writer>) {
     // First request: a range, to learn whether the server honours ranges and how long the file is.
-    let first = get(&agent, &url, &headers, Some((0, CHUNK - 1)));
+    // (r43: on a new agent's new connection, with its time-outs: no deadline, as the answer may be
+    // the whole song from a server that ignores Range)
+    let mut fetching = Fetching::new();
+    let first = get(&agent, &url, &headers, Some((0, CHUNK - 1)), None);
     let resp = match first {
         Ok(r) => r,
         Err(e) => {
@@ -233,7 +371,6 @@ fn fetcher(agent: ureq::Agent, url: String, headers: Vec<(String, String)>, know
     let total = total.unwrap_or(u64::MAX);
     let last_chunk = if total == u64::MAX { u64::MAX } else { (total.saturating_sub(1)) / CHUNK };
     let mut last_fill = std::time::Instant::now();
-    let mut failing: Option<std::time::Instant> = None;
     loop {
         if sh.stop.load(Ordering::SeqCst) {
             return;
@@ -294,20 +431,35 @@ fn fetcher(agent: ureq::Agent, url: String, headers: Vec<(String, String)>, know
             }
             Err(e) => {
                 // r42: tried again (from the playback position, wherever that is by then) until
-                // GIVE_UP has passed since the first failure
-                let since = *failing.get_or_insert_with(std::time::Instant::now);
-                if since.elapsed() < GIVE_UP && !sh.stop.load(Ordering::SeqCst) {
-                    eprintln!("[netplayd] stream: {e}; trying again");
-                    let c = sh.cache.lock().unwrap();
-                    let _ = sh.cv.wait_timeout(c, Duration::from_secs(2)).unwrap();
-                    continue;
+                // GIVE_UP has passed since the first failure; r43: against the network (Fetching)
+                if sh.stop.load(Ordering::SeqCst) {
+                    return;
                 }
-                sh.cache.lock().unwrap().error = Some(e);
-                sh.cv.notify_all();
-                return;
+                match fetching.failed(&e, crate::net::epoch(), crate::net::up()) {
+                    Next::Now => {
+                        eprintln!("[netplayd] stream: the network changed; trying again");
+                        continue;
+                    }
+                    Next::Wait(d) => {
+                        if fetching.offline.is_none() {
+                            eprintln!("[netplayd] stream: {e}; trying again");
+                        }
+                        let c = sh.cache.lock().unwrap();
+                        let _ = sh.cv.wait_timeout(c, d).unwrap();
+                        continue;
+                    }
+                    Next::End(e) => {
+                        if e == NET_CHANGED {
+                            eprintln!("[netplayd] stream: the network changed; the song is asked for again");
+                        }
+                        sh.cache.lock().unwrap().error = Some(e);
+                        sh.cv.notify_all();
+                        return;
+                    }
+                }
             }
         }
-        failing = None;
+        fetching.ok();
     }
 }
 
@@ -394,12 +546,19 @@ impl Read for HttpSource {
                 return Ok(0);
             }
             if let Some(e) = &c.error {
-                return Err(io::Error::new(io::ErrorKind::Other, e.clone()));
+                let kind = if e == NET_CHANGED { io::ErrorKind::ConnectionAborted } else { io::ErrorKind::Other };
+                return Err(io::Error::new(kind, e.clone()));
             }
             if self.sh.stop.load(Ordering::SeqCst) {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "stopped"));
             }
-            c = self.sh.cv.wait_timeout(c, Duration::from_millis(250)).unwrap().0;
+            // r43: stalled with a command waiting (pause, next, stop, Sony's player taking the
+            // output back): it is taken first (player.rs reads on from where it was afterwards);
+            // only a seekable stream can be read on so
+            if self.stalled && c.seekable && self.interrupt.as_ref().map_or(false, |n| n.load(Ordering::SeqCst) > 0) {
+                return Err(io::Error::new(io::ErrorKind::Other, INTERRUPTED));
+            }
+            c = self.sh.cv.wait_timeout(c, Duration::from_millis(100)).unwrap().0;
             if t0.elapsed() >= Duration::from_millis(300) && !self.stalled {
                 self.stalled = true;
                 STALLED.fetch_add(1, Ordering::SeqCst);
@@ -456,11 +615,18 @@ pub(crate) mod test_server {
         pub drop_at: Option<u64>,
         /// before every answer
         pub delay: Duration,
+        /// r43: the first request starting at or after this offset is never answered (as on a
+        /// network that went away under it)
+        pub hang_at: Option<u64>,
+        /// r43: while set, the next request is refused (403: a stream address had on another
+        /// network) and the flag cleared
+        pub refuse_once: Option<Arc<AtomicBool>>,
     }
 
     pub struct Server {
         pub url: String,
         pub ranges: Arc<Mutex<Vec<(u64, u64)>>>,
+        pub port: u16,
     }
 
     struct Body {
@@ -500,14 +666,16 @@ pub(crate) mod test_server {
 
     pub fn serve(data: Vec<u8>, mime: &str, opts: Opts) -> Server {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/song", server.server_addr().to_ip().unwrap());
+        let addr = server.server_addr().to_ip().unwrap();
+        let url = format!("http://{addr}/song");
         let ranges = Arc::new(Mutex::new(vec![]));
         let (data, mime, log) = (Arc::new(data), mime.to_string(), ranges.clone());
         let stalled = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicBool::new(false));
+        let hung = Arc::new(AtomicBool::new(false));
         std::thread::spawn(move || {
             for rq in server.incoming_requests() {
-                let (data, mime, log, opts, stalled, dropped) = (data.clone(), mime.clone(), log.clone(), opts.clone(), stalled.clone(), dropped.clone());
+                let (data, mime, log, opts, stalled, dropped, hung) = (data.clone(), mime.clone(), log.clone(), opts.clone(), stalled.clone(), dropped.clone(), hung.clone());
                 std::thread::spawn(move || {
                     let len = data.len() as u64;
                     let range = rq.headers().iter().find(|h| h.field.equiv("Range")).and_then(|h| {
@@ -517,6 +685,14 @@ pub(crate) mod test_server {
                     });
                     let (a, b) = range.unwrap_or((0, len - 1));
                     log.lock().unwrap().push((a, b));
+                    if opts.refuse_once.as_ref().map_or(false, |f| f.swap(false, Ordering::SeqCst)) {
+                        let _ = rq.respond(tiny_http::Response::empty(403));
+                        return;
+                    }
+                    if opts.hang_at.map_or(false, |h| a >= h) && !hung.swap(true, Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_secs(120));   // (no answer)
+                        return;
+                    }
                     std::thread::sleep(opts.delay);
                     if let Some((at, wait)) = opts.stall {
                         if a >= at && !stalled.swap(true, Ordering::SeqCst) {
@@ -536,7 +712,7 @@ pub(crate) mod test_server {
                 });
             }
         });
-        Server { url, ranges }
+        Server { url, ranges, port: addr.port() }
     }
 }
 
@@ -610,6 +786,7 @@ mod streaming_tests {
 
     #[test]
     fn a_dropped_connection_goes_on_from_where_it_broke() {
+        let _one = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());   // (r43)
         let data = song();
         let len = data.len() as u64;
         let s = serve(data, "audio/mp4", Opts { drop_at: Some(300_000), ..Default::default() });
@@ -671,5 +848,151 @@ mod streaming_tests {
         std::thread::sleep(Duration::from_millis(300));
         assert!(!cache.is_complete("vidSTREAM02") && cache.hit("vidSTREAM02").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// r43: the network changing under a stream. Why it hung (net.rs): ureq sends a request on a kept
+/// connection with no time-out for its answer's headers; after a change of network nothing answers
+/// and nothing resets it. Now every range has a deadline, a change ends what waits on the old
+/// network at once (net::sweep) and the stream goes on from where it was.
+#[cfg(test)]
+mod network_tests {
+    use super::test_server::{serve, Opts};
+    use super::*;
+    use crate::decode::{hint_from, Track};
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::time::Instant;
+
+    /// a server that answers the first request on each connection and none after it, with the
+    /// connection kept open: a kept connection whose network went away
+    fn answers_once_per_connection() -> (String, u16) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(mut c) = c else { return };
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    let mut answered = false;
+                    loop {
+                        match c.read(&mut buf) {
+                            Ok(0) | Err(_) => return,
+                            Ok(_) if !answered => {
+                                answered = true;
+                                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok");
+                            }
+                            Ok(_) => {}   // (heard, never answered)
+                        }
+                    }
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/x"), port)
+    }
+
+    #[test]
+    fn a_kept_connection_had_no_time_out() {
+        let _one = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (url, port) = answers_once_per_connection();
+        // as the agents were before r43: connect and read time-outs (1 s here), nothing else
+        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(1)).timeout_read(Duration::from_secs(1)).build();
+        assert_eq!(agent.get(&url).call().unwrap().into_string().unwrap(), "ok");
+        // the next request goes out on the kept connection, and waits past the read time-out
+        let ended: Arc<Mutex<Option<Result<(), String>>>> = Arc::new(Mutex::new(None));
+        let (a2, u2, e2) = (agent.clone(), url.clone(), ended.clone());
+        std::thread::spawn(move || {
+            let r = a2.get(&u2).call().map(|_| ()).map_err(|e| e.to_string());
+            *e2.lock().unwrap() = Some(r);
+        });
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(ended.lock().unwrap().is_none(), "a request on a kept connection waited past its 1 s read time-out");
+        // a change of network ends it at once
+        let t = Instant::now();
+        assert!(crate::net::sweep(&|a| a.port() == port) >= 1);
+        while ended.lock().unwrap().is_none() {
+            assert!(t.elapsed() < Duration::from_secs(2), "ended by the sweep");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // (ureq asks a GET that found its kept connection closed again on a new one, which this
+        // server answers; a POST's error goes to its caller, which asks again: net::retry)
+        assert!(ended.lock().unwrap().as_ref().unwrap().is_ok(), "{:?}", ended.lock().unwrap());
+        // with a deadline (every range has one), the same request ends by itself; tried again on
+        // a new connection, it is answered (a new agent: the retry's connection is kept in the
+        // other's pool, and would hang the next request there, as above)
+        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(1)).timeout_read(Duration::from_secs(1)).build();
+        assert_eq!(agent.get(&url).call().unwrap().into_string().unwrap(), "ok");
+        let t = Instant::now();
+        let r = get(&agent, &url, &[], None, Some(Duration::from_secs(1)));
+        assert!(r.is_ok(), "{:?}", r.err());
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    fn song() -> Vec<u8> {
+        std::fs::read(format!("{}/testdata/frag-sine-60s.m4a", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[test]
+    fn a_range_waiting_on_the_old_network_is_asked_again_at_once() {
+        let _one = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let data = song();
+        let len = data.len() as u64;
+        // the song's second range is never answered (the network went away under it)
+        let s = serve(data, "audio/mp4", Opts { hang_at: Some(CHUNK), ..Default::default() });
+        let src = HttpSource::open(stream_agent(), &s.url, vec![], Some(len), None).unwrap();
+        let mut tr = Track::open_streaming(Box::new(src), hint_from("audio/mp4", ""), "audio/mp4").unwrap();
+        let port = s.port;
+        let changed = Arc::new(Mutex::new(None::<Instant>));
+        let c2 = changed.clone();
+        std::thread::spawn(move || {
+            // once the reader waits for that range: the network changes
+            let t = Instant::now();
+            while !stalled() && t.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            *c2.lock().unwrap() = Some(Instant::now());
+            crate::net::change_for_test(&|a| a.port() == port);
+        });
+        let mut b = vec![];
+        let mut frames = 0u64;
+        while let Some(()) = tr.next(&mut b).unwrap() {
+            frames += (b.len() / tr.channels as usize) as u64;
+        }
+        let secs = frames as f64 / tr.rate as f64 + 0.05;
+        assert!((secs - 60.0).abs() < 0.2, "the whole song: {secs}");
+        let since = changed.lock().unwrap().expect("the network changed").elapsed();
+        // (RANGE_DEADLINE alone would have taken 30 s)
+        assert!(since < Duration::from_secs(5), "on at once after the change: {since:?}");
+        assert!(s.ranges.lock().unwrap().iter().filter(|(a, _)| *a == CHUNK).count() >= 2, "{:?}", s.ranges.lock().unwrap());
+    }
+
+    #[test]
+    fn what_a_failure_does_next() {
+        let mut f = Fetching { epoch: 7, failing: None, offline: None, after_change: 0 };
+        // the network up and as it was: tried again for GIVE_UP, then given up
+        assert_eq!(f.failed("timed out", 7, true), Next::Wait(Duration::from_secs(2)));
+        f.failing = Some(Instant::now() - GIVE_UP - Duration::from_secs(1));
+        assert_eq!(f.failed("timed out", 7, true), Next::End("timed out".into()));
+        // the network gone: waited for (the time does not count), for OFFLINE_WAIT at most
+        let mut f = Fetching { epoch: 7, failing: Some(Instant::now() - GIVE_UP), offline: None, after_change: 0 };
+        assert_eq!(f.failed("network unreachable", 7, false), Next::Wait(Duration::from_secs(1)));
+        assert!(f.failing.is_none());
+        f.offline = Some(Instant::now() - OFFLINE_WAIT);
+        assert!(matches!(f.failed("network unreachable", 7, false), Next::End(_)));
+        // the network changed: the same address once more at once, then the song asked for anew
+        let mut f = Fetching { epoch: 7, failing: None, offline: None, after_change: 0 };
+        assert_eq!(f.failed("connection reset", 8, true), Next::Now);
+        assert_eq!(f.failed("connection reset", 8, true), Next::End(NET_CHANGED.into()));
+        // at once when the server refuses the address (YouTube's are tied to the address that asked)
+        let mut f = Fetching { epoch: 7, failing: None, offline: None, after_change: 0 };
+        assert_eq!(f.failed("HTTP 403", 8, true), Next::End(NET_CHANGED.into()));
+        // a range that came after the change: the new network is the stream's
+        let _one = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let now = crate::net::epoch();
+        let mut f = Fetching { epoch: now.wrapping_sub(1), failing: None, offline: None, after_change: 0 };
+        assert_eq!(f.failed("connection reset", now, true), Next::Now);
+        f.ok();
+        assert_eq!(f.failed("timed out", now, true), Next::Wait(Duration::from_secs(2)));
     }
 }

@@ -1,7 +1,8 @@
 /* test-wifi-conf.c — host test (r42) for wifid's pure text work in
  * source/targets/nw-zx300/native/wifi_conf.h: the security of a network from wpa_supplicant 2.12's
  * scan flags, what wifid refuses to join, the saved-network block, the SAE clean-up of networks saved
- * by r14 to r41, and the debug log's event filter (never a network name). Run by run-tests.sh:
+ * by r14 to r41, the debug log's event filter (never a network name), and (r43) which access point of
+ * the same network wifid roams to. Run by run-tests.sh:
  *
  *   cc -std=gnu11 -Wall -Wextra -Werror -I.../native test-wifi-conf.c -o t && ./t .../ui/wifi/WifiText.js
  *
@@ -223,6 +224,107 @@ static void events(void)
     for (size_t i = 0; i < sizeof dropped / sizeof dropped[0]; i++) yes(dropped[i], !wifi_event_line(dropped[i], out, sizeof out));
 }
 
+/* r43: which access point of the same network wifid roams to (wifi_roam_choose). SCAN_RESULTS as
+ * wpa_supplicant 2.12 prints them: a header, then bssid, frequency, signal, flags, name. The names and
+ * addresses are made up. */
+static int choose(const char* scan, const char* ssid, const char* cur, const char* km, int link, int min_freq,
+                  const char (*skip)[24], int nskip, struct wifi_roam_pick* p)
+{
+    static char buf[4096];
+    snprintf(buf, sizeof buf, "%s", scan);
+    return wifi_roam_choose(buf, ssid, cur, km, link, min_freq, skip, nskip, p);
+}
+
+static void roam(void)
+{
+    yes("margin at -60", wifi_roam_margin(-60) == 10);
+    yes("margin at -70", wifi_roam_margin(-70) == 10);
+    yes("margin at -75", wifi_roam_margin(-75) == 10);
+    yes("margin at -76", wifi_roam_margin(-76) == 8);
+    yes("margin at -81", wifi_roam_margin(-81) == 8);
+    yes("margin at -82", wifi_roam_margin(-82) == 5);
+    yes("margin at -95", wifi_roam_margin(-95) == 5);
+
+    unsigned psk = wifi_flags_mask("[WPA2-PSK-CCMP][ESS]"), mixed = wifi_flags_mask("[WPA2-PSK+SAE-CCMP][SAE-H2E][ESS]");
+    unsigned sae = wifi_flags_mask("[WPA2-SAE-CCMP][SAE-H2E][ESS]"), open = wifi_flags_mask("[ESS]");
+    unsigned eap = wifi_flags_mask("[WPA2-EAP-CCMP][ESS]"), wpa1 = wifi_flags_mask("[WPA-PSK-TKIP][ESS]");
+    unsigned ftonly = wifi_flags_mask("[WPA2-FT/PSK-CCMP][ESS]"), owe_open = wifi_flags_mask("[OWE-TRANS-OPEN][ESS]");
+    yes("WPA2-PSK link to a WPA2 AP", wifi_roam_compatible(psk, "WPA2-PSK"));
+    yes("WPA2-PSK link to a WPA2/WPA3 AP", wifi_roam_compatible(mixed, "WPA2-PSK"));
+    yes("WPA2-PSK link to a WPA1 AP", wifi_roam_compatible(wpa1, "WPA2-PSK"));
+    yes("WPA-PSK link to a WPA2 AP", wifi_roam_compatible(psk, "WPA-PSK"));
+    yes("not to a WPA3-only AP", !wifi_roam_compatible(sae, "WPA2-PSK"));
+    yes("not to an FT-only AP", !wifi_roam_compatible(ftonly, "WPA2-PSK"));
+    yes("not to an open AP from WPA2", !wifi_roam_compatible(open, "WPA2-PSK"));
+    yes("open link to an open AP", wifi_roam_compatible(open, "NONE"));
+    yes("open link to OWE transition's open side", wifi_roam_compatible(owe_open, "NONE"));
+    yes("not to a WPA2 AP from an open link", !wifi_roam_compatible(psk, "NONE"));
+    yes("802.1X link to an EAP AP", wifi_roam_compatible(eap, "WPA2/IEEE 802.1X/EAP"));
+    yes("not to a PSK AP from 802.1X", !wifi_roam_compatible(psk, "WPA2/IEEE 802.1X/EAP"));
+    yes("unknown key management: stay", !wifi_roam_compatible(psk, "FT-PSK") && !wifi_roam_compatible(psk, "SAE")
+        && !wifi_roam_compatible(psk, ""));
+
+    const char* scan =
+        "bssid / frequency / signal level / flags / ssid\n"
+        "02:00:00:00:00:01\t2412\t-78\t[WPA2-PSK+SAE-CCMP][ESS]\tHome Net\n"      /* the current one */
+        "02:00:00:00:00:02\t2437\t-69\t[WPA2-PSK+SAE-CCMP][ESS]\tHome Net\n"
+        "02:00:00:00:00:03\t2462\t-71\t[WPA2-PSK-CCMP][WPS][ESS]\tHome Net\n"
+        "02:00:00:00:00:04\t5180\t-50\t[WPA2-SAE-CCMP][SAE-H2E][ESS]\tHome Net\n"  /* WPA3 only: not joinable */
+        "02:00:00:00:00:05\t2422\t-40\t[WPA2-PSK-CCMP][ESS]\tHome Net 5G\n"         /* another name */
+        "02:00:00:00:00:06\t2442\t-45\t[WPA2-PSK-CCMP][ESS]\tHome Ne\n"
+        "02:00:00:00:00:07\t5745\t-74\t[WPA2-PSK-CCMP][ESS]\tHome Net\n"
+        "02:00:00:00:00:08\t2412\t-30\t[ESS]\t\n";                                   /* hidden */
+    struct wifi_roam_pick p;
+    int got = choose(scan, "Home Net", "02:00:00:00:00:01", "WPA2-PSK", -80, 0, NULL, 0, &p);
+    yes("the strongest joinable AP of the name, 9 dB stronger at -78", got && !strcmp(p.bssid, "02:00:00:00:00:02")
+        && p.signal == -69 && p.freq == 2437 && p.cur == -78 && p.others == 3);
+    /* the current AP as the same scan heard it counts, not the link's own reading */
+    got = choose(scan, "Home Net", "02:00:00:00:00:01", "WPA2-PSK", -90, 0, NULL, 0, &p);
+    yes("the scan's reading of the current AP", got && p.cur == -78);
+    got = choose(scan, "Home Net", "02:00:00:00:00:0A", "WPA2-PSK", -78, 0, NULL, 0, &p);
+    yes("current AP not in the scan: the link's signal", got && p.cur == -78 && p.others == 4);
+    got = choose("02:aa:bb:00:00:01\t2412\t-80\t[WPA2-PSK-CCMP][ESS]\tN\n02:aa:bb:00:00:02\t2437\t-60\t[WPA2-PSK-CCMP][ESS]\tN\n",
+                 "N", "02:AA:BB:00:00:01", "WPA2-PSK", -50, 0, NULL, 0, &p);
+    yes("the current BSSID matched whatever its case", got && p.cur == -80 && p.others == 1 && !strcmp(p.bssid, "02:aa:bb:00:00:02"));
+    /* not enough: at -72 another needs -62 */
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "WPA2-PSK", -72, 0, NULL, 0, &p);
+    yes("9 dB at -72 is not enough", !got && p.bssid[0] == 0 && p.cur == -72);
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "WPA2-PSK", -79, 0, NULL, 0, &p);
+    yes("10 dB at -79 is enough", got && !strcmp(p.bssid, "02:00:00:00:00:02"));
+    /* an AP that failed is skipped (case-insensitive); the next best only if strong enough */
+    static const char skip[2][24] = { "02:00:00:00:00:02", "02:00:00:00:00:FF" };
+    got = choose(scan, "Home Net", "02:00:00:00:00:01", "WPA2-PSK", -80, 0, skip, 2, &p);
+    yes("skip: the next one, 7 dB, is not enough at -78", !got && p.others == 2);
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "WPA2-PSK", -85, 0, skip, 2, &p);
+    yes("skip: the next one at -85", got && !strcmp(p.bssid, "02:00:00:00:00:03"));
+    static const char skip_uc[1][24] = { "02:00:00:00:00:0A" };
+    got = choose("x\n02:00:00:00:00:0a\t2437\t-40\t[WPA2-PSK-CCMP][ESS]\tHome Net\n", "Home Net", "02:00:00:00:00:01",
+                 "WPA2-PSK", -80, 0, skip_uc, 1, &p);
+    yes("skip, the only one (upper case)", !got && p.others == 0);
+    /* Bluetooth on a 5 GHz link: only 5 GHz */
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "WPA2-PSK", -86, 4900, NULL, 0, &p);
+    yes("5 GHz only", got && !strcmp(p.bssid, "02:00:00:00:00:07") && p.freq == 5745);
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "WPA2-PSK", -80, 4900, NULL, 0, &p);
+    yes("5 GHz only, not enough", !got);
+    /* the current link's key management decides */
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "NONE", -90, 0, NULL, 0, &p);
+    yes("open link: none of these", !got && p.others == 0);
+    got = choose(scan, "Home Net", "02:00:00:00:00:0a", "SAE", -90, 0, NULL, 0, &p);
+    yes("unknown key management: none", !got);
+    /* names as wpa_supplicant escapes them, compared whole */
+    got = choose("02:00:00:00:00:02\t2437\t-50\t[ESS]\tCaf\\xc3\\xa9\\t1\n02:00:00:00:00:03\t2437\t-40\t[ESS]\tCaf\\xc3\\xa9\n",
+                 "Caf\\xc3\\xa9\\t1", "02:00:00:00:00:01", "NONE", -80, 0, NULL, 0, &p);
+    yes("escaped name", got && !strcmp(p.bssid, "02:00:00:00:00:02"));
+    /* nothing, or nothing usable */
+    yes("empty results", !choose("", "Home Net", "02:00:00:00:00:01", "WPA2-PSK", -80, 0, NULL, 0, &p) && p.others == 0 && p.cur == -80);
+    yes("header only", !choose("bssid / frequency / signal level / flags / ssid\n", "Home Net", "x", "WPA2-PSK", -80, 0, NULL, 0, &p));
+    yes("cut line", !choose("02:00:00:00:00:02\t2437\t-40\n", "Home Net", "x", "WPA2-PSK", -80, 0, NULL, 0, &p));
+    yes("no final newline", choose("02:00:00:00:00:02\t2437\t-40\t[WPA2-PSK-CCMP][ESS]\tHome Net", "Home Net", "x",
+                                   "WPA2-PSK", -80, 0, NULL, 0, &p) && p.signal == -40);
+    yes("too long a BSSID is not taken", !choose("02:00:00:00:00:02:00:00:00:00:00:00\t2437\t-40\t[ESS]\tN\n", "N", "x",
+                                                 "NONE", -80, 0, NULL, 0, &p));
+}
+
 /* Every reason wifid gives is a key of the Wi-Fi page's text table (translated there). */
 static void translated(const char* js_path)
 {
@@ -250,6 +352,7 @@ int main(int argc, char** argv)
     nosae();
     drop();
     events();
+    roam();
     (void)wifi_import_line;     /* (cinder_wifi.txt: not used by wifid) */
     if (argc > 1) translated(argv[1]);
     printf("%s - wifi_conf.h: %d checks, %d failed\n", fails ? "not ok" : "ok", checks, fails);

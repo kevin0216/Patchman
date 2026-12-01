@@ -48,6 +48,11 @@ Item {
     readonly property bool dlnaOn: s.dlna === undefined ? true : !!s.dlna
     readonly property string dlnaName: s.dlnaName || "Walkman NW-ZX300"
     readonly property bool online: !!s.net
+    // r43: netplayd's count of the network changes it handled (another network, address or gateway,
+    // or the network back after a long outage: netplay-zx300/src/net.rs), and its run (another one
+    // after netplayd started again: the pages it had are gone). NetHome reads the page again on them.
+    readonly property int netEpoch: s.netEpoch || 0
+    readonly property string run: s.run || ""
     // r19: YouTube sign-in (netplay-zx300/src/pair.rs): signed in, as whom, whether YouTube's
     // current player still needs preparing, and the sign-in page's {active, url, code, step, status}
     readonly property bool signedIn: !!s.signedIn
@@ -182,6 +187,9 @@ Item {
         if (owner !== "") patch({ owner: "sony" }, true)
     }
     function setDlna(on) { send("dlna\n" + (on ? "on" : "off")); patch({ dlna: on }, false) }
+    // r43: the network changed as wifi.json says (NetHome): netplayd ends what waits on the old
+    // network and asks again (nothing if it has just done so itself)
+    function netChange() { send("netchange") }
     function play(pageId, section, item) { send("play\n" + pageId + "\n" + section + "\n" + item) }
     function signIn() { send("signin") }
     // r24: a row's options, the owner's lists, Autoplay

@@ -83,6 +83,9 @@ pub struct Client {
     player: Mutex<(String, Option<Instant>)>,
 }
 
+/// r43: the most a YouTube (Music) request takes, answer included
+pub const API_DEADLINE: Duration = Duration::from_secs(45);
+
 /// Said when the prepared player is missing or out of date (YouTube changed its player code).
 pub const NEED_PREPARE: &str = "YouTube updated its player. Open YouTube Music \u{25b8} Sign in on the Walkman, then the page it shows on your phone or computer, to refresh it.";
 const TV_COBALT_UA: &str = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)";
@@ -751,9 +754,14 @@ impl Client {
     }
 
     pub fn new() -> Self {
+        // r43: every request within API_DEADLINE (net.rs: on a kept connection ureq read an answer's
+        // headers with no time-out, and after a change of network such a request waited for good);
+        // the larger downloads have their own (tv_player_js, page_ids)
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(std::time::Duration::from_secs(10))
             .timeout_read(std::time::Duration::from_secs(20))
+            .timeout_write(std::time::Duration::from_secs(20))
+            .timeout(API_DEADLINE)
             .build();
         Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)) }
     }
@@ -819,7 +827,7 @@ impl Client {
     pub fn page_ids(&self, url: &str, ua: &str) -> Result<(auth::Ids, bool, usize), String> {
         let session = self.session.lock().unwrap().clone().ok_or("not signed in")?;
         let r = self.agent.get(url).set("User-Agent", ua).set("Cookie", &session.header())
-            .call().map_err(|e| format!("{url}: {e}"))?;
+            .timeout(Duration::from_secs(90)).call().map_err(|e| format!("{url}: {e}"))?;
         let mut page = String::new();
         use std::io::Read;
         r.into_reader().take(6 * 1024 * 1024).read_to_string(&mut page).map_err(|e| e.to_string())?;
@@ -978,7 +986,7 @@ impl Client {
     /// YouTube's TV player code for `id` (for the pairing page, which prepares it in a browser).
     pub fn tv_player_js(&self, id: &str) -> Result<String, String> {
         let url = format!("https://www.youtube.com/s/player/{id}/tv-player-ias.vflset/tv-player-ias.js");
-        let r = self.agent.get(&url).set("User-Agent", TV_COBALT_UA).call().map_err(|e| format!("player: {e}"))?;
+        let r = self.agent.get(&url).set("User-Agent", TV_COBALT_UA).timeout(Duration::from_secs(180)).call().map_err(|e| format!("player: {e}"))?;
         let mut s = String::new();
         use std::io::Read;
         r.into_reader().take(16 * 1024 * 1024).read_to_string(&mut s).map_err(|e| e.to_string())?;

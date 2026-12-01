@@ -1,13 +1,15 @@
 #!/bin/sh
 # run-tests.sh — host tests for wifid's pure text work (r42: scan-flag security, join refusals, the
-# saved-network block, the SAE clean-up, the debug log's event filter). Needs a C compiler; uses
-# UBSan when the compiler has it (SAN=address,undefined adds AddressSanitizer: on the macOS 27 Mac
-# this was written on, an ASan program hangs at start-up, even an empty one). No device, no Docker.
+# saved-network block, the SAE clean-up, the debug log's event filter; r43: which access point to roam
+# to). Needs a C compiler; uses UBSan when the compiler has it (SAN=address,undefined adds
+# AddressSanitizer: on the macOS 27 Mac this was written on, an ASan program hangs at start-up, even
+# an empty one). No device, no Docker.
 #
 #   sh source/tests/zx300-wifid/run-tests.sh
 #
 # wifid itself (Linux-only: inotify, klogctl, finit_module) is checked under qemu by
-# tests/zx300-musl-tools/test-musl-tools.sh (SECTIONS=wifid).
+# tests/zx300-musl-tools/test-musl-tools.sh (SECTIONS=wifid), and its roaming against a simulated
+# wpa_supplicant by run-roam-sim.sh beside this file (Docker, about two minutes).
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"

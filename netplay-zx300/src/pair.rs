@@ -26,7 +26,9 @@ const PAGE: &str = include_str!("pair.html");
 
 pub struct Pairing {
     pub code: String,
-    pub url: String,
+    /// (r43: the address it is reached at, again after a change of network: readdress)
+    pub url: Mutex<String>,
+    port: u16,
     /// what the Walkman's screen says
     pub status: Mutex<String>,
     /// "waiting", "working", "done" or "error"
@@ -48,6 +50,17 @@ impl Pairing {
         *self.step.lock().unwrap() = step.into();
         *self.status.lock().unwrap() = status.into();
     }
+    /// r43: the network changed: the page's address as it is now (the server listens on every
+    /// address; the screen showed the old one)
+    pub fn readdress(&self) {
+        if let Some(ip) = own_ip() {
+            *self.url.lock().unwrap() = url_of(ip, self.port);
+        }
+    }
+}
+
+fn url_of(ip: Ipv4Addr, port: u16) -> String {
+    if port == 80 { format!("http://{ip}/") } else { format!("http://{ip}:{port}/") }
 }
 
 fn own_ip() -> Option<Ipv4Addr> {
@@ -75,7 +88,8 @@ pub fn start(yt: Arc<yt::Client>, signed_in: Arc<dyn Fn() + Send + Sync>) -> Res
         .ok_or("The sign-in page could not be opened.")?;
     let p = Arc::new(Pairing {
         code: random_code(),
-        url: if port == 80 { format!("http://{ip}/") } else { format!("http://{ip}:{port}/") },
+        url: Mutex::new(url_of(ip, port)),
+        port,
         status: Mutex::new("Waiting for your phone or computer…".into()),
         step: Mutex::new("waiting".into()),
         stop: AtomicBool::new(false),

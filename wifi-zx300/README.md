@@ -21,7 +21,7 @@ Patchman's own files for that reason. Third-party licences of what it builds: [N
 | `compat.ko`, `cfg80211.ko` | `backports-3.17.1-1/` in Sony's ZX300 kernel tree | the wireless core the kernel lacks |
 | `mtk_wmt_wifi_soc.ko` | `drivers/misc/mediatek/conn_soc/common/linux/pub/wmt_chrdev_wifi.c`, same tree | `/dev/wmtWifi`: powers the Wi-Fi function through Sony's WMT driver |
 | `wlan_mt.ko` | MediaTek's `mt_soc` CONSYS driver in the same backports tree, with [patches/](patches) | the driver; makes `wlan0` |
-| `wpa_supplicant`, `wpa_cli` | wpa_supplicant 2.12 + OpenSSL 3.5.9 + libnl-tiny, static (musl) | joins open, WPA2 and WPA2-enterprise networks; built with SAE and OWE, which this driver cannot use ([FINDINGS.md](FINDINGS.md), WPA3) |
+| `wpa_supplicant`, `wpa_cli` | wpa_supplicant 2.12 + OpenSSL 3.5.9 + libnl-tiny, static (musl) | joins open, WPA2 and WPA2-enterprise networks; built with SAE and OWE, which this driver cannot use ([FINDINGS.md](FINDINGS.md), WPA3), and without 802.11r, 802.11v and bgscan, which it cannot use either (FINDINGS.md, Roaming: Patchman's wifid roams instead) |
 | `iw` | iw 5.19 + libnl 3.7, static | link status, power save |
 | `wifiscan` | [tools/wifiscan.c](tools/wifiscan.c) (from Cinder) | a scan with no libraries, for bring-up |
 

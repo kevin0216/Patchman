@@ -239,10 +239,14 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
             let c = ctx.clone();
             thread::Builder::new().name("dlna-events".into()).stack_size(128 * 1024).spawn(move || event_loop(c)).ok();
         }
-        // watch for the address going away or changing, or the renderer being turned off
+        // watch for the address going away or changing, or the renderer being turned off; r43: or
+        // the network changing in any other way (net.rs: another network with the same address, or
+        // back after a long outage; wlan0 may be another interface by then): started anew, so the
+        // multicast group is joined again and controllers hear of it at once
+        let epoch = crate::net::epoch();
         loop {
-            thread::sleep(Duration::from_secs(5));
-            if !enabled.load(Ordering::SeqCst) || own_ip() != Some(ip) {
+            thread::sleep(Duration::from_secs(1));
+            if !enabled.load(Ordering::SeqCst) || own_ip() != Some(ip) || crate::net::epoch() != epoch {
                 break;
             }
         }

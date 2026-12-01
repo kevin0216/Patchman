@@ -25,7 +25,7 @@ consecutive tracks at the same rate keep it open (no gap).
 `/tmp/patchman-net/` (`src/serve.rs`): the QML writes one command per file (`cmd.0`…`cmd.7`):
 `page ID home|search Q|browse ID`, `play PAGE SECTION ITEM`, `playq N`, `queue`, `pause`,
 `resume`, `toggle`, `next`, `prev`, `seek SECONDS`, `stop`, `yield`, `dlna on|off`, `signin`,
-`signin-stop`, `signout`. netplayd
+`signin-stop`, `signout`, `netchange` (r43, below). netplayd
 writes `state.json` (what plays, position, format in Sony's style, hi-res, the DLNA receiver) and
 `page-ID.json` (a YouTube Music page, its artwork already in `art/`: Sony's Qt cannot fetch
 HTTPS images). The QML is `source/targets/nw-zx300/ui/net/`.
@@ -133,6 +133,60 @@ The serve loop held the wake lock `patchman-usb` while `/sys/class/android_usb/a
 `CONFIGURED`; it is now held from inside Sony's USB daemon instead (UsbMgrServiceFw, through
 the hagodaemon wrapper's preload: `source/targets/nw-zx300/native/usbawake.cpp`), as a system
 function, whether netplayd runs or not. netplay.conf's `usb_awake` is no longer read.
+
+**Network changes (r43).** The owner: "if the network changes while [the page is] in the
+background … it might go into deadlock". The cause was ureq's connection pool: ureq 2.12 keeps a
+finished request's connection for the next request to the same host and takes the socket's read
+and write time-outs off while it waits there (`Stream::reset`); the next request sent on it read
+the answer's status line and headers with no time-out at all (a new connection gets its time-outs
+at connect; the body gets `timeout_read` again). Every range of a song after its first, and every
+YouTube Music request after the first to its host, went out on such a connection. After Wi-Fi
+dropped, joined another network or got another address, those connections were dead without
+either end saying so: a request the server had acknowledged waited for good (nothing to
+retransmit, no keep-alive), one it had not for the kernel's retransmissions (about 15 minutes).
+The player thread waited in such a request (a song's address) or on the fetcher waiting in one (a
+range) and took no command meanwhile: pause, next, stop and `yield` (Sony's player taking the
+output back) all waited. Reproduced on a computer: `http::network_tests::a_kept_connection_had_no_time_out`.
+Now (`src/net.rs`):
+- every request is bounded: YouTube (Music) requests 45 s (`yt::API_DEADLINE`; the TV player
+  download 180 s, the TV page 90 s), each range of a song 30 s (`http::RANGE_DEADLINE`, a range
+  cut short goes on from where it broke), a song's first request on a new agent's new connection
+  with 20 s read and write time-outs (`http::stream_agent`, as its answer may be the whole song from
+  a server without Range), artwork 10 s; DNS is musl's (5 s);
+- netplayd watches the network once a second: the address the kernel would send from (a UDP
+  "connect", nothing sent), `/proc/net/route`'s default gateway and wifid's `wifi.json` (connected
+  or not, and the network's SSID); a reading counts once read the same twice. Another network,
+  address or gateway, or the network back after 20 s or more away, is a change: `netEpoch` in
+  `state.json` goes up and every TCP connection netplayd holds to another host is shut down
+  (`net::sweep`: `shutdown()` on the descriptors in `/proc/self/fd`, never `close()`), so whatever
+  waits on the old network gets an error at once and is asked again on the new one (a page, the
+  radio, the songs of a row: `net::retry`; ureq drops a shut-down connection from its pool). Roaming
+  between access points of one network (the BSSID changes, the address and gateway stay, wifi.json
+  stays "connected") is not a change; nor is a shorter drop on the same network. Nothing logged
+  names a network or an address;
+- `netchange` (the QML, when wifi.json shows Wi-Fi connected again or another network or address)
+  does the same unless netplayd handled a change in the last 10 s or the network is down;
+- a song whose stream fails after a change asks for the same address once more on a new
+  connection, then (or at once on 403/404/410) the song is asked for anew and opened again where it
+  was, the output kept (`Flow::Reopen`: YouTube's stream addresses carry the address that asked
+  for them, and a 403 then is not YouTube's bot check); while the network is gone a stream waits for
+  it (60 s), and a song that cannot be asked for waits up to 45 s (three times), then stops with
+  "The network connection was lost. Playback stopped.";
+- the player takes commands while it waits: a stalled read of a seekable stream gives way to an
+  urgent command (pause, toggle, next, previous, stop, yield, away, play, seek: counted by a
+  forwarding thread in front of the engine's queue; afterwards the song is read on from where it
+  was by a seek), and a song's address is asked for on a thread of its own (one at a time: an
+  abandoned solve finishes first), so a command ends the wait;
+- the DLNA renderer starts anew on a change (the multicast group joined again, announced again),
+  and the sign-in page's address on the Walkman's screen follows the new address;
+- `state.json`'s `run` names this run of netplayd: the page reads itself again when it changes (its
+  rows named pages netplayd no longer had).
+The QML (`ui/net/NetHome.qml`) watches wifi.json and `netEpoch`/`run` once a page has been made,
+sends `netchange` and reads the page again (at once if it is shown, else when it is next shown).
+Tests: `net::tests` (what counts as a change, the readings, `retry`), `http::network_tests` (the
+pool without time-outs, a range on the old network asked again at once, the fetcher's choices),
+`player::stream_tests` (a change reopens the song where it was, the whole song once; commands
+through a stall; stop while a song opens).
 
 **ZRAM: not used.** The kernel has ZRAM built in (`zram0`, LZO, unused by Sony). Switched on by
 hand for a test (128 MB, 2026-11-29), it barely helped (the low-memory killer acts on free and

@@ -96,6 +96,77 @@ networks saved before (with SAE listed, wpa_supplicant picks a WPA3-only access 
 stops at "Failed to select authenticated key management type"), and refuses WPA3-only and Enhanced
 Open networks at once with the reason.
 
+**Roaming (2026-12-01): nothing roamed; 802.11r, k and v are not possible with this driver; wifid
+roams now (r43).** Read from the driver's source (the tree `container/modules.sh` builds) and the
+shipped `wlan_mt.ko`, wpa_supplicant 2.12's source and backports 3.17's cfg80211; the player was not
+connected, so nothing was read on it this time.
+
+- *Nobody roamed.* The driver registers `WIPHY_FLAG_SUPPORTS_FW_ROAM` (`os/linux/gl_init.c`, with
+  `HAS_REMAIN_ON_CHANNEL` its only wiphy flags; no `NL80211_FEATURE_*`, no extended features), so
+  nl80211 reports `NL80211_ATTR_ROAM_SUPPORT` and wpa_supplicant takes "driver-based roaming"
+  (`WPA_DRIVER_FLAGS_BSS_SELECTION`): it connects by name only (no BSSID or frequency unless
+  `bssid=` is set), never starts a bgscan module (`wpa_supplicant_start_bgscan` returns at
+  `wpas_driver_bss_selection`) and never decides to roam (`wpa_supplicant_need_to_roam` returns 0).
+  That is why a per-network `freq_list` did not steer the player and a `bssid` pin did (r40). But
+  the driver's own roaming, MediaTek's RSSI-only roaming FSM (`mgmt/roaming_fsm.c`, "not support
+  11r, only use strength of signal"; `CFG_SUPPORT_ROAMING 1`), is never started: in
+  `aisFsmRunEventJoinComplete` (`mgmt/ais_fsm.c`) `roamingFsmRunEventStart()` is commented out,
+  "Remove roaming function due to customer request". In the shipped `wlan_mt.ko` that function has
+  no caller (`roamingFsmRunEventDiscovery`, for comparison, has one). Without its start command
+  (`CMD_ID_ROAMING_TRANSIT`) the firmware never reports a weak signal, the driver never reassociates
+  by itself, and its `cfg80211_roamed_bss` call is unreachable. So the player kept its access point
+  until the link was lost (beacon loss, then a new join by signal).
+- *802.11r (FT): no.* `mtk_cfg80211_connect` takes only the 802.1X and PSK AKMs (-EINVAL for FT-PSK,
+  as for SAE); there is no `update_ft_ies` op (nor `auth`), so wpa_supplicant has no way to hand over
+  FT elements; the driver writes its own authentication frames (`mgmt/auth.c`: only a Challenge Text
+  element) and association requests (`mgmt/assoc.c` `txAssocReqIETable`: no Mobility Domain or FT
+  element) and its own RSN element (AKM table NONE/802.1X/PSK). A network offering PSK and FT-PSK
+  joins over PSK; an FT-only one cannot be joined (wifid labels it "other").
+- *802.11k: no.* `CFG_SUPPORT_RRM 0`; the driver's association request has no RM Enabled
+  Capabilities element, and it does not copy wpa_supplicant's elements into it (`mtk_cfg80211_connect`
+  takes only WAPI, WPS and Hotspot 2.0 elements from them). wpa_supplicant uses RRM on a connect-API
+  driver only when the association request the driver reports carries that element (`events.c`), so
+  it refuses neighbour report requests. Radio Measurement action frames (category 5) never reach it
+  either: `nicRxProcessActionFrame` (`nic/nic_rx.c`) passes only Public Action frames (category 4) of
+  the station interface to cfg80211 (`aisFuncValidateRxActionFrame`) and drops the rest.
+- *802.11v (BSS Transition Management): no.* `CFG_SUPPORT_802_11V 0`; the driver's Extended
+  Capabilities element is one octet (`ELEM_MAX_LEN_EXT_CAP` without Hotspot 2.0, which this build
+  leaves off: no `CONFIG_MTK_PASSPOINT_R1_SUPPORT`), so the BSS Transition bit (19) is never
+  offered and access points do not send BTM requests; WNM action frames (category 10) are dropped
+  on receive (and with 802.11v on, `wnmWNMAction` handles only timing measurement). Even if they
+  arrived, wpa_supplicant would act on one with a connect from the live link, which with this driver
+  and cfg80211 loses the link (r40: the driver's late `cfg80211_disconnected` clears the network being
+  joined; WARNING at backports `net/wireless/sme.c:655`).
+- *So wpa_supplicant is built as before.* `CONFIG_IEEE80211R`, `CONFIG_WNM` and
+  `CONFIG_BGSCAN_SIMPLE`/`LEARN` would change nothing that works (the driver refuses FT, drops the
+  frames and elements 802.11v/k need, and bgscan never starts under driver-based roaming); the RRM
+  code in 2.12 is built in regardless and stays unused.
+- *What it would take:* driver patches to pass category 5 and 10 action frames of the station
+  interface to cfg80211, to put an RM Enabled Capabilities element and the BSS Transition bit in its
+  association request (and in the request elements it reports), and a change-over that does not
+  lose the link (a driver-internal reassociation to a given BSSID reported with `cfg80211_roamed`,
+  or wpa_supplicant leaving, waiting and rejoining as wifid does); for 802.11r an SME in the driver
+  (FT authentication and reassociation elements from `NL80211_CMD_UPDATE_FT_IES`, FT AKMs in its RSN
+  element, keys installed without a 4-way handshake). Untestable without the player and access
+  points that use these; not attempted. Re-enabling MediaTek's RSSI roaming (calling
+  `roamingFsmRunEventStart` again) is a smaller experiment, but its thresholds are in the firmware,
+  the reason it was removed is unknown, and a re-initialisation of the driver without its registry
+  (`nicInitMGMT(prAdapter, NULL)`, `nic_pwr_mgt.c`, `nic_cmd_event.c`) clears `fgIsEnableRoaming`
+  again; not attempted either.
+- *What r43 does.* wifid roams like a phone's background scan, through the change-over the 5 GHz
+  switch already uses (`DISCONNECT`, `DISCONNECTED`, `RECONNECT` with the access point pinned; about
+  a second without traffic, the address kept): while the link is at −70 dBm or weaker it scans (30 s
+  apart, doubling to 5 minutes while nothing better is heard), takes only access points that scan
+  heard (wpa_supplicant's `SCAN_RESULTS` also lists entries up to two scans old), of the same name,
+  joinable with the link's key management, 10 dB stronger (8 under −75 dBm, 5 under −81 dBm), and
+  removes the pin once joined. One not joined in 20 s, or over which udhcpc cannot renew the address
+  in 30 s (back to the one before), is not tried again for 30 minutes. With Bluetooth as the output
+  on a 5 GHz link only 5 GHz access points are taken. Details: `native/wifid.c` and `wifi_conf.h`,
+  "Roaming". Tests: `tests/zx300-wifid/run-tests.sh` (the choice) and `run-roam-sim.sh` (wifid
+  against a simulated wpa_supplicant: move, no traffic and back, not joined, strong link, backoff,
+  Bluetooth on 5 GHz). To see it on the player: `iw phy` says "Device supports roaming."; with
+  `Nextman-debug`, wifid.log gets `roam:` lines (dBm and MHz only).
+
 **Not yet checked:** the battery cost; suspend and resume with Wi-Fi on;
 Wi-Fi beside Bluetooth playback (the radio is shared through WMT).
 

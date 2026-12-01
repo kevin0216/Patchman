@@ -109,6 +109,8 @@ var T = {
     "The sign-in page could not be opened.": ["無法開啟登入網頁。", "ログインページを開けませんでした。"],
     // playback (netplayd player.rs, output.rs, jsc.rs, yt.rs)
     "The headphone output is busy.": ["耳機輸出正在使用中。", "ヘッドホン出力が使用中です。"],
+    // r43: the network did not come back for a song (netplayd player.rs NETWORK_LOST)
+    "The network connection was lost. Playback stopped.": ["網路連線已中斷，已停止播放。", "ネットワーク接続が切断されたため、再生を停止しました。"],
     "The Walkman is short of memory right now; try this song again in a moment.": ["Walkman 目前記憶體不足，請稍後再試一次這首歌。", "Walkman のメモリーが不足しています。しばらくしてからもう一度この曲を再生してください。"],
     "YouTube is asking this Walkman to sign in to prove it is not a bot. Playback stopped; sign in from YouTube Music ▸ Sign in, or try again later.": ["YouTube 要求這台 Walkman 登入以證明不是機器人。已停止播放；請從「YouTube Music ▸ 登入」登入，或稍後再試。", "YouTube がボットでないことを確認するため、この Walkman にログインを求めています。再生を停止しました。「YouTube Music ▸ ログイン」からログインするか、しばらくしてからお試しください。"],
     "YouTube refused this Walkman's sign-in (it may have expired). Playback stopped; sign in again from YouTube Music ▸ Sign in.": ["YouTube 拒絕了這台 Walkman 的登入（可能已過期）。已停止播放；請從「YouTube Music ▸ 登入」重新登入。", "YouTube がこの Walkman のログインを拒否しました（期限切れの可能性があります）。再生を停止しました。「YouTube Music ▸ ログイン」からもう一度ログインしてください。"],

@@ -56,6 +56,11 @@ Rectangle {
     signal soundDrag(real lift)
     signal soundDragEnd(real lift, real speed)
     function refreshFavorites() { favorites.refresh() }
+    // r43: the network changed (MusicPanel.networkChanged): Up next and Favorites read again if open
+    function refreshLists() {
+        if (queue.open) queue.refresh()
+        if (favorites.open) favorites.refresh()
+    }
     MouseArea {
         id: dragArea
         objectName: "patchmanNetNowPlayingDrag"

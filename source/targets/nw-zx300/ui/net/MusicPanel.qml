@@ -64,14 +64,54 @@ Rectangle {
 
     function shown() {
         if (pages.length === 0) load("home", "", "YouTube Music")
+        else if (reloadOnShow) refreshAll()
     }
     function back() {
         if (ime) { closeKeyboard(); return false }
         if (options.open) { options.close(); return false }
         if (showNow) { if (nowPlaying.back()) showNow = false; return false }
         if (showSignIn) { showSignIn = false; return false }
-        if (pages.length > 1) { var p = pages.slice(0, pages.length - 1); slide(-1); pages = p; return false }
+        if (pages.length > 1) {
+            var p = pages.slice(0, pages.length - 1); slide(-1); pages = p
+            if (page.netStale) refreshTop()      // r43: read again since the network changed
+            return false
+        }
         return true
+    }
+    // r43: the network changed (NetHome.networkCheck: Wi-Fi connected again, or to another network
+    // or address; netplayd saw a change or started again): the whole page is read again. Shown: at
+    // once, the page in front in its place (its rows stay until the fresh version is in, as Home's
+    // later versions do; one still waiting from before the change, or one that failed, is asked for
+    // anew with "Loading…"), the pages under it when Back brings them back; Up next and Favorites
+    // too if open. Hidden: all of it when the page is next shown. A refresh that fails leaves the
+    // rows as they were, marked stale (read again once Wi-Fi is back: NetNoWifi).
+    property bool reloadOnShow: false
+    function networkChanged() {
+        if (!pages.length) return
+        if (!visible) { reloadOnShow = true; return }
+        refreshAll()
+    }
+    function refreshAll() {
+        reloadOnShow = false
+        for (var i = 0; i < pages.length - 1; i++) pages[i].netStale = true
+        refreshTop()
+        if (typeof nowPlaying.refreshLists === "function") nowPlaying.refreshLists()
+    }
+    function refreshTop() {
+        var pg = page
+        if (!pg) return
+        pg.netStale = false
+        // (asked for since the change: its answer comes on the network as it is now)
+        if (pg.loading && Date.now() - pg.asked < 10000) return
+        var kind = pg.kind, arg = pg.arg, title = pg.title
+        if (!kind) return
+        if (pg.loading || pg.error) {
+            pages = pages.slice(0, pages.length - 1)
+            load(kind, arg, title)
+            return
+        }
+        var slot = pg.slot
+        net.requestPage(kind, arg, function (result) { if (panel) panel.arrived(slot, result, kind, arg, title, false) })
     }
     // ---- page motion: a new page comes in from the right, Back brings the one before from the left
     property int slideFrom: 0

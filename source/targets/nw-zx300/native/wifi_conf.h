@@ -3,7 +3,8 @@
  * Changes: WIFI_CA may be set by the includer. r42: a personal network is saved as WPA-PSK only
  * (no SAE, no ieee80211w: the ZX300's driver can do neither, see "Security" below), older blocks
  * lose their SAE (wifi_conf_nosae), and the security of a scanned network is read from
- * wpa_supplicant's scan flags (wifi_flags_mask, wifi_sec_class, wifi_sec_refusal).
+ * wpa_supplicant's scan flags (wifi_flags_mask, wifi_sec_class, wifi_sec_refusal). r43: which
+ * access point of the same network to roam to (wifi_roam_choose; see "Roaming" at the end).
  *
  * wifi_conf.h — the saved-network list (wpa_supplicant's wpa.conf) as text: build one network,
  * drop one by name, and read /contents/cinder_wifi.txt (#55, plaquette: "import Wi-Fi passwords
@@ -21,7 +22,9 @@
 #define CINDER_WIFI_CONF_H
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifndef WIFI_CA
 #define WIFI_CA "/system/vendor/patchman/wifi/cacert.pem"
@@ -381,5 +384,90 @@ static int wifi_conf_nosae(const char* conf, char* out, size_t cap)
     }
     out[n] = 0;
     return changed;
+}
+
+/* ---- r43: Roaming between the access points of one network ---------------------------------------
+ * Nothing roamed before r43 (wifi-zx300/FINDINGS.md, "Roaming"). The driver tells cfg80211 that it
+ * roams by itself (gl_init.c: WIPHY_FLAG_SUPPORTS_FW_ROAM, so nl80211 reports
+ * NL80211_ATTR_ROAM_SUPPORT), and wpa_supplicant 2.12 then leaves the choice of access point to it
+ * ("Using driver-based roaming"): it connects by name only, never starts a bgscan module and never
+ * decides to roam (wpas_driver_bss_selection). But the driver's roaming is switched off in its source:
+ * ais_fsm.c, on joining, "Remove roaming function due to customer request", roamingFsmRunEventStart()
+ * commented out, so the firmware is never asked to watch the signal. The link stayed on its access
+ * point until it was lost. 802.11r (FT), 802.11k and 802.11v cannot work with this driver
+ * (FINDINGS.md). So wifid roams, the way its 5 GHz switch already changes access point (wifid.c,
+ * rejoin()): while the link is at WIFI_ROAM_WEAK or weaker it scans now and then, and moves to another
+ * access point of the same network that is clearly stronger in that scan. The choice is made here
+ * (pure, tested by tests/zx300-wifid); the moving is in wifid.c. */
+#define WIFI_ROAM_WEAK (-70)       /* dBm: at this or weaker, look for a better access point */
+
+/* How much stronger (dB) another access point must be heard than the current one, at the current
+ * one's cur dBm. A move costs about a second without traffic (and a new key handshake), and one
+ * scan's readings vary by a few dB: more while the link still works, less when it is failing. */
+static int wifi_roam_margin(int cur)
+{
+    return cur <= -82 ? 5 : cur <= -76 ? 8 : 10;
+}
+
+/* Whether an access point whose scan flags give mask m (wifi_flags_mask) can be joined with the key
+ * management of the current link, as wpa_supplicant's STATUS names it ("WPA2-PSK", "WPA-PSK", "NONE",
+ * "WPA2/IEEE 802.1X/EAP"). Anything else: no (the link stays). */
+static int wifi_roam_compatible(unsigned m, const char* key_mgmt)
+{
+    if (!strcmp(key_mgmt, "NONE")) return (m & WIFI_SEC_OPEN) != 0;
+    if (!strcmp(key_mgmt, "WPA2-PSK") || !strcmp(key_mgmt, "WPA-PSK")) return (m & WIFI_AKM_PSK) != 0;
+    if (strstr(key_mgmt, "802.1X")) return (m & WIFI_AKM_EAP) != 0;
+    return 0;
+}
+
+struct wifi_roam_pick {
+    char bssid[24];     /* the access point to move to */
+    int signal, freq;   /* as heard in the scan */
+    int cur;            /* the current access point: as heard in the same scan, else the link's signal */
+    int others;         /* other access points of the network heard that the link could use */
+};
+
+/* From wpa_supplicant's SCAN_RESULTS text r (cut up in place): the access point of the network named
+ * ssid (as wpa_supplicant prints names: the same in STATUS and SCAN_RESULTS) to move to from cur_bssid,
+ * whose link has link_dbm: the strongest other one at min_freq MHz or above that key_mgmt can join
+ * and that is not one of the nskip in skip, if it is at least wifi_roam_margin() stronger than the
+ * current one. Returns 1 with *p filled; 0 when there is none (p->cur and p->others still say what
+ * was heard). */
+static int wifi_roam_choose(char* r, const char* ssid, const char* cur_bssid, const char* key_mgmt, int link_dbm,
+                            int min_freq, const char (*skip)[24], int nskip, struct wifi_roam_pick* p)
+{
+    int heard = 0;
+    memset(p, 0, sizeof *p);
+    p->cur = link_dbm;
+    p->signal = -1000;
+    for (char* l = r; l && *l; ) {
+        char* nl = strchr(l, '\n');
+        if (nl) *nl = 0;
+        char* f[5] = { 0 };
+        int k = 0;
+        for (char* q = l; k < 5; k++) {
+            f[k] = q;
+            char* t = k < 4 ? strchr(q, '\t') : NULL;
+            if (!t) break;
+            *t = 0;
+            q = t + 1;
+        }
+        l = nl ? nl + 1 : NULL;
+        if (k < 4 || !f[4] || !strchr(f[0], ':') || strcmp(f[4], ssid) != 0) continue;   /* (the header; other names) */
+        int fr = atoi(f[1]), sg = atoi(f[2]);
+        if (!strcasecmp(f[0], cur_bssid)) { if (!heard || sg > p->cur) p->cur = sg; heard = 1; continue; }
+        if (!wifi_roam_compatible(wifi_flags_mask(f[3]), key_mgmt)) continue;
+        int skipped = 0;
+        for (int i = 0; i < nskip; i++) skipped |= !strcasecmp(f[0], skip[i]);
+        if (skipped) continue;
+        p->others++;
+        if (fr < min_freq || sg <= p->signal || strlen(f[0]) >= sizeof p->bssid) continue;
+        snprintf(p->bssid, sizeof p->bssid, "%s", f[0]);
+        p->signal = sg;
+        p->freq = fr;
+    }
+    if (p->bssid[0] && p->signal >= p->cur + wifi_roam_margin(p->cur)) return 1;
+    p->bssid[0] = 0;
+    return 0;
 }
 #endif

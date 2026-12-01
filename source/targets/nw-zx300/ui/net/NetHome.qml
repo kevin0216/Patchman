@@ -1,4 +1,5 @@
 import QtQuick 2.3
+import "../wifi"
 import "NetText.js" as Tn
 
 // NW-ZX300 port r16: the network player's host on the Home screen (qrc:/sid_0901_library/
@@ -173,6 +174,55 @@ Item {
         x.send("bluetooth\n" + (bluetoothOut ? "1" : "0") + "\n")
     }
     Timer { interval: 30000; repeat: true; running: home.bluetoothOut; onTriggered: home.tellWifi() }
+    // r43: the network changing while the page waits (the owner: "if the network changes while it's
+    // in the background, it should refresh the whole page and netplayd, otherwise it might go into
+    // deadlock"). Watched once a page has been made: Wi-Fi as wifid writes it (wifiKey: connected or
+    // not, which network, which address; another access point of the same network, roaming, changes
+    // none of them) and netplayd's own view (NetState.netEpoch: another network, address or gateway,
+    // or the network back after a long outage; NetState.run: netplayd started again, and the page's
+    // rows name pages it no longer has). A change counts once it has held for netSettle (a moment
+    // without Wi-Fi, or a reading caught half-way, does not). Then, with Wi-Fi connected: netplayd is
+    // told ("netchange": what waits on the old network is ended and asked again on the new one) when
+    // Wi-Fi changed, and the page reads itself again, at once while it is shown, otherwise when it is
+    // next shown (MusicPanel.networkChanged).
+    property string wifiStateUrl: "file:///tmp/patchman-wifi/ui/wifi.json"   // (tests)
+    property int wifiInterval: 3000       // (tests: shorter)
+    WifiState { id: netWifi; active: home.panel !== null; stateUrl: home.wifiStateUrl; interval: home.wifiInterval }
+    readonly property string wifiKey: !netWifi.installed ? ""
+        : netWifi.connected ? "c|" + (netWifi.hex !== "" ? netWifi.hex : netWifi.ssid) + "|" + netWifi.ip : "d"
+    property int netSettle: 4000          // (tests: shorter)
+    // (the page read again once for one change: netplayd's netEpoch moves a moment after wifi.json, or
+    // after the netchange the page sent, and is not a change of its own within netQuiet)
+    property int netQuiet: 10000
+    property real netReadAt: 0
+    property var netSeen: null            // {wifi, epoch, run}: as last taken
+    property int netChanges: 0            // (tests, diag)
+    onWifiKeyChanged: netSettling.restart()
+    Connections {
+        target: net
+        onNetEpochChanged: netSettling.restart()
+        onRunChanged: netSettling.restart()
+    }
+    Timer { id: netSettling; interval: home.netSettle; onTriggered: home.networkCheck() }
+    function networkCheck() {
+        var now = { wifi: wifiKey, epoch: net.netEpoch, run: net.run }
+        var was = netSeen
+        netSeen = now
+        if (!was) return                  // (the first look: where it starts)
+        // ("" : no reading yet, or no wifid: nothing to compare)
+        var wifiMoved = was.wifi !== "" && now.wifi !== "" && now.wifi !== was.wifi
+        var netMoved = was.run !== "" && now.run === was.run && now.epoch !== was.epoch
+        var restarted = was.run !== "" && now.run !== "" && now.run !== was.run
+        if (!wifiMoved && !netMoved && !restarted) return
+        netChanges++
+        if (now.wifi === "d") return      // (read again once it is connected: a change too)
+        if (wifiMoved && net.installed) net.netChange()
+        if (!wifiMoved && !restarted && Date.now() - netReadAt < netQuiet) return
+        netReadAt = Date.now()
+        diagLine("network changed" + (wifiMoved ? " (Wi-Fi)" : "") + (netMoved ? " (netplayd)" : "") + (restarted ? " (netplayd started again)" : "")
+             + (panel && panel.visible ? ": the page read again" : ": the page read again when shown"))
+        if (panel && typeof panel.networkChanged === "function") panel.networkChanged()
+    }
     readonly property bool sonyPlaying: liveWindow && liveWindow.basicPlayerControls ? !!liveWindow.basicPlayerControls["playState"] : false
 
     function attach(c) {

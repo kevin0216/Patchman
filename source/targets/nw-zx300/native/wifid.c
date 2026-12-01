@@ -36,6 +36,14 @@
  * driver's key management, the flags of the network joined, the key management and ciphers in use,
  * and wpa_supplicant's association failures with their status and reason codes (a second,
  * attached control socket). Never a network name, an access point address or a key.
+ *
+ * r43, roaming: nothing roamed before (the driver claims to roam by itself, so wpa_supplicant does
+ * not, but its roaming is switched off in its source; wifi_conf.h, "Roaming"). While the link is at
+ * -70 dBm or weaker wifid scans now and then and moves to a clearly stronger access point of the
+ * same network as the 5 GHz switch does (rejoin(): about a second without traffic); one that is
+ * not joined, or over which DHCP cannot renew the address, is left and not tried again for 30
+ * minutes. See "Roaming" below. 802.11r, k and v are not possible with this driver
+ * (wifi-zx300/FINDINGS.md, "Roaming").
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -903,7 +911,7 @@ static void bt_unpin(const char* why, int rejoin_now)
      * longer): Wi-Fi then stayed off for minutes. Enabling it clears that. */
     snprintf(c, sizeof c, "ENABLE_NETWORK %d", B.id);
     ctrl(c, r, sizeof r);
-    /* (Bluetooth gone with a working 5 GHz link: it stays, wpa_supplicant roams as it likes) */
+    /* (Bluetooth gone with a working 5 GHz link: it stays; r43's roaming moves it if it is weak) */
     if (rejoin_now) rejoin(B.pin, 15);
     B.pin[0] = 0;
     logf_("bluetooth: 5 GHz pin off (%s)", why);
@@ -922,6 +930,8 @@ static int bt_failed(const char* bssid)
     for (int i = 0; i < B.fails && i < 4; i++) if (!strcasecmp(B.failed[i], bssid)) return 1;
     return 0;
 }
+
+static int roam_busy(void);            /* r43: a roaming scan, move or check is under way (below) */
 
 static void bt_tick(const char* st, int completed, int signal, int has_ip)
 {
@@ -949,7 +959,7 @@ static void bt_tick(const char* st, int completed, int signal, int has_ip)
         else if (now() - B.lost_at > (B.joined ? 15 : 30)) bt_give_up("lost");
         return;
     }
-    if (!completed || id < 0 || freq >= 4900 || now() < B.hold_until || B.fails >= 2) return;
+    if (!completed || id < 0 || freq >= 4900 || now() < B.hold_until || B.fails >= 2 || roam_busy()) return;
     /* on 2.4 GHz: a scan (5 GHz access points are often missing from the last one), then the best */
     if (B.scan_at == 0) {
         char r[32];
@@ -1000,6 +1010,205 @@ static void bt_tick(const char* st, int completed, int signal, int has_ip)
     B.weak = 0;
     B.pinned_at = now();
     logf_("bluetooth: to 5 GHz (%d MHz, %d dBm)", best_freq, best_sig);
+}
+
+/* ---- r43: Roaming -------------------------------------------------------------------------------
+ * Nobody roamed: wpa_supplicant leaves it to the driver (which says it roams), and the driver's
+ * roaming is switched off (wifi_conf.h, "Roaming"). wpa_supplicant's own roaming cannot be used
+ * either: from a live link it joins the next access point without leaving the first, and with this
+ * driver that loses the link (cfg80211 forgets the network being joined, see rejoin()). So wifid
+ * roams, like a phone's background scan: while the link is at WIFI_ROAM_WEAK (-70 dBm) or weaker it
+ * scans (every 30 s, doubling to 5 minutes while nothing better is heard; again at 30 s when the
+ * signal falls 6 dB more), and when another access point of the same network, joinable with the
+ * link's key management, is heard in that scan (roam_fresh) wifi_roam_margin() stronger (10 dB, 8
+ * under -75, 5 under -81), it pins that one (SET_NETWORK bssid, memory only) and changes over with
+ * rejoin(), which keeps the address and the UI's last link during the second or so without
+ * traffic. Once it is joined the pin goes (bssid any; this link stays, a later loss rejoins by
+ * signal as before). An access point that is not joined in 20 s, or over which udhcpc's renewal
+ * (asked at every change of access point) does not come in 30 s (an access point of the owner's
+ * network once passed no traffic, FINDINGS.md), is left (back to the one before, if it passed none)
+ * and not tried again for 30 minutes. While Bluetooth is the output and the link is on 5 GHz, only
+ * 5 GHz access points are taken (the 5 GHz switch above owns a pinned link). Not while a join, a
+ * scan for the page, or a band change runs. The log names no network and no access point. */
+#define ROAM_JOIN_S 20
+#define ROAM_RENEW_S 30
+#define ROAM_SKIP_S 1800
+static struct {
+    double scan_at;          /* a roaming scan was asked for then; 0: none */
+    double next_scan;        /* the next scan not before */
+    double last_scan;        /* the last one was asked for then */
+    int interval;            /* s between scans while weak; 0: not weak */
+    int scanned_sig;         /* the link's signal at the last scan */
+    char target[24];         /* moving to this access point; empty: not moving */
+    int id, back;            /* the network pinned; the move goes back to the access point left */
+    double moved_at;
+    char from[24];           /* the access point left */
+    char check[24];          /* joined this one: waiting for udhcpc's renewal over it */
+    double check_at;
+    struct timespec dns0;    /* RUN/dns before the move (dhcp.sh rewrites it at every lease or renewal) */
+    char skip[4][24];        /* access points not tried until skip_until */
+    double skip_until[4];
+} R;
+
+static int roam_busy(void) { return R.scan_at > 0 || R.target[0] || R.check[0]; }
+
+static void dns_time(struct timespec* t)
+{
+    struct stat sb;
+    if (stat(RUN "/dns", &sb) == 0) *t = sb.st_mtim;
+    else t->tv_sec = t->tv_nsec = 0;
+}
+
+static void roam_skip(const char* bssid)
+{
+    int k = 0;
+    for (int i = 1; i < 4; i++) if (R.skip_until[i] < R.skip_until[k]) k = i;   /* (a free slot, or the oldest) */
+    snprintf(R.skip[k], sizeof R.skip[k], "%s", bssid);
+    R.skip_until[k] = now() + ROAM_SKIP_S;
+}
+
+/* Pin `to` for network id and change over to it; from: the access point left (to go back to). */
+static void roam_move(int id, const char* to, const char* from, int back)
+{
+    char c[64], r[32];
+    snprintf(c, sizeof c, "SET_NETWORK %d bssid %s", id, to);
+    if (ctrl(c, r, sizeof r) || strncmp(r, "OK", 2)) return;
+    snprintf(R.target, sizeof R.target, "%s", to);
+    snprintf(R.from, sizeof R.from, "%s", back ? "" : from);
+    R.id = id;
+    R.back = back;
+    dns_time(&R.dns0);
+    rejoin(to, 15);
+    R.moved_at = now();
+}
+
+/* The pin goes (memory only: the current link stays as it is). */
+static void roam_unpin(void)
+{
+    char c[64], r[32];
+    snprintf(c, sizeof c, "SET_NETWORK %d bssid any", R.id);
+    ctrl(c, r, sizeof r);
+    snprintf(c, sizeof c, "ENABLE_NETWORK %d", R.id);   /* (a failed join leaves it temporarily disabled) */
+    ctrl(c, r, sizeof r);
+}
+
+/* SCAN_RESULTS lists wpa_supplicant's whole BSS table, which keeps an access point until it has been
+ * missing from two scans, with the signal it had then: into out (cap bytes), r without the lines of
+ * the network named ssid, other than cur's, that this scan did not hear (BSS age over 10 s; the scan
+ * finished 4 s or less ago). */
+static void roam_fresh(const char* r, const char* ssid, const char* cur, char* out, size_t cap)
+{
+    size_t o = 0;
+    out[0] = 0;
+    for (const char* l = r; *l; ) {
+        const char* e = strchr(l, '\n');
+        size_t n = e ? (size_t)(e - l) + 1 : strlen(l);
+        const char* t1 = memchr(l, '\t', n);
+        const char* name = l;
+        for (int k = 0; k < 4 && name; k++) { name = memchr(name, '\t', n - (size_t)(name - l)); if (name) name++; }
+        int keep = 1;
+        if (t1 && name && (size_t)(t1 - l) < 24 && n - (size_t)(name - l) == strlen(ssid) + (e != NULL)
+            && !strncmp(name, ssid, strlen(ssid)) && (strlen(cur) != (size_t)(t1 - l) || strncasecmp(l, cur, (size_t)(t1 - l)))) {
+            char c[48], b[1024], age[16];
+            snprintf(c, sizeof c, "BSS %.*s", (int)(t1 - l), l);
+            keep = ctrl(c, b, sizeof b) == 0 && field(b, "age", age, sizeof age) && atoi(age) <= 10;
+        }
+        if (keep && o + n < cap) { memcpy(out + o, l, n); o += n; out[o] = 0; }
+        l += n;
+    }
+}
+
+/* A command from the page (on, off, join, connect, forget) or wpa_supplicant gone: no roaming work left. */
+static void roam_cancel(void)
+{
+    if (R.target[0] && supplicant_running()) roam_unpin();
+    R.target[0] = R.check[0] = R.from[0] = 0;
+    R.scan_at = 0;
+}
+
+static void roam_tick(const char* st, int completed, int signal, int has_ip)
+{
+    char v[200], bssid[24] = "", r[32];
+    int id = field(st, "id", v, sizeof v) ? atoi(v) : -1;
+    int freq = field(st, "freq", v, sizeof v) ? atoi(v) : 0;
+    field(st, "bssid", bssid, sizeof bssid);
+    if (R.target[0]) {                                   /* changing over */
+        if (completed && !strcasecmp(bssid, R.target)) {
+            roam_unpin();
+            logf_("roam: %s joined (%d MHz, %.1f s)", R.back ? "the access point left before" : "the stronger access point",
+                  freq, now() - R.moved_at);
+            if (!R.back) { snprintf(R.check, sizeof R.check, "%s", R.target); R.check_at = now(); }
+            R.target[0] = 0;
+            R.next_scan = now() + 60;
+        } else if (now() - R.moved_at > ROAM_JOIN_S) {
+            if (!R.back) roam_skip(R.target);
+            roam_unpin();
+            R.target[0] = 0;
+            R.next_scan = now() + 60;
+            logf_("roam: not joined in %d s; the driver chooses again", ROAM_JOIN_S);
+            if (!completed) rejoin(NULL, 15);
+        }
+        return;
+    }
+    if (R.check[0]) {                                    /* joined: does it pass traffic? */
+        struct timespec t;
+        dns_time(&t);
+        if (!completed || strcasecmp(bssid, R.check)) R.check[0] = 0;              /* (the link changed meanwhile) */
+        else if (t.tv_sec > R.dns0.tv_sec || (t.tv_sec == R.dns0.tv_sec && t.tv_nsec > R.dns0.tv_nsec)) {
+            R.check[0] = 0;
+            dlogf_("roam: the address was renewed over the new access point");
+        } else if (now() - R.check_at > ROAM_RENEW_S) {
+            roam_skip(R.check);
+            R.check[0] = 0;
+            logf_("roam: the address was not renewed over the new access point in %d s; %s", ROAM_RENEW_S,
+                  R.from[0] ? "back to the one before" : "it is kept");
+            if (R.from[0] && id >= 0) roam_move(id, R.from, NULL, 1);
+        }
+        return;
+    }
+    if (!completed || !has_ip || id < 0 || S.join_hex[0] || S.busy[0] || S.scan_at > 0 || S.sw_until > 0
+        || B.pin[0] || B.scan_at > 0) {
+        R.scan_at = 0;
+        return;
+    }
+    if (signal > WIFI_ROAM_WEAK) {                       /* good enough: no scans */
+        R.scan_at = 0;
+        if (signal > WIFI_ROAM_WEAK + 5) R.interval = 0; /* (clearly: the next weak spell starts afresh) */
+        return;
+    }
+    /* scans 30 s apart at the most; a new weak spell, or 6 dB weaker than at the last scan: soon */
+    if (!R.interval || (signal <= R.scanned_sig - 6 && R.next_scan > R.last_scan + 30)) {
+        R.interval = 30;
+        R.next_scan = R.last_scan + 30;
+    }
+    if (R.scan_at == 0) {
+        if (now() < R.next_scan) return;
+        R.scanned_sig = signal;
+        R.last_scan = now();
+        if (ctrl("SCAN", r, sizeof r) == 0 && !strncmp(r, "OK", 2)) R.scan_at = now();
+        else R.next_scan = now() + 10;
+        return;
+    }
+    if (now() - R.scan_at < 4) return;
+    R.scan_at = 0;
+    char ssid[200], km[48], skip[4][24];
+    int ns = 0;
+    if (!field(st, "ssid", ssid, sizeof ssid) || !field(st, "key_mgmt", km, sizeof km)) return;
+    for (int i = 0; i < 4; i++) if (R.skip_until[i] > now()) memcpy(skip[ns++], R.skip[i], sizeof skip[0]);
+    static char sr[16384], fr[16384];
+    if (ctrl("SCAN_RESULTS", sr, sizeof sr)) return;
+    roam_fresh(sr, ssid, bssid, fr, sizeof fr);
+    struct wifi_roam_pick p;
+    if (!wifi_roam_choose(fr, ssid, bssid, km, signal, B.on && freq >= 4900 ? 4900 : 0, (const char (*)[24])skip, ns, &p)) {
+        R.next_scan = R.last_scan + R.interval;
+        dlogf_("roam: nothing %d dB stronger than here (%d dBm; %d other access point(s) of the network heard); next look in %d s",
+               wifi_roam_margin(p.cur), p.cur, p.others, R.interval);
+        R.interval = R.interval < 150 ? R.interval * 2 : 300;
+        return;
+    }
+    logf_("roam: to a stronger access point of the network (%d MHz, %d dBm; here %d dBm)", p.freq, p.signal, p.cur);
+    R.interval = 30;
+    roam_move(id, p.bssid, bssid, 0);
 }
 
 static int g_on;                       /* r42: wpa_supplicant ran at the last tick (debug mode's events) */
@@ -1109,11 +1318,13 @@ static int tick(void)
         }
         if (S.scan_at > 0 && now() - S.scan_at >= 3.5) { read_scan(); S.scan_at = 0; if (!strcmp(S.busy, "scan")) S.busy[0] = 0; }
         bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
+        roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);    /* r43 */
     } else {
         S.scan_at = 0;
         S.join_hex[0] = 0;
         S.last_bssid[0] = 0;
         S.assoc_at = 0;
+        roam_cancel();
     }
     if (strcmp(state, "connected")) ip[0] = 0;
     else {
@@ -1131,7 +1342,7 @@ static int tick(void)
     }
     if (S.sw_until > 0 && now() >= S.sw_until) S.sw_until = 0;
     write_state(S.busy[0] && !strcmp(S.busy, "on") ? "starting" : state, wpa, ssid, sn, signal, freq, ip, 0);
-    if (S.busy[0] || S.scan_at > 0 || S.join_hex[0] || !strcmp(state, "connecting")) return 1000;
+    if (S.busy[0] || S.scan_at > 0 || S.join_hex[0] || !strcmp(state, "connecting") || R.scan_at > 0 || R.target[0]) return 1000;
     return !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
 }
 
@@ -1172,6 +1383,7 @@ static void debug_capability(void)
 
 static void cmd_on(void)
 {
+    roam_cancel();                             /* r43 (also the watchdog's driver restart) */
     S.healed = 0;
     snprintf(S.busy, sizeof S.busy, "on");
     tick();                                    /* show "starting" while the modules load */
@@ -1303,6 +1515,9 @@ static void handle(const char* name)
     for (int k = 0; k < 3; k++) line[k][strcspn(line[k], "\r\n")] = 0;
     const char* v = line[0];
     logf_("command %s", v);
+    /* r43: the page's choice comes first (join and connect re-read the networks, which drops a pin) */
+    if (!strcmp(v, "on") || !strcmp(v, "off") || !strcmp(v, "join") || !strcmp(v, "connect") || !strcmp(v, "forget"))
+        roam_cancel();
     if (!strcmp(v, "on")) cmd_on();
     else if (!strcmp(v, "off")) cmd_off();
     else if (!strcmp(v, "scan")) {

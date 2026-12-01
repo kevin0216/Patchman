@@ -181,6 +181,7 @@ fn art_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(20))
         .max_idle_connections_per_host(4)
         .build()
 }
@@ -357,7 +358,7 @@ fn row_tracks(yt: &yt::Client, row: &yt::Item, page: &yt::Page, what: &str) -> V
     if row.b.is_empty() {
         return vec![];
     }
-    match yt.browse(&row.b) {
+    match crate::net::retry("songs", || yt.browse(&row.b)) {
         Ok(p) => page_songs(&p, p.sections.iter().flat_map(|s| s.items.iter()), row.b.starts_with("MPREb_"), &row.th),
         Err(_) => vec![],
     }
@@ -414,7 +415,9 @@ impl Daemon {
                             debug_log(&format!("home: kept Home in {} ms", t0.elapsed().as_millis()));
                         }
                     }
-                    let r = match what.as_str() {
+                    // (r43: asked again once if the network changed or went away meanwhile: the
+                    // request on the old network was ended, net.rs)
+                    let r = crate::net::retry("page", || match what.as_str() {
                         "home" => yt.home(),
                         "search" if !arg.is_empty() => yt.search(&arg),
                         "browse" if !arg.is_empty() => yt.browse(&arg),
@@ -423,7 +426,7 @@ impl Daemon {
                         // the owner's own lists (library.rs): recent, favorites, searches
                         "library" => lib.page(&arg).ok_or_else(|| "unknown list".to_string()),
                         _ => Err("unknown page".into()),
-                    };
+                    });
                     match r {
                         Ok(mut page) => {
                             let fetched = t0.elapsed().as_millis();
@@ -687,6 +690,14 @@ impl Daemon {
                 homecache::forget();     // r42: the account's Home is not kept
                 log("signed out");
             }
+            // r43: the page saw the network change (wifi.json: connected again, another network or
+            // address): requests and streams on the old network are ended and tried again (net.rs;
+            // nothing when netplayd has just handled the same change)
+            "netchange" => {
+                if !crate::net::force() {
+                    log("network: refresh asked; already done");
+                }
+            }
             "dlna" => {
                 let on = a(1) == "on";
                 self.dlna.enabled.store(on, Ordering::SeqCst);
@@ -762,6 +773,10 @@ impl Daemon {
         v["favNow"] = json!(st.src == "yt" && !cur.is_empty() && self.lib.is_favorite(&format!("v:{cur}")));
         v["dlnaName"] = json!(crate::NAME);
         v["net"] = json!(own_ip_up());
+        // r43: bumped on each change of network netplayd handled (net.rs), and this run of netplayd
+        // (a page made by an earlier run asks for its pages again: their ids are gone)
+        v["netEpoch"] = json!(crate::net::epoch());
+        v["run"] = json!(run_id());
         // YouTube sign-in: signed in, as whom (once confirmed), whether YouTube's current player
         // still needs preparing, and the sign-in screen's address, code and progress
         let signed = self.yt.signed_in();
@@ -769,7 +784,7 @@ impl Daemon {
         v["account"] = json!(self.yt.account.lock().unwrap().clone());
         v["needPrepare"] = json!(signed && self.yt.cached_player().map_or(false, |id| !jsc::has_prepared(&id)));
         v["pair"] = match self.pair.lock().unwrap().as_ref() {
-            Some(p) => json!({ "active": p.active(), "url": p.url, "code": p.code, "step": p.step.lock().unwrap().clone(), "status": p.status.lock().unwrap().clone() }),
+            Some(p) => json!({ "active": p.active(), "url": p.url.lock().unwrap().clone(), "code": p.code, "step": p.step.lock().unwrap().clone(), "status": p.status.lock().unwrap().clone() }),
             None => json!({ "active": false, "url": "", "code": "", "step": if self.pair_err.lock().unwrap().is_empty() { "" } else { "error" }, "status": self.pair_err.lock().unwrap().clone() }),
         };
         v.to_string()
@@ -790,6 +805,12 @@ fn prune_pages(dir: &Path, age: Duration) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+}
+
+/// r43: this run of netplayd (its start and its process), for state.json's "run"
+fn run_id() -> &'static str {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), std::process::id()))
 }
 
 fn own_ip_up() -> bool {
@@ -840,6 +861,8 @@ pub fn run() {
         cache.set_cap_mb(mb);
     }
     cache.start();
+    // r43: the network watched: a change ends what waits on the old network (net.rs)
+    crate::net::spawn();
     let sh = player::spawn_with(yt.clone(), rx, tx.clone(), cache);
     crate::cache::spawn_prefetch(yt.clone(), sh.clone());
     let dl = dlna::spawn(tx.clone(), sh.clone(), crate::NAME, conf.get("dlna").map(String::as_str) != Some("off"));
@@ -927,6 +950,7 @@ pub fn run() {
     // hook reports, so a restarted app gets told again. r41: and while this player is the owner
     // (State::keys_net); what was told last and when (keys_due)
     let mut keys_told: Option<(bool, Instant)> = None;
+    let mut net_seen = crate::net::epoch();
     loop {
         let mut p = libc::pollfd { fd: ino, events: libc::POLLIN, revents: 0 };
         let playing = matches!(d.sh.state.lock().unwrap().st.as_str(), "playing" | "paused" | "loading");
@@ -940,6 +964,13 @@ pub fn run() {
         if pruned.elapsed() >= Duration::from_secs(60) {
             pruned = Instant::now();
             prune_pages(ui, Duration::from_secs(300));
+        }
+        // r43: the network changed: the sign-in page's address as it is now
+        if crate::net::epoch() != net_seen {
+            net_seen = crate::net::epoch();
+            if let Some(p) = d.pair.lock().unwrap().as_ref().filter(|p| p.active()) {
+                p.readdress();
+            }
         }
         // commands, oldest first
         let mut cmds: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(ui)

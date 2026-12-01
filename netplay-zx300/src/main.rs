@@ -10,6 +10,7 @@ mod http;
 mod jsc;
 mod library;
 mod logq;
+mod net;
 mod output;
 mod pair;
 mod player;
@@ -174,11 +175,11 @@ fn main() {
         }),
         "yt-decode" if a.len() > 3 => (if c.signed_in() { c.stream_tv(&a[2]) } else { c.stream(&a[2]) }).and_then(|s| {
             println!("{} — {} ({}s) {} {} bytes", s.title, s.author, s.seconds, s.mime, s.length);
-            let src = http::HttpSource::open(c.agent().clone(), &s.url, vec![("User-Agent".into(), s.ua.clone())], Some(s.length), None)?;
+            let src = http::HttpSource::open(http::stream_agent(), &s.url, vec![("User-Agent".into(), s.ua.clone())], Some(s.length), None)?;
             let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
             decode_to_wav(src, &s.url, &a[3], secs)
         }),
-        "url-decode" if a.len() > 3 => http::HttpSource::open(c.agent().clone(), &a[2], vec![], None, None).and_then(|src| {
+        "url-decode" if a.len() > 3 => http::HttpSource::open(http::stream_agent(), &a[2], vec![], None, None).and_then(|src| {
             let secs = a.get(4).and_then(|x| x.parse().ok()).unwrap_or(10.0);
             decode_to_wav(src, &a[2], &a[3], secs)
         }),
