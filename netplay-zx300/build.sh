@@ -44,8 +44,9 @@
 # API at compile time; nothing of that reaches the binary.
 #
 # Verify: the build is reproducible. With rustc 1.92.0 (ded5c06cf) $WORK/out/netplayd must be the
-# shipped source/targets/nw-zx300/bin/netplayd, 5eef391cae61c8c59500c3ac44a0ef93279875de596544bcb902159e1cc3d311
-# (A7 musl 1.2.3 libc.a 3612956e...; r41's network fixes and solver memory level). The relink itself
+# shipped source/targets/nw-zx300/bin/netplayd, 01a81a3effa80e2e740524947f8da527b794d50534bb43479d4b8f992df5d6ee
+# (A7 musl 1.2.3 libc.a 3612956e...; 2026-12-01: without r27's USB wake lock, which moved into Sony's
+# USB daemon; r42's 6ebb910c... was rebuilt byte for byte from its source first). The relink itself
 # was checked on the program before those fixes: A7 build 52336fe1..., while A7_LIBC=0 gave 1cd8e3b5...
 # (the same program on rustup's generic C runtime). Behaviour, old vs new under
 # qemu-arm -cpu cortex-a7: usage, unknown command and url-decode of seven formats with HTTP seeks give

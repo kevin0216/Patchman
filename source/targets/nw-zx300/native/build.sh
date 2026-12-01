@@ -73,3 +73,4 @@ build pmboost libc.so.6
 RUNPATH=/system/vendor/sony/lib
 build_lib apphook
 build_lib dsee libm.so.6     # preloaded into SoundServiceFw: DSEE Ultimate (dsee.cpp)
+build_lib usbawake          # preloaded into Sony's UsbMgrServiceFw: awake while a computer is connected (usbawake.cpp)

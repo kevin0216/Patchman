@@ -127,10 +127,12 @@ when it differs from the state's `lang`, netplayd uses it as InnerTube's `hl` an
 netplay.conf (`lang=`). The pairing page (pair.html, in the phone's or computer's browser) is
 English.
 
-**USB awake (r27).** With the screen off the Walkman's autosleep suspended even with a computer
-connected, and suspending turned the USB PHY off (adb and mass storage dropped). The serve loop
-holds the wake lock `patchman-usb` while `/sys/class/android_usb/android0/state` is `CONFIGURED`
-(a charger alone is not); `usb_awake=off` in netplay.conf turns it off.
+**USB awake (r27; moved out 2026-12-01).** With the screen off the Walkman's autosleep suspended even
+with a computer connected, and suspending turned the USB PHY off (adb and mass storage dropped).
+The serve loop held the wake lock `patchman-usb` while `/sys/class/android_usb/android0/state` was
+`CONFIGURED`; it is now held from inside Sony's USB daemon instead (UsbMgrServiceFw, through
+the hagodaemon wrapper's preload: `source/targets/nw-zx300/native/usbawake.cpp`), as a system
+function, whether netplayd runs or not. netplay.conf's `usb_awake` is no longer read.
 
 **ZRAM: not used.** The kernel has ZRAM built in (`zram0`, LZO, unused by Sony). Switched on by
 hand for a test (128 MB, 2026-11-29), it barely helped (the low-memory killer acts on free and

@@ -920,18 +920,13 @@ pub fn run() {
     // r42: page files the QML has read go after a while (/tmp is RAM; every page opened left one)
     prune_pages(ui, Duration::from_secs(300));
     let mut pruned = Instant::now();
-    // r27: awake while a computer is connected. With the screen off and no wake lock, the
-    // Walkman's autosleep suspends even on USB, and suspending turns the USB PHY off ("PHY off",
-    // the gadget's adb and mass storage disabled, icx_usbconn DISCONNECT): the computer lost the
-    // Walkman whenever the screen went off. A charger alone never reaches CONFIGURED, so the
-    // Walkman still sleeps on a charger. netplay.conf usb_awake=off turns it off.
+    // (r27's awake-while-a-computer-is-connected moved out of netplayd: it is a system function,
+    // held now from inside Sony's USB daemon, native/usbawake.cpp.)
     // r28: the side buttons are the network player's while something plays or is paused here
     // (Patchman's hook in Sony's app holds them back from Sony's player); checked against what the
     // hook reports, so a restarted app gets told again. r41: and while this player is the owner
     // (State::keys_net); what was told last and when (keys_due)
     let mut keys_told: Option<(bool, Instant)> = None;
-    let usb_awake = conf_read().get("usb_awake").map(String::as_str) != Some("off");
-    let mut usb_lock: Option<crate::output::WakeLock> = None;
     loop {
         let mut p = libc::pollfd { fd: ino, events: libc::POLLIN, revents: 0 };
         let playing = matches!(d.sh.state.lock().unwrap().st.as_str(), "playing" | "paused" | "loading");
@@ -990,16 +985,6 @@ pub fn run() {
                         log(if want { "side buttons: network player" } else { "side buttons: Sony's player" });
                     }
                 }
-            }
-        }
-        if usb_awake {
-            let host = std::fs::read_to_string("/sys/class/android_usb/android0/state").map(|s| s.trim() == "CONFIGURED").unwrap_or(false);
-            if host && usb_lock.is_none() {
-                usb_lock = Some(crate::output::WakeLock::take("patchman-usb"));
-                log("computer connected: staying awake");
-            } else if !host && usb_lock.is_some() {
-                usb_lock = None;
-                log("computer disconnected: sleep allowed");
             }
         }
         // a YouTube song started playing: Recently played (library.rs)
