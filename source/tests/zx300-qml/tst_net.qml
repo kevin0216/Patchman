@@ -356,14 +356,14 @@ Item {
             put("home-tiles.json", "")
             var t = tilesComponent.createObject(fakeGrid, { stateUrl: dir + "home-tiles.json" })
             t.attach(fakeGrid)
-            compare(fakeGrid.extraCount, 2)
+            compare(fakeGrid.extraCount, 3)   // r43: and the card emulator
             verify(fakeGrid.bound > 0)
             tryCompare(t, "backColor", "#d0d0d0", 2000)
             tryVerify(function () { return t.reader.readyState === XMLHttpRequest.DONE }, 2000)
             var music = findChild(t, "patchmanNetTile_music")
             var dlna = findChild(t, "patchmanNetTile_dlna")
-            // after Sony's five tiles: cells 5 and 6 of the first page
-            compare(t.slots, [5, 6])
+            // after Sony's five tiles: cells 5, 6 and (r43, the card emulator) 7 of the first page
+            compare(t.slots, [5, 6, 7])
             compare(music.x, 240)
             compare(music.y, 200)
             compare(dlna.x, 0)
@@ -376,6 +376,15 @@ Item {
             compare(t.get(2).id, 2)
             t.touch(6)
             compare(fakeGrid.opened, "dlna")
+            // r43: the card emulator's tile, in cell 7, its own icon and label, opens its page
+            var card = findChild(t, "patchmanNetTile_nfc")
+            compare(card.x, 240)
+            compare(card.y, 300)
+            compare(t.get(7).id, t.firstId + 2)
+            compare(t.get(7).selected_file_name, t.imageDir + "net_card_pressed.png")
+            compare(t.get(7).icon_name, "Card emulator")
+            t.touch(7)
+            compare(fakeGrid.opened, "nfc")
             var touched = -1
             var f = function (i) { touched = i }
             fakeGrid.touchAt.connect(f)
@@ -392,7 +401,7 @@ Item {
             var mv = function (a, b) { moves.push([a, b]) }
             fakeGrid.iconMove.connect(mv)
             t.move(5, 0)
-            compare(t.slots, [0, 6])
+            compare(t.slots, [0, 6, 7])
             compare(t.slotOf(0), 1)
             compare(t.slotOf(4), 5)
             compare(t.sonyIndex(1), 0)
@@ -400,7 +409,7 @@ Item {
             // Sony's fifth tile (cell 5) over it: Sony's move, from Sony's row 4 to 0
             t.move(5, 0)
             compare(moves, [[4, 0]])
-            compare(t.slots, [1, 6])
+            compare(t.slots, [1, 6, 7])
             t.touch(2)
             compare(touched, 1)
             t.moveEnd()
@@ -412,7 +421,7 @@ Item {
             // the next start reads them back
             t = tilesComponent.createObject(fakeGrid, { stateUrl: dir + "home-tiles.json" })
             t.attach(fakeGrid)
-            tryCompare(t, "slots", [1, 6], 2000)
+            tryCompare(t, "slots", [1, 6, 7], 2000)
             t.destroy()
         }
 
@@ -434,6 +443,37 @@ Item {
             tryCompare(c, "netFormat", "", 5000)
             tryCompare(glyph, "nativeName", "stat_notify_audio_track_pause.png", 4000)
             c.destroy()
+        }
+
+        // r43 (owner's request): while a card is emulated (in the background too), the card emulator's
+        // mark takes Sony's NFC mark's place in the status bar
+        function test_7c_nfc_mark() {
+            sonyStatus.append({ QmlIntRole: 1, ParamAnimationImageRole: "stat_sys_nfc.png", ParamIntFrameSize: 1, ParamQvariantRole: 0 })
+            put("nfc-state.json", '{"nfc":"idle","active":"","cards":[]}')
+            var c = clusterComponent.createObject(root, { headerValues: fakeHeader, imagePath: Qt.resolvedUrl("net/images/") })
+            var s = findChild(c, "compactNfcState")
+            verify(s !== null && !s.refreshOnStart, "the top bar's state sends no refresh")
+            s.stateUrl = dir + "nfc-state.json"
+            s.interval = 50
+            function nfcGlyph(item) {
+                if (item.objectName === "compactNfc" && item.enabledIcon) return item
+                for (var i = 0; i < item.children.length; i++) { var r = nfcGlyph(item.children[i]); if (r) return r }
+                return null
+            }
+            var g = null
+            for (var i = 0; i < 40 && !g; i++) { g = nfcGlyph(c); if (!g) wait(25) }
+            verify(g !== null)
+            tryCompare(s, "installed", true, 3000)
+            verify(String(g.source).indexOf("stat_sys_nfc.png") >= 0, String(g.source))
+            put("nfc-state.json", '{"nfc":"emulating","active":"Lite","cards":[{"name":"Lite","type":"felica","id":"0101"}]}')
+            tryCompare(s, "emulating", true, 3000)
+            verify(String(g.source).indexOf("nfc/images/stat_card_emu.png") >= 0, String(g.source))
+            verify(g.width > 0)
+            put("nfc-state.json", '{"nfc":"idle","active":"","cards":[]}')
+            tryCompare(s, "emulating", false, 3000)
+            verify(String(g.source).indexOf("stat_sys_nfc.png") >= 0)
+            c.destroy()
+            sonyStatus.remove(sonyStatus.count - 1)
         }
 
         function test_8_open_page() {
@@ -3516,6 +3556,171 @@ Item {
             var list = findChild(p, "patchmanNetQueueList")
             compare(list.mapToItem(auto.parent, 0, 0).y, auto.height, "the list right under Autoplay")
             verify(net.cacheOn === undefined && net.setCache === undefined)
+        }
+
+        // r43: the ids of page requests of `kind` not seen before (cmd() reads the slots as they were at
+        // the last call: used in tryVerify)
+        property var seenPages: []
+        function newPage(kind) {
+            for (var i = 0; i < 8; i++) {
+                var c = cmd(i)
+                if (!c || c.indexOf("page\n") !== 0) continue
+                var parts = c.split("\n")
+                if (parts[2] !== kind || seenPages.indexOf(parts[1]) >= 0) continue
+                seenPages = seenPages.concat([parts[1]])
+                return parts[1]
+            }
+            return ""
+        }
+        // no page request of `kind` since the last look (the slots read anew first)
+        function noNewPage(kind) {
+            for (var i = 0; i < 8; i++) cmd(i)
+            wait(300)
+            return newPage(kind) === ""
+        }
+        // (tryVerify calls its function once more after it holds: the id is taken once)
+        function waitPage(kind) {
+            var id = ""
+            tryVerify(function () { if (id === "") id = newPage(kind); return id !== "" }, 3000, "a request for a " + kind + " page")
+            return id
+        }
+        function albumPage(id, n) {
+            var items = []
+            for (var i = 0; i < n; i++) items.push({ k: "song", t: "Track " + (i + 1), s: "Artist C", th: "", art: "", v: "vidC" + i })
+            return JSON.stringify({ id: id, kind: "browse", arg: "MPREb_C", title: "Album C", subtitle: "", th: "", art: "",
+                                    sections: [{ title: "", items: items }] })
+        }
+
+        // r43 (owner: "if the network changes while it's in the background, it should refresh the whole
+        // page and netplayd, otherwise it might go into deadlock"): NetHome watches wifi.json and
+        // netplayd's netEpoch and run once a page is made; a change of network tells netplayd
+        // ("netchange") and reads the page again: when it is shown again if it was hidden (the page in
+        // front in its place, the one under it when Back brings it back), at once if it is shown.
+        // Roaming (another access point of the same network) and a moment without Wi-Fi change nothing.
+        function test_73_network_change_reads_the_page_again() {
+            clearCmds()
+            seenPages = []
+            var wifi = function (o) {
+                var w = { installed: true, enabled: true, state: "connected", ssid: "Home", hex: "486f6d65", ip: "192.168.0.58", freq: 2412 }
+                for (var k in o) w[k] = o[k]
+                put("wifi-73.json", JSON.stringify(w))
+            }
+            put("state.json", stateJson({ st: "stopped", netEpoch: 0, run: "r1" }))
+            wifi({})
+            fakeScreens.screenID = "MusicPlayerTop"
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", screenControllerOverride: fakeScreens,
+                                                       wifiStateUrl: dir + "wifi-73.json", wifiInterval: 150, netSettle: 1000, netQuiet: 0, warmDelay: 0 })
+            leftovers = [h]
+            h.netState.dir = dir
+            h.openPanel("music")
+            var p = h.panel
+            var id = waitPage("home")
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            p.openItem(1, 0)                       // Album C over Home
+            var aid = waitPage("browse")
+            put("page-" + aid + ".json", albumPage(aid, 2))
+            tryVerify(function () { return p.pages.length === 2 && !p.page.loading }, 4000)
+            // the watcher's first look
+            tryVerify(function () { return h.netSeen !== null && h.netSeen.wifi === "c|486f6d65|192.168.0.58" && h.netSeen.run === "r1" }, 5000)
+            // the page goes to the background (another of Sony's screens)
+            h.closePanel()
+            verify(!p.visible)
+            // roaming: another access point of the same network, the same address: nothing
+            wifi({ freq: 5180 })
+            wait(1200)
+            compare(h.netChanges, 0)
+            // a moment without Wi-Fi, shorter than netSettle: nothing
+            wifi({ state: "on" })
+            wait(300)
+            wifi({})
+            wait(1600)
+            compare(h.netChanges, 0)
+            verify(!p.reloadOnShow)
+            // another network: netplayd told; the hidden page read again only when shown
+            clearCmds()
+            wifi({ ssid: "Office", hex: "4f6666696365", ip: "10.0.0.7" })
+            tryCompare(h, "netChanges", 1, 4000)
+            tryVerify(function () { return sent("netchange\n") }, 3000)
+            verify(p.reloadOnShow)
+            verify(noNewPage("browse"))
+            h.openPanel("music")
+            verify(!p.reloadOnShow)
+            var aid2 = waitPage("browse")
+            verify(!p.page.loading, "the album's rows stay while it is read again")
+            compare(p.rows.length, 2)
+            put("page-" + aid2 + ".json", albumPage(aid2, 3))
+            tryVerify(function () { return p.page.id === aid2 && p.rows.length === 3 }, 4000)
+            compare(p.pages.length, 2)
+            // Back: Home, read again in its place
+            verify(p.pages[0].netStale)
+            verify(!p.back())
+            compare(p.pages.length, 1)
+            var hid = waitPage("home")
+            verify(!p.page.loading)
+            put("page-" + hid + ".json", homePage(hid))
+            tryVerify(function () { return p.page.id === hid }, 4000)
+            // netplayd saw a change itself (another gateway) while the page is shown: read again at once,
+            // netplayd not told (it knows)
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped", netEpoch: 1, run: "r1" }))
+            tryCompare(h, "netChanges", 2, 4000)
+            hid = waitPage("home")
+            verify(!sent("netchange\n"))
+            // a refresh that fails keeps the rows, marked stale
+            put("page-" + hid + ".json", JSON.stringify({ id: hid, kind: "home", error: "timed out" }))
+            tryVerify(function () { return p.page.stale === true }, 4000)
+            verify(!p.page.error)
+            compare(p.rows.length, 9)
+            // netplayd started again (its pages are gone): read again
+            put("state.json", stateJson({ st: "stopped", netEpoch: 0, run: "r2" }))
+            tryCompare(h, "netChanges", 3, 4000)
+            hid = waitPage("home")
+            put("page-" + hid + ".json", homePage(hid))
+            tryVerify(function () { return p.page.id === hid }, 4000)
+            // Wi-Fi lost for a while, then back on the same network: a change (the page read again
+            // once it is connected), netplayd told
+            clearCmds()
+            wifi({ ssid: "Office", hex: "4f6666696365", ip: "10.0.0.7", state: "on" })
+            tryCompare(h, "netChanges", 4, 4000)
+            verify(noNewPage("home"))
+            wifi({ ssid: "Office", hex: "4f6666696365", ip: "10.0.0.7" })
+            tryCompare(h, "netChanges", 5, 4000)
+            tryVerify(function () { return sent("netchange\n") }, 3000)
+            hid = waitPage("home")
+            // a page still loading from before the change, long ago: asked for anew, with Loading…
+            put("page-" + hid + ".json", homePage(hid))
+            tryVerify(function () { return p.page.id === hid }, 4000)
+            p.load("search", "abc", "abc")
+            var sid = waitPage("search")
+            p.page.asked = Date.now() - 20000
+            clearCmds()
+            wifi({ ssid: "Home", hex: "486f6d65", ip: "192.168.0.58" })
+            tryCompare(h, "netChanges", 6, 4000)
+            var sid2 = waitPage("search")
+            verify(p.page.loading)
+            compare(p.page.arg, "abc")
+            compare(p.pages.length, 2)
+            // the old answer, should it still come, goes nowhere; the new one takes the page
+            put("page-" + sid + ".json", JSON.stringify({ id: sid, kind: "search", arg: "abc", title: "abc", sections: [] }))
+            put("page-" + sid2 + ".json", JSON.stringify({ id: sid2, kind: "search", arg: "abc", title: "abc",
+                                                           sections: [{ title: "Songs", items: [{ k: "song", t: "Song S", s: "", th: "", art: "", v: "vidS" }] }] }))
+            tryVerify(function () { return !p.page.loading && p.page.id === sid2 }, 4000)
+            compare(p.pages.length, 2)
+            // one change, one reading: netplayd's netEpoch moving a moment after the page read itself
+            // again for wifi.json (here: after the netchange it was sent) reads nothing more
+            h.netQuiet = 10000
+            clearCmds()
+            wifi({ ssid: "Office", hex: "4f6666696365", ip: "10.0.0.7" })
+            tryCompare(h, "netChanges", 7, 4000)
+            sid = waitPage("search")
+            put("state.json", stateJson({ st: "stopped", netEpoch: 1, run: "r2" }))
+            tryCompare(h, "netChanges", 8, 4000)
+            wait(500)
+            verify(noNewPage("search"))
+            verify(noNewPage("home"))
+            h.destroy()
+            leftovers = []
         }
 
         // r42: Now Playing decodes the cover at the size it shows; the spinner also shows while

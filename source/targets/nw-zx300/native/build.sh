@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the NW-ZX300 helpers (btrx, listsearch, sstrack, pmlevel, llusbdac, pmsplash, pmboost, libpm_apphook.so, libpm_dsee.so) without an ARM SDK.
+# Build the NW-ZX300 helpers (btrx, listsearch, sstrack, pmlevel, llusbdac, pmsplash, pmboost, pmnfc, libpm_apphook.so, libpm_dsee.so) without an ARM SDK.
 #
 #   sh source/targets/nw-zx300/native/build.sh SYSROOT_LIB OUT_DIR
 #
@@ -7,6 +7,9 @@
 # ZX300: /lib of the boot ramdisk (glibc 2.23, ld-linux-armhf.so.3, libc++) plus
 # /lib (libsqlite3.so) and /vendor/sony/lib of the system image
 # (docs/ZX300-PORT.md shows how to extract them). Nothing from those libraries is copied into the output.
+#
+# PM_CXXFLAGS: extra compiler options for every helper (tools/make-zx300.sh passes a local
+# build's -D options; none for the public build).
 #
 # Tools: an LLVM clang with the ARM target (Homebrew "llvm") and an LLD linker
 # (ld.lld, or rust-lld from a Rust install). Override with CXX= and LLD=.
@@ -31,7 +34,7 @@ build() { # NAME LIBRARY...
     "$CXX" --target=armv7a-linux-gnueabihf -mcpu=cortex-a7 -mthumb -mfloat-abi=hard -mfpu=neon-vfpv4 \
         -std=c++11 -O2 -ffreestanding -nostdinc++ -fno-exceptions -fno-rtti -fno-unwind-tables \
         -fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-ident -ffunction-sections \
-        -Wall -Wextra -Wno-unused-parameter -Werror \
+        -Wall -Wextra -Wno-unused-parameter -Werror ${PM_CXXFLAGS:-} \
         -c "$HERE/$1.cpp" -o "$WORK/$1.o"
     # shellcheck disable=SC2086
     $LLD -m armelf_linux_eabi --dynamic-linker=/lib/ld-linux-armhf.so.3 -e _start --no-pie \
@@ -45,7 +48,7 @@ build_lib() { # NAME [LIBRARY...]: a library preloaded into a Sony process (glib
     "$CXX" --target=armv7a-linux-gnueabihf -mcpu=cortex-a7 -mthumb -mfloat-abi=hard -mfpu=neon-vfpv4 \
         -std=c++11 -O2 -ffreestanding -nostdinc++ -fno-exceptions -fno-rtti -fno-unwind-tables \
         -fno-asynchronous-unwind-tables -fno-stack-protector -fPIC -fno-ident -ffunction-sections \
-        -fvisibility=default -Wall -Wextra -Wno-unused-parameter -Werror \
+        -fvisibility=default -Wall -Wextra -Wno-unused-parameter -Werror ${PM_CXXFLAGS:-} \
         -c "$HERE/$1.cpp" -o "$WORK/$1.o"
     # shellcheck disable=SC2086
     $LLD -m armelf_linux_eabi -shared -soname "libpm_$1.so" --gc-sections --as-needed --build-id=none --hash-style=both \
@@ -70,7 +73,10 @@ build pmsplash libm.so.6 libc.so.6
 # r42: pmboost (pmboost.cpp), the CPU's floor at the top while the screen is touched; setuid root, so
 # glibc only and no RUNPATH (it leaves root at once).
 build pmboost libc.so.6
+# r43: pmnfc (pmnfc.cpp), the card emulator's bridge and card-file tool; glibc only, no RUNPATH.
+build pmnfc libc.so.6
 RUNPATH=/system/vendor/sony/lib
 build_lib apphook
 build_lib dsee libm.so.6     # preloaded into SoundServiceFw: DSEE Ultimate (dsee.cpp)
 build_lib usbawake          # preloaded into Sony's UsbMgrServiceFw: awake while a computer is connected (usbawake.cpp)
+build_lib nfcemu            # r43: preloaded into Sony's NfcService: the card emulator's FeliCa answers (nfcemu.cpp)

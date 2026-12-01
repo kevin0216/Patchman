@@ -24,6 +24,8 @@ SEARCH_URL = 'file:///system/vendor/sony-peq/ui/search/ListSearch.qml'
 HOOK = 'Loader{anchors.fill:parent;source:"%s";onLoaded:item.attach(screen,listView,title_text)}\n' % SEARCH_URL
 BTRX_HOOK = 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml";onLoaded:item.attach(parent)}\n'
 WIFI_ROWS_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml";onLoaded:item.attach(rootSetting)}\n'
+NFC_ROW_HOOK = 'Loader{visible:is_not_setting_for_bt_receiver;source:"file:///system/vendor/sony-peq/ui/nfc/NfcRow.qml";onLoaded:item.attach(rootSetting)}\n'   # r43
+NFC_PANEL_HOOK = 'Loader{\nid:nfcPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/nfc/NfcPanel.qml"\nonLoaded:item.closed.connect(function(){pmClose(nfcPanelLoader)})\n}\n'   # r43
 WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
 NET_TILES_HOOK = 'Loader{id:pmTiles;z:-1;source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'   # r42: id, under the lifted tile
 POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
@@ -627,10 +629,13 @@ def main():
              '    /system/vendor/patchman/llusbdac </dev/null >"$PM_LOG/llusbdac.log" 2>&1 &\nfi\n'
              '# NW-ZX300 port r42: pmboost, the CPU at its top speed while the screen is touched (setuid root,\n'
              '# leaves root at once; one per boot). /data/sony-peq/runtime/boost-off turns it off.\n'
-             'if [ -x /system/vendor/patchman/pmboost ]; then\n    /system/vendor/patchman/pmboost </dev/null >"$PM_LOG/pmboost.log" 2>&1 &\nfi\n')
-    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log ')
-    t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log) 2>/dev/null')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).")
+             'if [ -x /system/vendor/patchman/pmboost ]; then\n    /system/vendor/patchman/pmboost </dev/null >"$PM_LOG/pmboost.log" 2>&1 &\nfi\n'
+             '# NW-ZX300 port r43: the card emulator\'s bridge (one per boot): cards in /contents/NFC, the\n'
+             '# panel\'s state in /tmp/patchman-nfc/ui; the emulation is the NfcService preload.\n'
+             'if [ -x /system/vendor/patchman/pmnfc ]; then\n    /system/vendor/patchman/pmnfc serve </dev/null >"$PM_LOG/pmnfc.log" 2>&1 &\nfi\n')
+    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log pmnfc.log ')
+    t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log /data/sony-peq/runtime/pmnfc.log) 2>/dev/null')
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); r43: pmnfc serve, the card emulator's bridge.")
 
     # r41: release builds log nothing by default (src/runtime/log-policy.sh, upstream's text, forces
     # the capped stderr capture on for a HeaderProbe test). /contents/Patchman-debug still turns it
@@ -725,8 +730,19 @@ def main():
     for close in ('peqPanelLoader.active = false', 'sortPanelLoader.active=false', 'wifiPanelLoader.active=false'):
         t = once(t, 'item.closed.connect(function(){%s})' % close, 'item.closed.connect(function(){pmClose(%s)})' % close.split('.')[0])
     t = with_line(t, 'Loader{id:pmFade;source:"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml";onLoaded:item.attach(rootSetting,blindState,controller)}\n')
+    # r43: Settings > Card emulator (ui/nfc/NfcRow.qml), one of Sony's rows right under Sony's own NFC
+    # checkbox at the end of the Bluetooth category (hidden with it in the Bluetooth receiver's
+    # settings), and its page (ui/nfc/NfcPanel.qml) as a panel, opened and closed as the Wi-Fi page.
+    t = once(t, 'onMovedYPosition:rootSetting.movingYPosition(posY)\n}\n}\n' + WIFI_ROWS_HOOK,
+             'onMovedYPosition:rootSetting.movingYPosition(posY)\n}\n' + NFC_ROW_HOOK + '}\n' + WIFI_ROWS_HOOK)
+    t = once(t, 'function openWifiPanel(){pmOpen(wifiPanelLoader)}\n',
+             'function openWifiPanel(){pmOpen(wifiPanelLoader)}\nfunction openNfcPanel(){pmOpen(nfcPanelLoader)}\n')
+    t = once(t, 'function closePeqPanel(){\n',
+             'function closePeqPanel(){\nif(nfcPanelLoader.active){\nif(!nfcPanelLoader.item||nfcPanelLoader.item.close())pmClose(nfcPanelLoader)\nreturn true\n}\n')
+    lines = t.splitlines(keepends=True)
+    t = ''.join(lines[:-1]) + NFC_PANEL_HOOK + lines[-1]
     write('649c14-wifi-settings.json', before, t,
-          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back).')
+          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back). r43: Settings > Card emulator under Sony\'s NFC checkbox (ui/nfc/NfcRow.qml) and its page as a panel (ui/nfc/NfcPanel.qml).')
 
     # r14: the top bar's wireless group shows Sony's Wi-Fi strength icon while Wi-Fi is connected
     # (ui/topbar/WifiGlyph.qml), beside Sony's Bluetooth and NFC icons.
@@ -760,7 +776,7 @@ def main():
     t = once(t, '        width: Math.ceil(volumeContent.implicitWidth) + 12\n', '        width: Math.ceil(volumeContent.implicitWidth) + 4\n')
     t = once(t, '            hasWireless = found\n', '            if (wifiGlyph.enabledIcon) found = true\n            hasWireless = found\n')
     # r16: the network player's state: its play/pause glyph, and its format for the status bar's text
-    t = once(t, 'import "HeaderLayout.js" as Layout\n', 'import "HeaderLayout.js" as Layout\nimport "../net"\n')
+    t = once(t, 'import "HeaderLayout.js" as Layout\n', 'import "HeaderLayout.js" as Layout\nimport "../net"\nimport "../nfc" as Nfc\n')
     # r41: Sony keeps a top bar in every window and hides the inactive ones: only the visible top bar
     # polls the network player and Wi-Fi state (NetState.polling, WifiGlyph.pollActive; a bar that
     # shows again reads at once). The visible bar keeps polling with the screen off, so it is never
@@ -768,6 +784,7 @@ def main():
     t = once(t, '    BatteryState { id: batteryState; visible: false }\n',
              '    BatteryState { id: batteryState; visible: false }\n'
              '    NetState { id: netTop; objectName: "compactNetState"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n'
+             '    Nfc.NfcState { id: nfcTop; objectName: "compactNfcState"; refreshOnStart: false; interval: 2000; active: cluster.visible }\n'
              '    // r41: the bar shows the source that last started playing, paused or not, until the other one\n'
              '    // starts: netplayd\'s "owner" ("net" from the moment the network player starts, "sony" from\n'
              '    // the moment Sony\'s player takes over); without it (an older netplayd), the network player\n'
@@ -786,8 +803,19 @@ def main():
     t = once(t, '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n    }\n',
              '        statusModel: cluster.statusModel\n        imagePath: cluster.imagePath\n'
              '        overrideName: cluster.netShown ? (netTop.playing ? "stat_notify_audio_track_play.png" : "stat_notify_audio_track_pause.png") : ""\n    }\n')
-    t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n',
-             '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n            }\n        }\n'
+    # r43 (owner's request): while a card is emulated (in the background too), the card emulator's mark
+    # (ui/nfc/images/stat_card_emu.png: a card with the contactless mark and the NFC N badge,
+    # native/gen-nfc-icons.py, drawn at the bar's own 22 px so it is not scaled) takes Sony's NFC
+    # mark's place; the cluster reads pmnfc's state (ui/nfc/NfcState.qml) while visible.
+    t = once(t, '                imageWidth: 30\n                inkRect: Qt.rect(5, 4, 20, 20)\n',
+             '                imageWidth: nfcTop.emulating ? 31 : 30\n'
+             '                imageHeight: nfcTop.emulating ? 22 : 28\n'
+             '                inkRect: nfcTop.emulating ? Qt.rect(0, 0, 31, 22) : Qt.rect(5, 4, 20, 20)   // (the mark at its own size)\n')
+    t = once(t, '                source: enabledIcon ? cluster.imagePath + "stat_sys_nfc.png" : ""\n',
+             '                source: !enabledIcon ? "" : nfcTop.emulating ? Qt.resolvedUrl("../nfc/images/stat_card_emu.png")\n'
+             '                        : cluster.imagePath + "stat_sys_nfc.png"\n')
+    t = once(t, '                        : cluster.imagePath + "stat_sys_nfc.png"\n            }\n        }\n',
+             '                        : cluster.imagePath + "stat_sys_nfc.png"\n            }\n        }\n'
              '        // NW-ZX300 port: Sony\'s Wi-Fi strength icon while Wi-Fi is connected.\n'
              '        WifiGlyph {\n'
              '            id: wifiGlyph\n'
@@ -800,7 +828,7 @@ def main():
     t = once(t, '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n',
              '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n'
              '    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs. r43: while a card is emulated, the card emulator\'s mark (ui/nfc/images/stat_card_emu.png) in Sony\'s NFC mark\'s place.')
     # r42 (owner): Sony's processing mark (stat_sys_processing_anim1-8.png, the library being updated)
     # moves from the left of Sony's own status row (0x5e7b36, on top of v1.5.1's edit) to Patchman's
     # cluster, right after the Wi-Fi mark (ActivityMark.qml), as its Bluetooth, NFC and battery icons did

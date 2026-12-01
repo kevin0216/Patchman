@@ -11,8 +11,11 @@ net_music_*.png     online music (YouTube Music): r39, YouTube Music's own mark 
                     and a play triangle in it), white as the theme's icons are: the disc is the
                     icon, the ring and the triangle are the plate
 net_receiver_*.png  network player (DLNA receiver): a Wi-Fi fan
+net_card_*.png      r43: the card emulator (ui/nfc): a card with the contactless mark cut out of it
 net_wifi_large.png  r40: the network pages' "Wi-Fi needed" panel (ui/net/NetNoWifi.qml): the same
                     fan, 2.5 times as large, white on clear (112 x 92, grey+alpha)
+nfc_large.png       r43: the card emulator's "NFC is off" panel (ui/nfc/NfcOffNotice.qml; copied to
+                    ui/nfc/images/): the card, 2.5 times as large, as net_wifi_large.png
 """
 import math, pathlib, struct, sys, zlib
 
@@ -68,6 +71,28 @@ RECEIVER = union(
 )
 
 
+def rounded(x0, y0, x1, y1, r):
+    def inside(x, y):
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return False
+        dx = max(x0 + r - x, 0, x - (x1 - r))
+        dy = max(y0 + r - y, 0, y - (y1 - r))
+        return math.hypot(dx, dy) <= r
+    return inside
+
+
+def wave(cx, cy, r, width, half):
+    # an arc opening to the right, `half` degrees either side of 0
+    return union(arc(cx, cy, r, width, 0, half), arc(cx, cy, r, width, 360 - half, 360))
+
+
+# r43: a card (40 x 28, as the other icons about 40 px wide around x 26, y 44) with the contactless
+# mark, three waves to the right of a point, cut out of it
+CARD = minus(rounded(6, 30, 46, 58, 4),
+             circle(15, 44, 2.0),
+             wave(15, 44, 6.6, 2.4, 45), wave(15, 44, 11.2, 2.4, 45), wave(15, 44, 15.8, 2.4, 45))
+
+
 # r40: the receiver's fan at 2.5 times its size, for the "Wi-Fi needed" panel
 K = 2.5
 WIFI_LARGE = union(
@@ -76,6 +101,13 @@ WIFI_LARGE = union(
     arc(56, 80, 18.5 * K, 3.6 * K, 225, 315),
     arc(56, 80, 26.5 * K, 3.6 * K, 225, 315),
 )
+
+
+# r43: the card (CARD above) 2.5 times as large, centred on the same 112 x 92 canvas
+CARD_LARGE = minus(rounded(6, 11, 106, 81, 10),
+                   circle(28.5, 46, 2.0 * K),
+                   wave(28.5, 46, 6.6 * K, 2.4 * K, 45), wave(28.5, 46, 11.2 * K, 2.4 * K, 45),
+                   wave(28.5, 46, 15.8 * K, 2.4 * K, 45))
 
 
 def coverage(f, x, y):
@@ -129,10 +161,11 @@ def png(path, rows):
 def main():
     out = pathlib.Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    for name, glyph in (('net_music', MUSIC), ('net_receiver', RECEIVER)):
+    for name, glyph in (('net_music', MUSIC), ('net_receiver', RECEIVER), ('net_card', CARD)):
         png(out / f'{name}_normal.png', render(glyph, False))
         png(out / f'{name}_pressed.png', render(glyph, True))
     png(out / 'net_wifi_large.png', render_white(WIFI_LARGE, 112, 92))
+    png(out / 'nfc_large.png', render_white(CARD_LARGE, 112, 92))
 
 
 if __name__ == '__main__':

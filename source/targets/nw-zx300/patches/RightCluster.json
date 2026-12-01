@@ -1,13 +1,14 @@
 {
-  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.",
+  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs. r43: while a card is emulated, the card emulator's mark (ui/nfc/images/stat_card_emu.png) in Sony's NFC mark's place.",
   "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-  "after_sha256": "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38",
+  "after_sha256": "15ed0c5af54d74b643a8b3f3242133553c7cc599bc47cd5306017b2b9cf6cd0b",
   "edits": [
     {
       "start": 2,
       "delete": 0,
       "insert": [
-        "import \"../net\"\n"
+        "import \"../net\"\n",
+        "import \"../nfc\" as Nfc\n"
       ]
     },
     {
@@ -15,6 +16,7 @@
       "delete": 0,
       "insert": [
         "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n",
+        "    Nfc.NfcState { id: nfcTop; objectName: \"compactNfcState\"; refreshOnStart: false; interval: 2000; active: cluster.visible }\n",
         "    // r41: the bar shows the source that last started playing, paused or not, until the other one\n",
         "    // starts: netplayd's \"owner\" (\"net\" from the moment the network player starts, \"sony\" from\n",
         "    // the moment Sony's player takes over); without it (an older netplayd), the network player\n",
@@ -58,6 +60,23 @@
       "delete": 0,
       "insert": [
         "            if (wifiGlyph.enabledIcon) found = true\n"
+      ]
+    },
+    {
+      "start": 71,
+      "delete": 2,
+      "insert": [
+        "                imageWidth: nfcTop.emulating ? 31 : 30\n",
+        "                imageHeight: nfcTop.emulating ? 22 : 28\n",
+        "                inkRect: nfcTop.emulating ? Qt.rect(0, 0, 31, 22) : Qt.rect(5, 4, 20, 20)   // (the mark at its own size)\n"
+      ]
+    },
+    {
+      "start": 78,
+      "delete": 1,
+      "insert": [
+        "                source: !enabledIcon ? \"\" : nfcTop.emulating ? Qt.resolvedUrl(\"../nfc/images/stat_card_emu.png\")\n",
+        "                        : cluster.imagePath + \"stat_sys_nfc.png\"\n"
       ]
     },
     {

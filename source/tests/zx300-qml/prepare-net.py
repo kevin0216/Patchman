@@ -81,6 +81,10 @@ def main():
     shutil.copy(UI / 'wifi' / 'WifiState.qml', out / 'wifi' / 'WifiState.qml')
     shutil.copy(UI / 'wifi' / 'WifiText.js', out / 'wifi' / 'WifiText.js')   # r36: WifiState's text
     shutil.copy(UI / 'wifi' / 'WifiFiveMark.qml', out / 'wifi' / 'WifiFiveMark.qml')   # r40: WifiGlyph's "5"
+    # r43: the top bar's card emulator mark reads pmnfc's state (ui/nfc/NfcState.qml)
+    (out / 'nfc' / 'images').mkdir(parents=True)
+    shutil.copy(UI / 'nfc' / 'NfcState.qml', out / 'nfc' / 'NfcState.qml')
+    shutil.copy(UI / 'nfc' / 'images' / 'stat_card_emu.png', out / 'nfc' / 'images' / 'stat_card_emu.png')
     (out / 'state').mkdir()
     shutil.copy(HERE / 'tst_net.qml', out / 'tst_net.qml')
 

@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony's back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony's transition between its Settings screens (ui/settings/PanelFade.qml drives Sony's TransitFaderAnimation; Settings' blind on Back).",
+  "description": "NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony's back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1's rows follow Sony's language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony's transition between its Settings screens (ui/settings/PanelFade.qml drives Sony's TransitFaderAnimation; Settings' blind on Back). r43: Settings > Card emulator under Sony's NFC checkbox (ui/nfc/NfcRow.qml) and its page as a panel (ui/nfc/NfcPanel.qml).",
   "before_sha256": "2559baa02eb6beb852ba5c1be7bf326436c183e7e58e989c84a131036d000181",
-  "after_sha256": "e25e2073e23243cf5da8edfb4aa2e5d142375664f681373ab38e9233c857be70",
+  "after_sha256": "93721a511b1d0aa92b26468823fe30ab79572c91a2c58fa9747e1f8db2b27c1e",
   "edits": [
     {
       "start": 7,
@@ -15,6 +15,7 @@
       "delete": 0,
       "insert": [
         "function openWifiPanel(){pmOpen(wifiPanelLoader)}\n",
+        "function openNfcPanel(){pmOpen(nfcPanelLoader)}\n",
         "function pmOpen(l){if(pmFade.item)pmFade.item.open(l);else l.active=true}\n",
         "function pmClose(l){if(pmFade.item)pmFade.item.close(l);else l.active=false}\n"
       ]
@@ -23,6 +24,10 @@
       "start": 14,
       "delete": 0,
       "insert": [
+        "if(nfcPanelLoader.active){\n",
+        "if(!nfcPanelLoader.item||nfcPanelLoader.item.close())pmClose(nfcPanelLoader)\n",
+        "return true\n",
+        "}\n",
         "if(wifiPanelLoader.active){\n",
         "if(!wifiPanelLoader.item||wifiPanelLoader.item.close())pmClose(wifiPanelLoader)\n",
         "return true\n",
@@ -100,6 +105,13 @@
       ]
     },
     {
+      "start": 555,
+      "delete": 0,
+      "insert": [
+        "Loader{visible:is_not_setting_for_bt_receiver;source:\"file:///system/vendor/sony-peq/ui/nfc/NfcRow.qml\";onLoaded:item.attach(rootSetting)}\n"
+      ]
+    },
+    {
       "start": 556,
       "delete": 0,
       "insert": [
@@ -117,30 +129,26 @@
       "start": 686,
       "delete": 1,
       "insert": [
-        "onLoaded:item.closed.connect(function(){pmClose(sortPanelLoader)})\n"
-      ]
-    },
-    {
-      "start": 688,
-      "delete": 0,
-      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(sortPanelLoader)})\n",
+        "}\n",
         "Loader{\n",
         "id:wifiPanelLoader\n",
         "anchors.fill:parent\n",
         "z:1002\n",
         "active:false\n",
         "source:\"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml\"\n",
-        "onLoaded:item.closed.connect(function(){pmClose(wifiPanelLoader)})\n"
-      ]
-    },
-    {
-      "start": 689,
-      "delete": 0,
-      "insert": [
+        "onLoaded:item.closed.connect(function(){pmClose(wifiPanelLoader)})\n",
+        "}\n",
         "property bool pmLlOn:pmLl.item?pmLl.item.on:false\n",
         "Loader{id:pmLl;source:\"file:///system/vendor/sony-peq/ui/usbdac/UsbDacDirect.qml\"}\n",
         "Loader{id:pmFade;source:\"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml\";onLoaded:item.attach(rootSetting,blindState,controller)}\n",
-        "}\n"
+        "Loader{\n",
+        "id:nfcPanelLoader\n",
+        "anchors.fill:parent\n",
+        "z:1002\n",
+        "active:false\n",
+        "source:\"file:///system/vendor/sony-peq/ui/nfc/NfcPanel.qml\"\n",
+        "onLoaded:item.closed.connect(function(){pmClose(nfcPanelLoader)})\n"
       ]
     }
   ]

@@ -1333,7 +1333,7 @@ Item {
         var host = pageHost()
         compiling = null
         if (!panel || panelKey !== key) {
-            var file = key === "dlna" ? "ReceiverPanel.qml" : "MusicPanel.qml"
+            var file = key === "dlna" ? "ReceiverPanel.qml" : key === "nfc" ? "NfcHomePage.qml" : "MusicPanel.qml"   // (r43: the card emulator)
             var t0 = Date.now()
             var comp = pageComponent(file, !!wait)
             if (comp && comp.status === Component.Loading) { compiling = comp; return false }

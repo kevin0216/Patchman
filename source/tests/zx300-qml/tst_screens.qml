@@ -386,8 +386,8 @@ Item {
             var t = walk(g, function (c) { return c.objectName === "patchmanNetTiles" })
             verify(t !== null, "LibraryTiles loads")
             tryVerify(function () { return t.reader && t.reader.readyState === XMLHttpRequest.DONE }, 2000)
-            compare(g.extraCount, 2)
-            compare(g.pageCount, Math.ceil((names.length + 2) / 8))
+            compare(g.extraCount, 3)   // r43: and the card emulator
+            compare(g.pageCount, Math.ceil((names.length + 3) / 8))
             return { grid: g, model: m, tiles: t }
         }
         function dropHome(h) { h.grid.destroy(); h.model.destroy(); wait(20) }
@@ -415,7 +415,7 @@ Item {
         function layoutOf(h, names) {
             var out = []
             for (var i = 0; i < names.length; i++)
-                out.push(names[i] === "music" || names[i] === "dlna" ? netCell(h, names[i]) : cellOf(h, names[i]))
+                out.push(names[i] === "music" || names[i] === "dlna" || names[i] === "nfc" ? netCell(h, names[i]) : cellOf(h, names[i]))
             return out
         }
         // the centre of a cell of the page shown, in the grid
@@ -444,8 +444,8 @@ Item {
         function test_home_1_tiles_after_sony() {
             homePut("")
             var h = makeHome(["All Songs", "Albums", "Artists", "Genres", "Playlists"])
-            compare(h.tiles.slots, [5, 6])
-            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "music", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
+            compare(h.tiles.slots, [5, 6, 7])
+            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "music", "dlna", "nfc"]), [0, 1, 2, 3, 4, 5, 6, 7])
             // taps: Sony's tiles go to Sony (touchListAt with Sony's row), ours open their pages
             mouseClick(h.grid, cx(1), cy(1))
             compare(homeTouches.count, 1)
@@ -454,6 +454,8 @@ Item {
             compare(homeScreen.opened, "dlna")
             mouseClick(h.grid, cx(5), cy(5))
             compare(homeScreen.opened, "music")
+            mouseClick(h.grid, cx(7), cy(7))
+            compare(homeScreen.opened, "nfc", "r43: the card emulator's tile opens its page")
             compare(homeTouches.count, 1)
             // a press shows the pressed image, ours as Sony's
             mousePress(h.grid, cx(5), cy(5))
@@ -475,9 +477,9 @@ Item {
             compare(h.grid.delegateCurrentId, h.tiles.firstId, "YouTube Music lifted")
             compare(netCell(h, "music"), -1, "hidden under the lifted copy, as Sony's are")
             mouseMove(h.grid, cx(0) + 50, cy(0), -1, Qt.LeftButton)
-            compare(h.tiles.slots, [0, 6])
+            compare(h.tiles.slots, [0, 6, 7])
             wait(350)
-            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "dlna"]), [1, 2, 3, 4, 5, 6])
+            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "dlna", "nfc"]), [1, 2, 3, 4, 5, 6, 7])
             mouseRelease(h.grid, cx(0) + 50, cy(0))
             tryCompare(h.grid, "iconAnimation", false, 2000)
             wait(50)
@@ -485,7 +487,7 @@ Item {
             compare(homeMoves.count, 0)
             compare(homeMoveEnds.count, 0)
             tryVerify(function () { return h.tiles.writer && h.tiles.writer.readyState === XMLHttpRequest.DONE }, 2000)
-            compare(JSON.parse(homeSaved()), { music: 0, dlna: 6 })
+            compare(JSON.parse(homeSaved()), { music: 0, dlna: 6, nfc: 7 })
             // taps follow: the first cell is YouTube Music, the second Sony's first row
             mouseClick(h.grid, cx(0), cy(0))
             compare(homeScreen.opened, "music")
@@ -498,10 +500,10 @@ Item {
             compare(homeMoves.signalArguments[0][1], 0)
             compare(homeMoveEnds.count, 1, "Sony saves its order")
             compare(h.model.get(0).icon_name, "Playlists")
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
+            compare(h.tiles.slots, [1, 6, 7])
+            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna", "nfc"]), [0, 1, 2, 3, 4, 5, 6, 7])
             tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 6 })
+            compare(JSON.parse(homeSaved()), { music: 1, dlna: 6, nfc: 7 })
             // taps: Sony's row numbers in Sony's new order
             mouseClick(h.grid, cx(2), cy(2))
             compare(homeTouches.signalArguments[homeTouches.count - 1][0], 1)
@@ -512,49 +514,50 @@ Item {
 
         function test_home_3_restored_at_start() {
             // Sony's own order from Sony's settings, ours from home-tiles.json
+            // (r43: a file saved before the card emulator's tile: it goes after Sony's, the others stay)
             homePut('{"music": 1, "dlna": 6}\n')
             var h = makeHome(["Playlists", "All Songs", "Albums", "Artists", "Genres"])
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
+            compare(h.tiles.slots, [1, 6, 7])
+            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna", "nfc"]), [0, 1, 2, 3, 4, 5, 6, 7])
             // Sony's tiles among Sony's: Sony's move, as without the network tiles
             longDrag(h, 4, [5])
             compare(homeMoves.count, 1)
             compare(homeMoves.signalArguments[0][0], 3)
             compare(homeMoves.signalArguments[0][1], 4)
             compare(homeMoveEnds.count, 1)
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Genres", "Artists", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
+            compare(h.tiles.slots, [1, 6, 7])
+            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Genres", "Artists", "dlna", "nfc"]), [0, 1, 2, 3, 4, 5, 6, 7])
             // DLNA dragged up over two of Sony's tiles: no Sony move
             longDrag(h, 6, [3, 2])
             compare(homeMoves.count, 1)
-            compare(h.tiles.slots, [1, 2])
-            compare(layoutOf(h, ["Playlists", "music", "dlna", "All Songs", "Albums", "Genres", "Artists"]), [0, 1, 2, 3, 4, 5, 6])
+            compare(h.tiles.slots, [1, 2, 7])
+            compare(layoutOf(h, ["Playlists", "music", "dlna", "All Songs", "Albums", "Genres", "Artists", "nfc"]), [0, 1, 2, 3, 4, 5, 6, 7])
             tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 2 })
+            compare(JSON.parse(homeSaved()), { music: 1, dlna: 2, nfc: 7 })
             // fewer of Sony's tiles (Sony's Library icon settings): a slot past the end is the last
             dropHome(h)
             homePut('{"music": 0, "dlna": 9}\n')
             h = makeHome(["All Songs", "Albums", "Artists"])
-            compare(h.tiles.slots, [0, 4])
+            compare(h.tiles.slots, [0, 4, 5])
             // Sony's "initialize icon display": ours after Sony's again
             homeScreen.iconListInitialize()
-            compare(h.tiles.slots, [3, 4])
+            compare(h.tiles.slots, [3, 4, 5])
             tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
             compare(JSON.parse(homeSaved()), {})
             dropHome(h)
         }
 
         function test_home_4_across_pages() {
-            // nine of Sony's tiles: ours on page 2 (slots 9 and 10)
+            // nine of Sony's tiles: ours on page 2 (slots 9, 10 and 11)
             homePut("")
             var names = ["All Songs", "Albums", "Artists", "Genres", "Playlists", "Folders", "Hi-Res", "Recent", "Podcasts"]
             var h = makeHome(names)
             var g = h.grid
-            compare(h.tiles.slots, [9, 10])
+            compare(h.tiles.slots, [9, 10, 11])
             compare(g.pageCount, 2)
             g.gridViewBinding(1)
             g.setPageIndex(1)
-            compare(layoutOf(h, ["Podcasts", "music", "dlna"]), [8, 9, 10])
+            compare(layoutOf(h, ["Podcasts", "music", "dlna", "nfc"]), [8, 9, 10, 11])
             // YouTube Music dragged to the left edge: the page turns, it takes the second cell of
             // page 1, and Sony's eighth tile is pushed to page 2 (Sony's flying copy)
             mousePress(g, cx(9), cy(9))
@@ -562,7 +565,7 @@ Item {
             verify(g.iconAnimation)
             mouseMove(g, 20, cy(1), -1, Qt.LeftButton)
             compare(g.pageIndex, 0)
-            compare(h.tiles.slots, [1, 10])
+            compare(h.tiles.slots, [1, 10, 11])
             compare(g.delegatePagingId, 7, "Recent flies to page 2")
             compare(homeMoves.count, 0)
             mouseRelease(g, 20, cy(1))
@@ -574,9 +577,9 @@ Item {
             g.gridViewBinding(1)
             g.setPageIndex(1)
             tryCompare(g, "contentX", 480, 1000)
-            compare(layoutOf(h, ["Recent", "Podcasts", "dlna"]), [8, 9, 10])
+            compare(layoutOf(h, ["Recent", "Podcasts", "dlna", "nfc"]), [8, 9, 10, 11])
             tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 10 })
+            compare(JSON.parse(homeSaved()), { music: 1, dlna: 10, nfc: 11 })
             dropHome(h)
             root.controller = {screenID: ""}
         }

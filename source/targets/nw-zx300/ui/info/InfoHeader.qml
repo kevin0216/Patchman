@@ -83,6 +83,10 @@ Item {
         color: header.white
         x: by.x
         y: 270 - baselineOffset
+        // r43: a local build's longer version (YYYY.MM.DD.HHMM.pb-COMMIT) made smaller to fit
+        width: rule.x + rule.width - x
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 11
     }
     Text {
         id: copyrightText

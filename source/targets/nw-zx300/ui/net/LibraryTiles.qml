@@ -1,7 +1,9 @@
 import QtQuick 2.3
 import "qrc:/parts"
+import "NetText.js" as Tn
 
-// NW-ZX300 port r16: two more tiles on the Home screen's library grid beside Sony's own (the grid's
+// NW-ZX300 port r16: two more tiles on the Home screen's library grid beside Sony's own (r43: three,
+// the card emulator's too; the grid's
 // model is Sony's C++ list, so these are drawn beside it, in cells of their own): YouTube Music and
 // the DLNA receiver. Loaded by the grid (qrc:/components/LibraryIcon.qml, 0x5f7d91, as `pmTiles`),
 // which counts them in its pages through `extraCount` and reports its own count in `baseCount`.
@@ -38,8 +40,11 @@ Item {
     property string stateUrl: "file:///data/sony-peq/runtime/home-tiles.json"
     readonly property var entries: [
         { key: "music", label: "YouTube Music", image: "net_music" },
-        { key: "dlna", label: "DLNA", image: "net_receiver" }
+        { key: "dlna", label: "DLNA", image: "net_receiver" },
+        // r43 (owner's request): the card emulator (ui/nfc), opened over Home as the others are
+        { key: "nfc", label: "Card emulator", image: "net_card" }
     ]
+    function labelOf(d) { return Tn.t(d.label) }
     // the tiles' ids in the grid (Sony's rows have small ids; -1 is Sony's "none")
     readonly property int firstId: 9000
     // Sony's tile colour, taken from its first tile (the theme sets it)
@@ -132,7 +137,7 @@ Item {
         if (e < 0) return grid.list.get(slot < 0 ? slot : sonyIndex(slot))
         var d = entries[e], img = imageDir + d.image
         return { id: firstId + e, file_name: img + "_normal.png", pressed_file_name: img + "_pressed.png",
-                 selected_file_name: img + "_pressed.png", back_color: backColor, icon_name: d.label }
+                 selected_file_name: img + "_pressed.png", back_color: backColor, icon_name: labelOf(d) }
     }
     function move(from, to) {
         if (!grid || from === to || from < 0 || to < 0 || from >= total || to >= total) return
@@ -190,6 +195,9 @@ Item {
             var o = JSON.parse(text), out = []
             for (var i = 0; i < entries.length; i++) {
                 var v = o[entries[i].key]
+                // r43: a tile newer than the file (the card emulator) goes after Sony's tiles, and the
+                // others keep the places the owner gave them
+                if (v === undefined) { out.push(1000000); continue }
                 if (typeof v !== "number" || v < 0 || v !== Math.floor(v)) return []
                 out.push(v)
             }
@@ -264,7 +272,7 @@ Item {
                 font { pixelSize: tiles.grid.icon_label_pixel_size; weight: Font.Light }
                 wrapMode: Text.Wrap
                 color: tiles.grid.icon_label_color
-                text: modelData.label
+                text: tiles.labelOf(modelData) + viewstyle.empty_string
             }
         }
     }

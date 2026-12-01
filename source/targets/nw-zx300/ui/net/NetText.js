@@ -14,6 +14,7 @@ var T = {
     // Home tiles, pages
     "YouTube Music": ["YouTube Music", "YouTube Music"],
     "DLNA": ["DLNA", "DLNA"],
+    "Card emulator": ["卡片模擬器", "カードエミュレーター"],   // r43: the card emulator's Home tile
     "Home": ["首頁", "ホーム"],
     "Search": ["搜尋", "検索"],
     "New search": ["新的搜尋", "新しい検索"],
