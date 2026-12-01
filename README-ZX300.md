@@ -426,8 +426,9 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   network player has the output (Sony's app let them through only for its own playing player). Once the network player stops, the buttons are Sony's again.
 - **USB with the screen off (r27).** While a computer is connected, the Walkman stays awake, so
   adb and the storage stay connected when the screen goes off (before, the Walkman went to sleep
-  and its USB went off with it). A charger alone does not keep it awake. `usb_awake=off` in
-  `netplay.conf` turns it off.
+  and its USB went off with it). A charger alone does not keep it awake. Since 2026-12-01 this is
+  done from inside Sony's own USB service (UsbMgrServiceFw) instead of the network player, as a
+  system function; `/data/sony-peq/runtime/usb-awake-off` turns it off.
 
 ### Now Playing like Sony's player (r39)
 

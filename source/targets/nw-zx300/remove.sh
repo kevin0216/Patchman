@@ -96,6 +96,11 @@ require_space() {
     [ "$FREE_KIB" -ge "$2" ] || fail "Insufficient space on $1; need ${2}KiB, available ${FREE_KIB}KiB"
 }
 
+known_usbawake() {
+  hash_is "$1" "09bd3a92caf2a22f8ad837f7aa4c8c2c1e9ea948baf7e664d93c4f010c1f9a1e" && return 0
+  return 1
+}
+
 known_dsee() {
   hash_is "$1" "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1" && return 0
   hash_is "$1" "37ddf30c036ae5c29a16ea04fc2e0e37039aa9f4f3b85a5f06382b2789901ce8" && return 0
@@ -277,6 +282,7 @@ put "$PM/backup/bootswitcher.sh" "$BOOT" 755 || fail "Restore native boot"
 progress 95
 # r36: Sony's daemon preloads nothing; DSEE Ultimate's preload file goes too (its engine files stay, inert).
 if known_dsee "$ROOT/preload/SoundServiceFw.so"; then "$BB" rm -f "$ROOT/preload/SoundServiceFw.so"; fi
+if known_usbawake "$ROOT/preload/UsbMgrServiceFw.so"; then "$BB" rm -f "$ROOT/preload/UsbMgrServiceFw.so"; fi
 # r41: Sony's screen table as it was, only when it is Patchman's edit of Sony's own table.
 SCREENS=$BIN/ScreenSettings.json
 if hash_is "$SCREENS" 2e5d73b290741298d287f8baba481716db794639c4a066f8ecf170fb5525574d &&

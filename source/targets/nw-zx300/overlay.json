@@ -26,7 +26,8 @@
     "Network player (r24): Recently played, Favorites and search history (kept on the Walkman in /data/sony-peq/runtime/ytm-library.json); press and hold a row for Play next, Add to queue and Add to / Remove from favorites (an album's or playlist's songs are queued); Now Playing has Add to favorites and Up next (the queue, with an Autoplay switch: YouTube Music's suggestions follow when a queue ends); Search opens the history first. Sony's navigation bar: Back is drawn with Sony's enabled image while a page is open (Sony greys it on Home); the go-to-player button opens the network player's Now Playing while it plays; Sony's dialogs (the Options menu) are no longer drawn under the page, which steps aside while one is open. Pages slide in, Now Playing slides up. netplayd holds a wake lock while it loads and plays (the Walkman suspended with the screen off and aplay died: 'Broken pipe') and opens the output again if it fails; the Sign in row shows the account's name again after a restart.",
     "Network player (r25): with the screen off playback stalled until the screen came on: netplayd's aplay used hw:0,4, the MT8590's low-power path driven by a Cortex-M4 coprocessor that stops answering ('CM4 not respond?') unless Sony's sound service manages it; netplayd now plays to hw:0,0 (the codec's hi-res output) first. Sony's go-to-player button opens the network player's Now Playing on any screen whenever the network player played last (the navigation bar on screen is found each time). The YouTube Music and DLNA pages sit in Sony's main window under its popup, dialog and overlay layers, so Sony's Options menu opens over the page as over Sony's screens (r24 hid the page). Seeking: the bar stays where it was let go until playback gets there, and netplayd reports the target at once. Drag Now Playing down to dismiss it. Sony's own icons: its Bookmark option icon for Favorites and the favourite options, its Recently added filter icon for Recently played, its Add to playlists icon for Play next and Add to queue.",
     "Network player (r26): the sound goes through Sony's own sound service when it can, so Sony's sound processing applies (DSEE HX, the EQs, DC Phase, Vinyl processor, Patchman's PEQ) and the service routes it: sstrack (native, built like btrx against libSoundService.so) plays netplayd's PCM as a music track of its own, with the calls and track settings of Sony's own line-in player (AudioInPlayerExhal). The service has one music track, which Sony's player keeps while paused once it has played since start-up; then sstrack is refused at once and netplayd plays through aplay as in r25. sstrack deletes its track on every exit (end of input, SIGTERM, crash signals) and netplayd stops it with SIGTERM, never SIGKILL first. Now Playing adds 'Sony sound processing' to the format while it applies; netplay.conf sound_service=off turns it off.",
-    "Network player (r27): the Walkman stays awake while a computer is connected (USB configured): with the screen off and no wake lock its autosleep suspended even on USB, and suspending turned the USB PHY off, so the computer lost the Walkman (adb and mass storage) whenever the screen went off. netplayd holds a wake lock (patchman-usb) while /sys/class/android_usb/android0/state is CONFIGURED; a charger alone never configures USB, so the Walkman still sleeps on a charger; netplay.conf usb_awake=off turns it off. sstrack is rebuilt from its source without the PlayerService suspend experiment (unsafe: a second 'MusicPlayerNode' controller is a separate one, and its orphan was followed by a restart by Sony's fr_job), so Sony's sound processing still applies only when Sony's player does not hold the music track.",
+    "Awake while a computer is connected (r27; since 2026-12-01 from inside Sony's USB system daemon, not netplayd): with the screen off Walkman One's autosleep suspended even on USB, and suspending turned the USB PHY off, so the computer lost the Walkman (adb and mass storage) whenever the screen went off. A small library the hagodaemon wrapper preloads into Sony's UsbMgrServiceFw (native/usbawake.cpp, $ROOT/preload/UsbMgrServiceFw.so) holds the wake lock patchman-usb while /sys/class/android_usb/android0/state is CONFIGURED, woken by the kernel's uevents; a charger alone never configures USB, so the Walkman still sleeps on a charger. /data/sony-peq/runtime/usb-awake-off turns it off. Like every preload it needs Patchman's wrapper (PEQ on).",
+    "Network player (r27): sstrack is rebuilt from its source without the PlayerService suspend experiment (unsafe: a second 'MusicPlayerNode' controller is a separate one, and its orphan was followed by a restart by Sony's fr_job), so Sony's sound processing still applies only when Sony's player does not hold the music track.",
     "Network player (r28): Sony's sound processing for YouTube Music and the DLNA receiver, and the side buttons. Patchman's hook (native/apphook.cpp, libpm_apphook.so), preloaded into the modified player only, finds Sony's FunctionMgr and key objects through the Qt calls the app imports (string connect, QMetaObject::activate). Before netplayd opens its sound-service track it asks the app for 'no function' (kFuncNone), which closes Sony's player and frees the one music track, keeping its resume point; 1.5 s after the network player lets the track go, the app's music function comes back and Sony's player reopens paused where it was. The app's boot function is stored as music again, so a restart starts Sony's player as usual. While something plays or is paused in the network player, the side buttons play/pause, next and previous control it (holding next or previous seeks 5 s per repeat); volume and HOLD stay Sony's. A song picked in Sony's player stops the network player first; the app's own requests for its player (after its database check, back from Settings) are held back while the network player plays.",
     "Network player (r29): on r28 a resume right after a pause could find Sony's app still reopening its player; it answered 'not now' to the request for no function, so Sony's player kept its function (the network player still got the track, since a reopened player takes it only when it plays). The hook now asks again every 2 s while the network player holds the track, and a song picked in Sony's player stops the network player first whenever the network player asked for the track, not only once the app had switched.",
     "Network player (r30): r28-r29 switched Sony's app to 'no function' to free the music track; the app treats that like USB mass storage (a database update on every switch, with a computer connected the SD card handed over and back with a 'not removed safely' dialog), and a pause and resume chained the updates into a loop. The hook no longer switches functions and netplayd no longer asks: sstrack is used when the track is free (until Sony's player has played since start-up), aplay otherwise, as in r27. The side buttons stay (play/pause, next, previous, hold to seek) and a song picked in Sony's player while sstrack holds the track stops the network player first.",
@@ -414,8 +415,8 @@
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
     }
   },
-  "bundle_sha256": "75907f6a001c51999762ecc414aa82b7476da65b04d03376c546e21a4d622384",
-  "bundle_size": 16076682,
+  "bundle_sha256": "09753f142c45510908aa1df90e52eeab305027ccc8740b524afda8d63bacb10d",
+  "bundle_size": 16076977,
   "new_members": [
     {
       "name": "list-search",
@@ -626,7 +627,7 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "6ebb910c39190a524fa4d5cb2547670150990c8e01e8c11f7d25eae90883b92b"
+      "sha256": "01a81a3effa80e2e740524947f8da527b794d50534bb43479d4b8f992df5d6ee"
     },
     {
       "name": "net-state",
@@ -774,6 +775,13 @@
       "mode": "644",
       "destination": "$ROOT/preload/SoundServiceFw.so",
       "sha256": "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1"
+    },
+    {
+      "name": "usb-awake",
+      "source": "targets/nw-zx300/bin/libpm_usbawake.so",
+      "mode": "644",
+      "destination": "$ROOT/preload/UsbMgrServiceFw.so",
+      "sha256": "09bd3a92caf2a22f8ad837f7aa4c8c2c1e9ea948baf7e664d93c4f010c1f9a1e"
     },
     {
       "name": "dsee-engine",
@@ -1075,7 +1083,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "b6ac85c1ec4e92d4226e3de47e4a7952ddf00dbfb7640ca5a34e45bb24789de7"
+      "sha256": "db9c6679a6262baba9dbbe6c9c66fc7c51634bd9e5d75ff577b00ced5655f895"
     },
     {
       "name": "info-art",
