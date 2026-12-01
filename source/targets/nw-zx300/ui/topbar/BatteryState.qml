@@ -329,8 +329,8 @@ Item {
     }
     // ---- r41: the learner's sample, one a minute, screen on or off -----------------------------
     // Only the BatteryState that claims the learner (BatteryHistory.js) reads: the capacity and
-    // status, USB and the ac supply, the backlight, DSEE (/tmp/pm-dsee-active), netplayd's state
-    // (st) and the hook's function (func). All small sysfs and tmpfs files.
+    // status, USB and the ac supply, the backlight and the hook's function (func). All small sysfs and
+    // tmpfs files. (Nextman Lite has no DSEE and no network player: those two loads are never seen.)
     // Debugging (/contents/Nextman-debug or Patchman-debug at start-up) it also writes one line a
     // minute to battery-history-HH.csv (a file per hour of the day, rewritten each minute: at most 60
     // lines, about 5 KB; an hour's file from the same date and hour, after a restart, is continued):
@@ -340,8 +340,6 @@ Item {
     property bool learning: true
     property int sampleInterval: 60000
     property string historyDir: "file:///data/sony-peq/runtime/"
-    property string dseeUrl: "file:///tmp/pm-dsee-active"
-    property string netStateUrl: "file:///tmp/patchman-net/state.json"
     property string appStateUrl: "file:///tmp/patchman-app/state"
     property var historyLines: []
     property string historyHour: ""
@@ -353,7 +351,7 @@ Item {
         if (!BatteryHistory.claim(battery)) return
         var serial = ++sampleSerial
         var urls = [["cap", capacityUrl], ["st", statusUrl], ["usb", usbOnlineUrl], ["ac", acOnlineUrl],
-                    ["br", brightnessUrl], ["dsee", dseeUrl], ["net", netStateUrl], ["app", appStateUrl]]
+                    ["br", brightnessUrl], ["app", appStateUrl]]
         if (BatteryHistory.io.debug === 1) urls.push(["uv", voltageUrl])
         var v = {}, left = urls.length
         urls.forEach(function (u) {

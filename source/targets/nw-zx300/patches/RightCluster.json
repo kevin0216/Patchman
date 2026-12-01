@@ -1,49 +1,13 @@
 {
-  "description": "NW-ZX300: the network player's play state and format while it is active; at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs.",
+  "description": "NW-ZX300: at high gain, the top bar shows Sony's high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; 6 px spacing and 2 px volume padding. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) beside the other status icons while the library is updated.",
   "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-  "after_sha256": "ebbfd958198e518f4d4eeeb9e82b1a6f2001005d28bfe270f3285be9b4e64d38",
+  "after_sha256": "592bafc0b89e46c82fcf685fb9f78e74f3d3ad422301d6331d4fe7677b9559a2",
   "edits": [
-    {
-      "start": 2,
-      "delete": 0,
-      "insert": [
-        "import \"../net\"\n"
-      ]
-    },
-    {
-      "start": 17,
-      "delete": 0,
-      "insert": [
-        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n",
-        "    // r41: the bar shows the source that last started playing, paused or not, until the other one\n",
-        "    // starts: netplayd's \"owner\" (\"net\" from the moment the network player starts, \"sony\" from\n",
-        "    // the moment Sony's player takes over); without it (an older netplayd), the network player\n",
-        "    // starting to play (or a new track while it plays) or Sony's own play icon coming on.\n",
-        "    // \"sony\" at start-up unless the network player plays. Its glyph, the status bar's format\n",
-        "    // text and hi-res colour (netFormat, netHiRes) and the DSEE logo's pause hold follow it.\n",
-        "    property string lastStarted: \"sony\"\n",
-        "    readonly property string owner: netTop.s.owner === \"net\" || netTop.s.owner === \"sony\" ? netTop.s.owner : lastStarted\n",
-        "    readonly property bool netShown: owner === \"net\" && netTop.active\n",
-        "    readonly property string netStart: netTop.playing ? \"seq \" + netTop.s.seq : \"\"\n",
-        "    onNetStartChanged: if (netStart !== \"\") lastStarted = \"net\"\n",
-        "    readonly property bool sonyPlaying: playback.sonyName === \"stat_notify_audio_track_play.png\"\n",
-        "    onSonyPlayingChanged: if (sonyPlaying) lastStarted = \"sony\"\n",
-        "    readonly property string netFormat: netShown ? netTop.format : \"\"\n",
-        "    readonly property bool netHiRes: netShown && netTop.hiRes\n"
-      ]
-    },
     {
       "start": 19,
       "delete": 1,
       "insert": [
         "    spacing: 6\n"
-      ]
-    },
-    {
-      "start": 26,
-      "delete": 0,
-      "insert": [
-        "        overrideName: cluster.netShown ? (netTop.playing ? \"stat_notify_audio_track_play.png\" : \"stat_notify_audio_track_pause.png\") : \"\"\n"
       ]
     },
     {
@@ -54,30 +18,10 @@
       ]
     },
     {
-      "start": 44,
-      "delete": 0,
-      "insert": [
-        "            if (wifiGlyph.enabledIcon) found = true\n"
-      ]
-    },
-    {
-      "start": 81,
-      "delete": 0,
-      "insert": [
-        "        // NW-ZX300 port: Sony's Wi-Fi strength icon while Wi-Fi is connected.\n",
-        "        WifiGlyph {\n",
-        "            id: wifiGlyph\n",
-        "            imagePath: cluster.imagePath\n",
-        "            pollActive: cluster.visible\n",
-        "            onEnabledIconChanged: wirelessRefresh.restart()\n",
-        "        }\n"
-      ]
-    },
-    {
       "start": 82,
       "delete": 0,
       "insert": [
-        "    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n"
+        "    ActivityMark { statusModel: cluster.statusModel; imagePath: cluster.imagePath }\n"
       ]
     },
     {

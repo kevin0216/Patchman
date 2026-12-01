@@ -1,6 +1,6 @@
 import QtQuick 2.3
 import "qrc:/parts"
-import "NetText.js" as Tn
+import "PowerText.js" as Tn
 
 // NW-ZX300 port r39: a power menu. Holding the power button opens Sony's "Power off? …" dialog
 // (Sony's DialogManager, message 0124: an OkCancelDialog with Sony's text 010096, Cancel and OK).
@@ -9,6 +9,7 @@ import "NetText.js" as Tn
 // off, each done at once. Power off is Sony's own OK (the dialog host's accepted(), which Sony's
 // DialogManager takes as OK); Restart asks Sony's power manager through Patchman's hook in Sony's
 // app (its "reboot" command). Sony's Back closes it, as it closes Sony's dialog.
+// (Nextman Lite: ui/power, with its own text table, PowerText.js.)
 // r42 (owner: system wide): Sony's main window (0x611889) loads it over its dialog layer
 // (qrc:/framework/Dialog.qml, its `dialog`) once at start, so it works on every screen and in every mode
 // (USB DAC, Bluetooth receiver); NetHome made it before, only once Home had been laid out.

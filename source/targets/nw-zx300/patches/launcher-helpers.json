@@ -1,13 +1,13 @@
 {
-  "description": "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).",
+  "description": "NW-ZX300 Lite: start the list search helper (listsearch) with the modified player; export its log as sony_listsearch.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28; in Lite for the power menu's Restart); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).",
   "before_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-  "after_sha256": "1dee8f0f4ea8664f837236375b30268758e3a0c4ec0a47aef187b877e928a6ac",
+  "after_sha256": "f72e6ef86a8f6d8e7e1dd577748d738522ff3afad55e48567658adb55378667e",
   "edits": [
     {
       "start": 26,
       "delete": 2,
       "insert": [
-        "for file in btrx.log listsearch.log wifid.log netplayd.log llusbdac.log pmboost.log battery-diagnostic.json album-native-years.log album-year-cache.log goto-navigation-b6.json goto-target.json cassette-root.json cassette-component.json cassette-launch.txt; do\n",
+        "for file in listsearch.log llusbdac.log pmboost.log battery-diagnostic.json album-native-years.log album-year-cache.log goto-navigation-b6.json goto-target.json cassette-root.json cassette-component.json cassette-launch.txt; do\n",
         "    if [ \"${PATCHMAN_DEBUG:-0}\" = 1 ] && [ -r \"/data/sony-peq/runtime/$file\" ]; then\n"
       ]
     },
@@ -29,26 +29,13 @@
         "PM_LOG=/tmp/patchman-log\n",
         "if [ \"${PATCHMAN_DEBUG:-0}\" = 1 ]; then\n",
         "    PM_LOG=/data/sony-peq/runtime\n",
-        "    if command -v pm_cap_log >/dev/null 2>&1; then pm_cap_log \"$PM_LOG/wifid.log\" 262144; fi\n",
         "else\n",
         "    (rm -f /data/sony-peq/runtime/btrx.log /data/sony-peq/runtime/listsearch.log /data/sony-peq/runtime/wifid.log /data/sony-peq/runtime/netplayd.log /data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log) 2>/dev/null\n",
         "fi\n",
         "(mkdir -p \"$PM_LOG\") 2>/dev/null\n",
-        "# NW-ZX300 port: Bluetooth receiver bridge (one per boot; it exits if one is running).\n",
-        "if [ -x /system/vendor/patchman/btrx ]; then\n",
-        "    /system/vendor/patchman/btrx </dev/null >\"$PM_LOG/btrx.log\" 2>&1 &\n",
-        "fi\n",
         "# NW-ZX300 port: list search through Sony's media store (one per boot).\n",
         "if [ -x /system/vendor/patchman/listsearch ]; then\n",
         "    /system/vendor/patchman/listsearch </dev/null >\"$PM_LOG/listsearch.log\" 2>&1 &\n",
-        "fi\n",
-        "# NW-ZX300 port: Wi-Fi daemon (setuid root, one per boot).\n",
-        "if [ -x /system/vendor/patchman/wifid ]; then\n",
-        "    /system/vendor/patchman/wifid </dev/null >>\"$PM_LOG/wifid.log\" 2>&1 &\n",
-        "fi\n",
-        "# NW-ZX300 port: network player (YouTube Music, DLNA receiver; one per boot).\n",
-        "if [ -x /system/vendor/patchman/netplayd ]; then\n",
-        "    /system/vendor/patchman/netplayd serve </dev/null >>\"$PM_LOG/netplayd.log\" 2>&1 &\n",
         "fi\n",
         "# NW-ZX300 port r40: llusbdac, the low-latency USB DAC: loads its module once per boot (setuid root),\n",
         "# so Sony's USB DAC mode uses it. No interface; /data/sony-peq/runtime/llusbdac-off keeps Sony's own.\n",

@@ -1,15 +1,15 @@
 {
-  "description": "NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony's position and size. r40: Sony's BLUETOOTH and USB AUDIO labels the same way. r41: Sony's DSEE HX / DSEE Ultimate logo (ui/topbar/DseeBadge.qml) while DSEE processes the playback (held for the track through a pause), on row 1 after the badge or label or in the badge's place, centred on the badge's pill.",
+  "description": "NW-ZX300: restore Sony volume bar (Numeric mode); with the balanced jack and format text, BALANCED badge on row 1 at 75% and format text on row 2; without format text, the badge keeps Sony's position and size. r40: Sony's BLUETOOTH and USB AUDIO labels the same way.",
   "before_sha256": "8fc761312026667151eb23db63035f5303e7fe350ca43dc2315b4f511d6cc5a5",
-  "after_sha256": "0c36567c62339cd4f60ac761fff0451fd0c4c98fc6f052a2678e94e9a69b89d7",
+  "after_sha256": "40f4266042b9f3b1b07b9fa65156569ff22cb81daa2d6019694fc40be959b909",
   "edits": [
     {
       "start": 51,
       "delete": 0,
       "insert": [
         "id: volumeRect\n",
-        "readonly property string qualityText: extras.item && extras.item.netFormat ? extras.item.netFormat : soundQualityText\n",
-        "readonly property bool qualityHiRes: extras.item && extras.item.netFormat ? extras.item.netHiRes : isHighResolution\n"
+        "readonly property string qualityText: soundQualityText\n",
+        "readonly property bool qualityHiRes: isHighResolution\n"
       ]
     },
     {
@@ -40,28 +40,17 @@
       ]
     },
     {
-      "start": 86,
-      "delete": 0,
-      "insert": [
-        "}\n",
-        "Loader {\n",
-        "id: dsee\n",
-        "source: \"file:///system/vendor/sony-peq/ui/topbar/DseeBadge.qml\"\n",
-        "onLoaded: item.attach(volumeRect, balanceIcon, outputTypeLabel, extras)\n"
-      ]
-    },
-    {
       "start": 92,
       "delete": 1,
       "insert": [
-        "anchors.leftMargin: outputType === \"HeadPhone\" || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 12 : 114\n"
+        "anchors.leftMargin: outputType === \"HeadPhone\" || outputTypeLabel.visible ? 12 : 114\n"
       ]
     },
     {
       "start": 94,
       "delete": 0,
       "insert": [
-        "anchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible || dsee.item && dsee.item.visible ? 8 : 0\n"
+        "anchors.verticalCenterOffset: visibleBalanceIcon || outputTypeLabel.visible ? 8 : 0\n"
       ]
     },
     {

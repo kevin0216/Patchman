@@ -1,5 +1,5 @@
 {
-  "description": "NW-ZX300 r42: Sony's processing mark (stat_sys_processing_anim1-8.png, the library being updated) is not drawn at the left of Sony's status row while the compact cluster is active: the cluster draws it right after the Wi-Fi mark (ui/topbar/ActivityMark.qml).",
+  "description": "NW-ZX300 r42: Sony's processing mark (stat_sys_processing_anim1-8.png, the library being updated) is not drawn at the left of Sony's status row while the compact cluster is active: the cluster draws it beside the other status icons (ui/topbar/ActivityMark.qml).",
   "before_sha256": "8fe77ef34e0f54880684cff7b70ddd3ba8a69d4988b49a0d111d5d57241a0ee2",
   "after_sha256": "8cc9c60e2baa872dbec1667f5d42c873d140df513437d2f6d5f1e36aab5518cb",
   "edits": [
