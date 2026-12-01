@@ -1,0 +1,51 @@
+{
+  "description": "NW-ZX300 Lite: the sound pages' five page dots are four (no dot for DC Phase Linearizer's own slot, which Lite's screen table no longer reaches).",
+  "before_sha256": "0bd7c22dd4389f1dea386b0af2363e2f9176cc24c288dad6afa85d72b519d113",
+  "after_sha256": "ca9d52a32c7dc1ac14601e2601d340ce7ecdc342381cfb478f6302a1e9ab6ddc",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 4,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 11,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 14,
+      "delete": 1,
+      "insert": [
+        "        return (index+(index>1&&properties[\"mark_count\"]===5) === properties[\"now_index\"])\n"
+      ]
+    },
+    {
+      "start": 18,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 22,
+      "delete": 2,
+      "insert": [
+        "            model: properties[\"mark_count\"]-(properties[\"mark_count\"]===5)\n"
+      ]
+    },
+    {
+      "start": 30,
+      "delete": 2,
+      "insert": []
+    }
+  ]
+}
