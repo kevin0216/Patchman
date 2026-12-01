@@ -32,24 +32,6 @@ Item {
     }
     Loader { id: screenLoader; anchors.fill: parent }
 
-    // r42: Home's library grid (0x5f7d91, patched from the player) and the network tiles
-    // (ui/net/LibraryTiles.qml). Sony's C++ list stands in as a ListModel with Sony's count() that
-    // moves its rows on Sony's iconMove, as Sony's LibraryTopViewModel does (OnIconListMove); the
-    // grid sits in a stand-in for Home's Contents.qml (openNetPanel, iconListInitialize).
-    Component {
-        id: homeModel
-        ListModel { function count() { return rowCount() } }
-    }
-    Item {
-        id: homeScreen
-        z: 100
-        width: 480
-        height: 400
-        property string opened: ""
-        signal iconListInitialize()
-        function openNetPanel(k) { opened = k }
-    }
-
     TestCase {
         name: "ZX300Screens"
         when: windowShown
@@ -103,43 +85,6 @@ Item {
             screenLoader.source = "framework/TrackView.qml"
             compare(screenLoader.status, Loader.Ready)
             compare(findChild(screenLoader.item, "patchmanListSearch"), null)
-        }
-        function test_bt_receiver_screen() {
-            root.controller = {screenID: "BtReceiver"}
-            screenLoader.source = ""
-            screenLoader.source = "framework/BtReceiver.qml"
-            compare(screenLoader.status, Loader.Ready, "receiver screen loads")
-            var screen = screenLoader.item
-            screen.height = 692
-            screen.state_type = 3
-            screen.connected_device_name = "Pixel 9"
-            screen.connection_codec_name = "LDAC"
-            screen.main_button_title = "Disconnect"
-            var panel = null
-            tryVerify(function () { panel = findChild(screen, "patchmanBtReceiverPanel"); return panel !== null }, 3000, "panel loaded")
-            verify(panel.titleArea !== null && panel.mainButton !== null && panel.mainImage !== null && panel.deviceLabel !== null, "found Sony's items")
-            compare(panel.deviceLabel.text, "Pixel 9")
-            verify(!panel.shown)
-            panel.applyState({version: 1, avrcp: 2, play: 1, length: 1000, position: 0, volume: -1, track: 1,
-                              title: "Song", artist: "Artist", album: "Album"})
-            verify(panel.shown)
-            compare(panel.mainButton.anchors.bottomMargin, panel.lowerHeight + 14)
-            compare(panel.deviceLabel.anchors.topMargin, 8)
-            verify(panel.deviceLabel.y + panel.deviceLabel.height <= panel.mainButton.y, "Sony's content in the upper half")
-            compare(findChild(panel, "patchmanBtReceiverTitle").text, "Song")
-            // While a phone is connected Sony hides its button: the picture
-            // takes that room (up to its own size) and stays above the divider.
-            var withButton = panel.imageRoom
-            screen.main_button_title = ""
-            compare(panel.imageRoom, withButton + 92)
-            compare(panel.mainImage.height, panel.imageHeight)
-            if (panel.mainImage.implicitHeight > 0) compare(panel.imageHeight, Math.min(panel.mainImage.implicitHeight, panel.imageRoom))
-            verify(panel.deviceLabel.y + panel.deviceLabel.height <= panel.middle, "name above the divider")
-            verify(panel.middle - (panel.deviceLabel.y + panel.deviceLabel.height) <= 40, "no large gap under the name")
-            screen.main_button_title = "Disconnect"
-            screen.state_type = 1
-            compare(panel.mainButton.anchors.bottomMargin, 14)
-            compare(panel.deviceLabel.anchors.topMargin, 40)
         }
         function test_folder_list_bar_hidden_on_other_screen_ids() {
             var s = load("FolderListView.qml", "StorageTopList", "Storage")
@@ -306,6 +251,52 @@ Item {
             verify(Date.now() - t1 >= 80, "Sony's blind fade-in")
             verify(!s.closePeqPanel(), "nothing left: Sony's Back goes on")
         }
+        // Nextman Lite: the quick bar's Bluetooth button is hidden (Bluetooth and NFC are switched off by
+        // Patchman's hook in the player, native/apphook.cpp).
+        function test_settings_has_no_quick_bluetooth_button() {
+            var s = loadSettings()
+            s.blueToothIconVisible = true
+            var bar = walk(s, function (c) { return c !== s && c.hasOwnProperty("remoteControlIconVisible") && c.hasOwnProperty("blueToothIconVisible") })
+            verify(bar !== null, "Sony's quick bar")
+            verify(!bar.blueToothIconVisible, "no quick Bluetooth button")
+        }
+        // Nextman Lite: Home's function icons never show the Bluetooth Receiver icon; the others stay.
+        function test_home_has_no_bluetooth_receiver_icon() {
+            var c = Qt.createComponent("framework/FunctionIconArea.qml")
+            compare(c.status, Component.Ready, "FunctionIconArea.qml loads")
+            var a = c.createObject(root, {
+                function_icon_info: {function_icon_width: 104, function_icon_space: 10, function_icon_area_margin: 0,
+                                     dac_icon_normal: "dac", dac_icon_pressed: "dac-p",
+                                     bt_receiver_icon_normal: "btrx", bt_receiver_icon_pressed: "btrx-p"},
+                isAvailableDACMode: true, is_available_bt_receiver: true})
+            var dac = walk(a, function (i) { return i.iconPath === "dac" })
+            var btrx = walk(a, function (i) { return i.iconPath === "btrx" })
+            verify(dac !== null && btrx !== null)
+            verify(dac.visible, "USB DAC icon shown")
+            verify(!btrx.visible, "Bluetooth Receiver icon hidden")
+            a.destroy()
+        }
+        // Nextman Lite: the sound pages' five dots (equalizer, DSEE HX's slot showing DC Phase
+        // Linearizer, DC Phase Linearizer's own slot, Dynamic Normalizer, Vinyl) are four; other counts stay.
+        function test_sound_page_dots_are_four() {
+            var c = Qt.createComponent("framework/PageIndicator.qml")
+            compare(c.status, Component.Ready, "PageIndicator.qml loads")
+            function focusOf(d) {
+                var r = walk(d, function (i) { return i.hasOwnProperty("model") && i.hasOwnProperty("count") })
+                var f = -1
+                for (var i = 0; i < r.count; i++) if (String(r.itemAt(i).source).indexOf("focus") >= 0) f = i
+                return [r.count, f]
+            }
+            var expect = [[0, 0], [1, 1], [3, 2], [4, 3]]
+            for (var k = 0; k < expect.length; k++) {
+                var d = c.createObject(root, {properties: {mark_count: 5, now_index: expect[k][0], preview: true, objectName: "dots"}})
+                compare(focusOf(d), [4, expect[k][1]], "Sony's page " + expect[k][0])
+                d.destroy()
+            }
+            d = c.createObject(root, {properties: {mark_count: 3, now_index: 2, preview: true, objectName: "dots"}})
+            compare(focusOf(d), [3, 2], "other counts as Sony's")
+            d.destroy()
+        }
         function test_settings_pages_use_sony_transition() {
             var s = loadSettings()
             var blind = blindOf(s)
@@ -317,11 +308,13 @@ Item {
             // Parametric EQ: the page's own Back
             l = opens(s, row("Parametric EQ"), "PeqPanel.qml")
             closes(s, l, function () { l.item.closed() })
-            // Wi-Fi (ui/wifi/WifiRows.qml): Sony's back key, after the page's own layers
-            var wifiRow = null
-            tryVerify(function () { wifiRow = findChild(s, "patchmanWifiRow"); return wifiRow !== null }, 3000)
-            l = opens(s, wifiRow, "WifiPanel.qml")
-            closes(s, l, function () { verify(s.closePeqPanel()) })
+            // Nextman Lite: no Wi-Fi page, and Sony's Bluetooth category (its Bluetooth rows and the NFC
+            // switch, title 230000) is there but hidden
+            wait(200)
+            compare(findChild(s, "patchmanWifiRow"), null)
+            var bt = walk(s, function (c) { return c.title === "230000" })
+            verify(bt !== null, "Sony's Bluetooth category")
+            verify(!bt.visible, "hidden")
             // Sony leaving Settings while a page opens: at once whole, Sony's own handler closes it
             var fade = findChild(s, "patchmanSettingsFade")
             l = loaderOf(s, "SortingOptions.qml")
@@ -347,238 +340,5 @@ Item {
             root.controller = {screenID: ""}
         }
 
-        // ---- r42: Home's tiles move, the network tiles too ------------------------------------
-        SignalSpy { id: homeTouches; signalName: "touchAt" }
-        SignalSpy { id: homeMoves; signalName: "iconMove" }
-        SignalSpy { id: homeMoveEnds; signalName: "iconMoveEnd" }
-        function homePut(text) {
-            var x = new XMLHttpRequest()
-            x.open("PUT", Qt.resolvedUrl("state/home-tiles.json"))
-            x.send(text)
-            wait(50)
-        }
-        function homeSaved() {
-            var x = new XMLHttpRequest(), done = false, text = ""
-            x.onreadystatechange = function () { if (x.readyState === XMLHttpRequest.DONE) { text = x.responseText; done = true } }
-            x.open("GET", Qt.resolvedUrl("state/home-tiles.json") + "?r=" + Date.now())
-            x.send()
-            tryVerify(function () { return done }, 2000)
-            return text
-        }
-        // Sony's list in the order Sony keeps (names), and the grid on it; the tiles once they read
-        // home-tiles.json
-        function makeHome(names) {
-            screenLoader.source = ""
-            root.controller = settingsController
-            homeScreen.opened = ""
-            var m = homeModel.createObject(homeScreen)
-            for (var i = 0; i < names.length; i++)
-                m.append({ id: ["All Songs", "Albums", "Artists", "Genres", "Playlists", "Folders", "Hi-Res", "Recent", "Podcasts"].indexOf(names[i]),
-                           icon_name: names[i], file_name: "", pressed_file_name: "", selected_file_name: "", back_color: "#3a6ea5" })
-            var c = Qt.createComponent("framework/LibraryIcon.qml")
-            compare(c.status, Component.Ready, c.errorString())
-            var g = c.createObject(homeScreen, { width: 480, height: 400, list: m })
-            g.iconMove.connect(function (from, to) { m.move(from, to, 1) })
-            settingsController.available()          // (Sony: the list is there)
-            homeTouches.target = g; homeTouches.clear()
-            homeMoves.target = g; homeMoves.clear()
-            homeMoveEnds.target = g; homeMoveEnds.clear()
-            var t = walk(g, function (c) { return c.objectName === "patchmanNetTiles" })
-            verify(t !== null, "LibraryTiles loads")
-            tryVerify(function () { return t.reader && t.reader.readyState === XMLHttpRequest.DONE }, 2000)
-            compare(g.extraCount, 2)
-            compare(g.pageCount, Math.ceil((names.length + 2) / 8))
-            return { grid: g, model: m, tiles: t }
-        }
-        function dropHome(h) { h.grid.destroy(); h.model.destroy(); wait(20) }
-        // the cell (slot) a tile is drawn in on the page shown: Sony's by its label, ours by key
-        function cellOf(h, name) {
-            var g = h.grid, found = null
-            walk(g, function (c) {
-                if (c.pmS === undefined || !c.visible) return false
-                for (var i = 0; i < c.children.length; i++) {
-                    if (c.children[i].text !== name) continue
-                    var p = c.mapToItem(g, 0, 0)
-                    if (p.x > -1 && p.x < g.width - 1 && p.y > -1 && p.y < g.height - 1) { found = c; return true }
-                }
-                return false
-            })
-            if (!found) return -1
-            var q = found.mapToItem(g, 0, 0)
-            return g.pageIndex * 8 + Math.round(q.y / g.cellHeight) * 2 + Math.round(q.x / g.cellWidth)
-        }
-        function netCell(h, key) {
-            var c = walk(h.tiles, function (c) { return c.objectName === "patchmanNetTile_" + key })
-            if (!c.visible) return -1
-            return Math.floor(c.x / h.grid.width) * 8 + Math.round(c.y / h.grid.cellHeight) * 2 + Math.round((c.x % h.grid.width) / h.grid.cellWidth)
-        }
-        function layoutOf(h, names) {
-            var out = []
-            for (var i = 0; i < names.length; i++)
-                out.push(names[i] === "music" || names[i] === "dlna" ? netCell(h, names[i]) : cellOf(h, names[i]))
-            return out
-        }
-        // the centre of a cell of the page shown, in the grid
-        function cx(slot) { return (slot % 2) * 240 + 120 }
-        function cy(slot) { return Math.floor((slot % 8) / 2) * 100 + 50 }
-        // Sony's gesture: a long press on a cell, a drag over the cells given, the drop
-        function longDrag(h, from, path) {
-            var g = h.grid
-            mousePress(g, cx(from), cy(from))
-            wait(1100)                              // (Qt's press-and-hold: 800 ms)
-            verify(g.iconAnimation, "the tile is lifted")
-            verify(g.swipeArea.currentId !== -1)
-            var x = cx(from), y = cy(from)
-            for (var i = 0; i < path.length; i++) {
-                // Sony's hit test during a drag looks 50 px left of the finger (checkIndex's margin)
-                x = cx(path[i]) + 50; y = cy(path[i])
-                mouseMove(g, x, y, -1, Qt.LeftButton)
-                wait(350)                           // (Sony's 300 ms slide)
-            }
-            mouseRelease(g, x, y)
-            tryCompare(g, "iconAnimation", false, 2000)
-            compare(g.delegateCurrentId, -1)
-            wait(350)
-        }
-
-        function test_home_1_tiles_after_sony() {
-            homePut("")
-            var h = makeHome(["All Songs", "Albums", "Artists", "Genres", "Playlists"])
-            compare(h.tiles.slots, [5, 6])
-            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "music", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
-            // taps: Sony's tiles go to Sony (touchListAt with Sony's row), ours open their pages
-            mouseClick(h.grid, cx(1), cy(1))
-            compare(homeTouches.count, 1)
-            compare(homeTouches.signalArguments[0][0], 1)
-            mouseClick(h.grid, cx(6), cy(6))
-            compare(homeScreen.opened, "dlna")
-            mouseClick(h.grid, cx(5), cy(5))
-            compare(homeScreen.opened, "music")
-            compare(homeTouches.count, 1)
-            // a press shows the pressed image, ours as Sony's
-            mousePress(h.grid, cx(5), cy(5))
-            compare(h.grid.swipeArea.pressedId, h.tiles.firstId)
-            var music = walk(h.tiles, function (c) { return c.objectName === "patchmanNetTile_music" })
-            verify(music.pressed)
-            mouseRelease(h.grid, cx(5), cy(5))
-            dropHome(h)
-        }
-
-        function test_home_2_move_network_tile() {
-            homePut("")
-            var h = makeHome(["All Songs", "Albums", "Artists", "Genres", "Playlists"])
-            // YouTube Music, long-pressed and dragged to the first cell: Sony's tiles slide along,
-            // Sony's order is unchanged (no iconMove), our slots are saved
-            mousePress(h.grid, cx(5), cy(5))
-            wait(1100)
-            verify(h.grid.iconAnimation)
-            compare(h.grid.delegateCurrentId, h.tiles.firstId, "YouTube Music lifted")
-            compare(netCell(h, "music"), -1, "hidden under the lifted copy, as Sony's are")
-            mouseMove(h.grid, cx(0) + 50, cy(0), -1, Qt.LeftButton)
-            compare(h.tiles.slots, [0, 6])
-            wait(350)
-            compare(layoutOf(h, ["All Songs", "Albums", "Artists", "Genres", "Playlists", "dlna"]), [1, 2, 3, 4, 5, 6])
-            mouseRelease(h.grid, cx(0) + 50, cy(0))
-            tryCompare(h.grid, "iconAnimation", false, 2000)
-            wait(50)
-            compare(netCell(h, "music"), 0)
-            compare(homeMoves.count, 0)
-            compare(homeMoveEnds.count, 0)
-            tryVerify(function () { return h.tiles.writer && h.tiles.writer.readyState === XMLHttpRequest.DONE }, 2000)
-            compare(JSON.parse(homeSaved()), { music: 0, dlna: 6 })
-            // taps follow: the first cell is YouTube Music, the second Sony's first row
-            mouseClick(h.grid, cx(0), cy(0))
-            compare(homeScreen.opened, "music")
-            mouseClick(h.grid, cx(1), cy(1))
-            compare(homeTouches.signalArguments[homeTouches.count - 1][0], 0)
-            // one of Sony's tiles over YouTube Music: Sony's own move with Sony's rows, ours shifts
-            longDrag(h, 5, [0])
-            compare(homeMoves.count, 1)
-            compare(homeMoves.signalArguments[0][0], 4)
-            compare(homeMoves.signalArguments[0][1], 0)
-            compare(homeMoveEnds.count, 1, "Sony saves its order")
-            compare(h.model.get(0).icon_name, "Playlists")
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
-            tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 6 })
-            // taps: Sony's row numbers in Sony's new order
-            mouseClick(h.grid, cx(2), cy(2))
-            compare(homeTouches.signalArguments[homeTouches.count - 1][0], 1)
-            mouseClick(h.grid, cx(0), cy(0))
-            compare(homeTouches.signalArguments[homeTouches.count - 1][0], 0)
-            dropHome(h)
-        }
-
-        function test_home_3_restored_at_start() {
-            // Sony's own order from Sony's settings, ours from home-tiles.json
-            homePut('{"music": 1, "dlna": 6}\n')
-            var h = makeHome(["Playlists", "All Songs", "Albums", "Artists", "Genres"])
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Artists", "Genres", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
-            // Sony's tiles among Sony's: Sony's move, as without the network tiles
-            longDrag(h, 4, [5])
-            compare(homeMoves.count, 1)
-            compare(homeMoves.signalArguments[0][0], 3)
-            compare(homeMoves.signalArguments[0][1], 4)
-            compare(homeMoveEnds.count, 1)
-            compare(h.tiles.slots, [1, 6])
-            compare(layoutOf(h, ["Playlists", "music", "All Songs", "Albums", "Genres", "Artists", "dlna"]), [0, 1, 2, 3, 4, 5, 6])
-            // DLNA dragged up over two of Sony's tiles: no Sony move
-            longDrag(h, 6, [3, 2])
-            compare(homeMoves.count, 1)
-            compare(h.tiles.slots, [1, 2])
-            compare(layoutOf(h, ["Playlists", "music", "dlna", "All Songs", "Albums", "Genres", "Artists"]), [0, 1, 2, 3, 4, 5, 6])
-            tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 2 })
-            // fewer of Sony's tiles (Sony's Library icon settings): a slot past the end is the last
-            dropHome(h)
-            homePut('{"music": 0, "dlna": 9}\n')
-            h = makeHome(["All Songs", "Albums", "Artists"])
-            compare(h.tiles.slots, [0, 4])
-            // Sony's "initialize icon display": ours after Sony's again
-            homeScreen.iconListInitialize()
-            compare(h.tiles.slots, [3, 4])
-            tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), {})
-            dropHome(h)
-        }
-
-        function test_home_4_across_pages() {
-            // nine of Sony's tiles: ours on page 2 (slots 9 and 10)
-            homePut("")
-            var names = ["All Songs", "Albums", "Artists", "Genres", "Playlists", "Folders", "Hi-Res", "Recent", "Podcasts"]
-            var h = makeHome(names)
-            var g = h.grid
-            compare(h.tiles.slots, [9, 10])
-            compare(g.pageCount, 2)
-            g.gridViewBinding(1)
-            g.setPageIndex(1)
-            compare(layoutOf(h, ["Podcasts", "music", "dlna"]), [8, 9, 10])
-            // YouTube Music dragged to the left edge: the page turns, it takes the second cell of
-            // page 1, and Sony's eighth tile is pushed to page 2 (Sony's flying copy)
-            mousePress(g, cx(9), cy(9))
-            wait(1100)
-            verify(g.iconAnimation)
-            mouseMove(g, 20, cy(1), -1, Qt.LeftButton)
-            compare(g.pageIndex, 0)
-            compare(h.tiles.slots, [1, 10])
-            compare(g.delegatePagingId, 7, "Recent flies to page 2")
-            compare(homeMoves.count, 0)
-            mouseRelease(g, 20, cy(1))
-            tryCompare(g, "iconAnimation", false, 2000)
-            tryCompare(g, "delegatePagingId", -1, 2000)
-            tryCompare(g, "contentX", 0, 1000)
-            wait(100)
-            compare(layoutOf(h, ["All Songs", "music", "Albums", "Artists", "Genres", "Playlists", "Folders", "Hi-Res"]), [0, 1, 2, 3, 4, 5, 6, 7])
-            g.gridViewBinding(1)
-            g.setPageIndex(1)
-            tryCompare(g, "contentX", 480, 1000)
-            compare(layoutOf(h, ["Recent", "Podcasts", "dlna"]), [8, 9, 10])
-            tryCompare(h.tiles.writer, "readyState", XMLHttpRequest.DONE, 2000)
-            compare(JSON.parse(homeSaved()), { music: 1, dlna: 10 })
-            dropHome(h)
-            root.controller = {screenID: ""}
-        }
     }
 }

@@ -93,6 +93,7 @@ int chmod(const char *, unsigned);
 int snprintf(char *, size_t, const char *, ...);
 size_t strlen(const char *);
 int strcmp(const char *, const char *);
+int access(const char *, int);
 int strncmp(const char *, const char *, size_t);
 char *strstr(const char *, const char *);
 int usleep(unsigned);
@@ -471,6 +472,82 @@ const void *meta_of(const void *obj) {
     return obj ? (*(MetaFn *const *)obj)[0](obj) : nullptr;
 }
 
+// ---- Nextman Lite: Bluetooth and NFC off from the start (owner, 2026-12-01) ---------------------
+// Lite has no Bluetooth or NFC (their menus are hidden), yet Sony's services must keep running (a
+// lasting stop of one restarts the Walkman), so both are switched off with Sony's own switches: the
+// slots of Settings' view model (dmpapp::SettingTopViewModel), BtQuickButtonClicked() and
+// OnNfcOnOffToggled(), which Settings' page reaches only once it has been shown. The view model is
+// found as it connects its two status slots (OnNotifyNfcStatusChanged(), OnNotifyBtStatusChanged());
+// 3 s later, and 2 s after it says either one changed, the hook reads its isNfcOn and
+// btQuickButtonState ("BtOn", "BtOff", "Connected") on the app's main thread and calls the slot for
+// each one that is on. A slot is only called after such a look, so a slow answer is never toggled
+// back. /data/sony-peq/runtime/radios-on leaves both alone.
+const void *volatile g_settings;
+const void *g_settings_meta;
+int g_sig_nfc_changed = -1, g_sig_bt_changed = -1;
+volatile long g_radios_due;   // ms: look then (0: nothing due)
+
+bool class_is(const void *obj, const char *name) {
+    typedef const char *(*ClassNameFn)(const void *);
+    ClassNameFn class_name = (ClassNameFn)sym("_ZNK11QMetaObject9classNameEv");
+    const void *meta = meta_of(obj);
+    const char *n = class_name && meta ? class_name(meta) : nullptr;
+    return n && !strcmp(n, name);
+}
+
+// QObject::property(name): 1 or 0 for a bool; for a string 1, with its text in `text` (ASCII);
+// -1 when there is none
+int read_property(const void *obj, const char *name, char *text, int cap) {
+    typedef void (*PropertyFn)(void *, const void *, const char *);   // QVariant comes back through r0
+    typedef void (*DtorFn)(void *);
+    typedef bool (*ToBoolFn)(const void *);
+    PropertyFn property = (PropertyFn)sym("_ZNK7QObject8propertyEPKc");
+    DtorFn destroy = (DtorFn)sym("_ZN8QVariantD1Ev");
+    ToBoolFn to_bool = (ToBoolFn)sym("_ZNK8QVariant6toBoolEv");
+    if (!property || !destroy || !to_bool) return -1;
+    // QVariant::Private on the player: 8 bytes of data, then type:30, is_shared:1, is_null:1
+    union { double align; unsigned char b[16]; } v;
+    for (int i = 0; i < 16; i++) v.b[i] = 0;
+    property(v.b, obj, name);
+    unsigned flags = v.b[8] | v.b[9] << 8 | v.b[10] << 16 | (unsigned)v.b[11] << 24;
+    unsigned type = flags & 0x3fffffff;
+    int r = -1;
+    if (type == 1) {                                  // QMetaType::Bool
+        r = to_bool(v.b) ? 1 : 0;
+    } else if (type == 10 && text && cap > 0) {       // QMetaType::QString: inline, or in a PrivateShared
+        const void *qs = v.b;
+        if (flags >> 30 & 1) qs = **(const void *const *const *)v.b;
+        const int *d = *(const int *const *)qs;      // QArrayData: ref, size, alloc, offset
+        int n = 0;
+        if (d) {
+            const unsigned short *c = (const unsigned short *)((const char *)d + d[3]);
+            for (; n < d[1] && n < cap - 1; n++) text[n] = c[n] < 128 ? (char)c[n] : '?';
+        }
+        text[n] = 0;
+        r = 1;
+    }
+    destroy(v.b);
+    return r;
+}
+
+void radios_off() {
+    void *vm = const_cast<void *>(g_settings);
+    if (!vm || access("/data/sony-peq/runtime/radios-on", 0) == 0) return;
+    char bt[16] = "";
+    int nfc = read_property(vm, "isNfcOn", nullptr, 0);
+    int have_bt = read_property(vm, "btQuickButtonState", bt, sizeof bt);
+    bool bt_on = have_bt == 1 && (!strcmp(bt, "BtOn") || !strcmp(bt, "Connected"));
+    char m[96];
+    snprintf(m, sizeof m, "radios: NFC %d, Bluetooth %s", nfc, have_bt == 1 ? bt : "?");
+    log(m);
+    InvokeFn invoke = (InvokeFn)sym("_ZN11QMetaObject12invokeMethodEP7QObjectPKcN2Qt14ConnectionTypeE22QGenericReturnArgument16QGenericArgumentS7_S7_S7_S7_S7_S7_S7_S7_S7_");
+    if (!invoke) return;
+    if (nfc == 1 && !invoke(vm, "OnNfcOnOffToggled", kDirectConnection, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        log("radios: NFC switch refused");
+    if (bt_on && !invoke(vm, "BtQuickButtonClicked", kDirectConnection, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        log("radios: Bluetooth switch refused");
+}
+
 bool is_key_source(const void *sender) {
     for (int i = 0; i < 4; i++) if (g_keysrc[i] == sender) return true;
     return false;
@@ -631,6 +708,13 @@ extern "C" void _ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE(void *res
             g_display = sender;
             log("Display found");
         }
+        // Nextman Lite: Settings' view model, for Bluetooth and NFC off
+        if (!g_settings && receiver && (!strcmp(method, "1OnNotifyNfcStatusChanged()") || !strcmp(method, "1OnNotifyBtStatusChanged()")) &&
+            class_is(receiver, "dmpapp::SettingTopViewModel")) {
+            g_settings = receiver;
+            g_radios_due = now_ms() + 3000;
+            log("Settings view model found");
+        }
     }
     if (g_enabled && sender && signal) {
         if (!strncmp(signal, "2keyEventSignal(", 16) && !is_key_source(sender)) {
@@ -674,6 +758,15 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
             log(m);
         }
     }
+    // Nextman Lite: Settings' view model says Bluetooth's or NFC's state changed: look again in 2 s
+    if (sender && sender == g_settings) {
+        if (g_settings_meta != meta) {
+            g_sig_nfc_changed = local_signal(meta, "isNfcOnChanged()");
+            g_sig_bt_changed = local_signal(meta, "btQuickButtonStateChanged()");
+            g_settings_meta = meta;
+        }
+        if (index >= 0 && (index == g_sig_nfc_changed || index == g_sig_bt_changed)) g_radios_due = now_ms() + 2000;
+    }
     // r39: the screen's state, as Sony's Display tells it
     if (sender && sender == g_display && argv && argv[1]) {
         if (g_lcd_meta != meta) { g_lcd_index = local_signal(meta, "notifyLcdValidate(bool)"); g_lcd_meta = meta; }
@@ -693,6 +786,10 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
     }
     if (sony_vote == kTriggerMusicPause && g_vote == kTriggerMusicPlay && g_suspended) g_vote = 0;
     if (pthread_self() == g_main && vote_due()) vote();
+    if (g_radios_due && pthread_self() == g_main && now_ms() >= g_radios_due) {
+        g_radios_due = 0;
+        radios_off();
+    }
 }
 
 // ---- Sony's audio analyzer (r39) ---------------------------------------------------------------

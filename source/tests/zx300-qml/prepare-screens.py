@@ -5,11 +5,11 @@
 Applies the v1.5.1 and ZX300 patches to the Walkman One for ZX300 player
 (HgrmMediaPlayerApp_n), then points Sony's qrc: imports at the stand-ins in
 stubs/ and the on-device search path at this checkout. OUT then holds:
-framework/ (screens + stand-ins), search/ and btrx/ (the ZX300 QML files) and
+framework/ (screens + stand-ins), search/ (the ZX300 QML files) and
 tst_screens.qml. r41: also Settings (0x649c14) with Sony's transition component
 read from the player and Patchman's Settings pages, for the page transitions.
-r42: also Home's library grid (0x5f7d91) with ui/net/LibraryTiles.qml, and state/
-for the tiles' saved slots.
+(Nextman Lite: no network tiles on Home, no Bluetooth receiver screen; Home's function icons,
+0x5fab69, for the hidden Bluetooth Receiver icon; Sony's page dots, 0x5fdecc.)
 Run: QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 qmltestrunner -input OUT/tst_screens.qml
 """
 import hashlib, importlib.util, json, pathlib, shutil, sys
@@ -62,7 +62,9 @@ def main():
     names = {6539201: 'AlbumList.qml', 6561520: 'FolderListView.qml', 6571755: 'AllTrackView.qml', 6899457: 'BtReceiver.qml',
              6593556: 'SettingTop.qml', 6793876: 'UsbDacSetting.qml',   # r41: USB DAC Settings (Direct Mode)
              6507410: 'MusicPlayerDefault.qml',   # r41: Sony's standard player screen
-             6258065: 'LibraryIcon.qml'}          # r42: Home's library grid (with ui/net/LibraryTiles.qml)
+             6258065: 'LibraryIcon.qml',          # r42: Home's library grid (with ui/net/LibraryTiles.qml)
+             0x5fab69: 'FunctionIconArea.qml',    # Nextman Lite: Home's function icons (no Bluetooth Receiver)
+             0x5fdecc: 'PageIndicator.qml'}       # Nextman Lite: the sound pages' dots (four)
     for r in overlay['player']['resources']:
         if r['offset'] not in names:
             continue
@@ -99,11 +101,10 @@ def main():
         text = ap.edited((SRC / 'src/ui' / name).read_text(encoding='utf-8'), patch(overlay['members'][member]['patch']))
         (out / name).write_text(fixture(text, 'framework'), encoding='utf-8')
     # r42: Home's grid imports v1.5.1's AudioPathLabels.js (with its ZX300 edit) from sony-peq/ui;
-    # the network tiles' images; state/ for the tiles' saved slots
+    # (Nextman Lite: no network tiles.)
     labels = overlay['members']['audio-path-labels']
     (out / 'AudioPathLabels.js').write_text(ap.edited((SRC / 'src/ui/AudioPathLabels.js').read_text(encoding='utf-8'),
                                                       patch(labels['patch'])), encoding='utf-8')
-    shutil.copytree(SRC / 'targets/nw-zx300/ui/net/images', out / 'net' / 'images', dirs_exist_ok=True)
     (out / 'state').mkdir(exist_ok=True)
     shutil.copy(HERE / 'tst_screens.qml', out / 'tst_screens.qml')
     print(f'fixture written to {out}')
