@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build the NW-ZX300 helpers (btrx, listsearch, sstrack, pmlevel, llusbdac, pmsplash, pmboost, libpm_apphook.so, libpm_dsee.so) without an ARM SDK.
+# Build the NW-ZX300 helpers of Nextman Lite (listsearch, llusbdac, pmsplash, pmboost, libpm_apphook.so, libpm_dseeoff.so,
+# libpm_usbawake.so) without an ARM SDK.
 #
 #   sh source/targets/nw-zx300/native/build.sh SYSROOT_LIB OUT_DIR
 #
@@ -19,7 +20,7 @@ if [ -z "${LLD:-}" ]; then
     if command -v ld.lld >/dev/null 2>&1; then LLD="ld.lld"
     else LLD="$(ls "$HOME"/.rustup/toolchains/*/lib/rustlib/*/bin/rust-lld 2>/dev/null | head -1) -flavor gnu"; fi
 fi
-for f in ld-linux-armhf.so.3 libc.so.6 libm.so.6 libpthread.so.0 libc++.so.1 libpstcore.so libBtPlayerService.so libMediaStoreServiceClient.so libsqlite3.so libSoundService.so libdl.so.2 libAudioAnalyzerServiceClient.so; do
+for f in ld-linux-armhf.so.3 libc.so.6 libm.so.6 libpthread.so.0 libc++.so.1 libpstcore.so libMediaStoreServiceClient.so libsqlite3.so libdl.so.2; do
     [ -e "$SYSROOT/$f" ] || { echo "missing $SYSROOT/$f" >&2; exit 1; }
 done
 mkdir -p "$OUT"
@@ -56,10 +57,7 @@ build_lib() { # NAME [LIBRARY...]: a library preloaded into a Sony process (glib
 # r41: pmswipe (pmswipe.cpp), the test-session measurement tool, never shipped: built alone and only on request,
 # `sh build.sh SYSROOT_LIB OUT_DIR pmswipe`, with OUT_DIR outside bin/.
 if [ "${3:-}" = pmswipe ]; then build pmswipe; exit 0; fi
-build btrx libBtPlayerService.so
 build listsearch libMediaStoreServiceClient.so libsqlite3.so
-build sstrack libSoundService.so
-build pmlevel libAudioAnalyzerServiceClient.so libm.so.6   # r39: levels after Sony's sound processing (pmlevel.cpp)
 build llusbdac   # r40: loads llusbdac.ko (llusbdac-zx300/) for Sony's USB DAC mode; installed setuid root
 # r42: the Nextman boot splash, made from the player's own LOGO partition (pmsplash.cpp). install.sh runs it in
 # Sony's updater, whose /lib (the recovery ramdisk's) has glibc only: it has zlib built in and no RUNPATH, and
@@ -72,4 +70,5 @@ build pmsplash libm.so.6 libc.so.6
 build pmboost libc.so.6
 RUNPATH=/system/vendor/sony/lib
 build_lib apphook
-build_lib dsee libm.so.6     # preloaded into SoundServiceFw: DSEE Ultimate (dsee.cpp)
+build_lib dseeoff           # Lite: preloaded into SoundServiceFw: DSEE HX refused every track (dseeoff.cpp)
+build_lib usbawake          # preloaded into Sony's UsbMgrServiceFw: awake while a computer is connected (usbawake.cpp)
