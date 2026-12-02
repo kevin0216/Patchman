@@ -575,6 +575,9 @@ pub fn spawn_prefetch(yt: Arc<crate::yt::Client>, sh: Arc<crate::player::Shared>
 }
 
 const PACE: Duration = Duration::from_millis(250);
+/// r44 (owner's request: fewer wake-ups): how often it looks whether to fetch ahead (was every
+/// second; a song plays SETTLE_SECS before anything is fetched anyway)
+const LOOK: Duration = Duration::from_secs(5);
 /// a song plays this long before anything is fetched ahead (a skip right away fetches nothing)
 const SETTLE_SECS: f64 = 8.0;
 
@@ -600,7 +603,7 @@ fn prefetch_loop(yt: Arc<crate::yt::Client>, sh: Arc<crate::player::Shared>) {
     // songs that would not come: (key, tries)
     let mut failed: Vec<(String, u32)> = vec![];
     loop {
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(LOOK);
         if blocked_until.map_or(false, |t| Instant::now() < t) {
             continue;
         }

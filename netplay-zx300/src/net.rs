@@ -30,10 +30,17 @@
 //!     network if it is down; a stall takes commands (player.rs: urgent commands interrupt it).
 //! A change of access point within the same network (roaming: the BSSID changes, the address and
 //! gateway stay, wifi.json stays "connected") is not a change here.
+//!
+//! r44 (owner's request: fewer wake-ups): the watcher no longer reads once a second all day. Between
+//! changes it sleeps on a netlink socket until the kernel says an address, a route or a link changed
+//! (a Wi-Fi driver's wireless events, such as scan results, don't count), and reads at least every
+//! IDLE_CHECK. After such an event, and while a reading settles, it reads once a second as before,
+//! for HOT (wifid's wifi.json and DHCP follow the link by a few seconds). Threads that used to look
+//! every second wait in `wait_change`, which every change and every up/down wakes.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The network back after this long away counts as a change even when it is the same network with
@@ -45,6 +52,34 @@ pub const LONG_OUTAGE: Duration = Duration::from_secs(20);
 const SETTLE: Duration = Duration::from_millis(900);
 /// `force` (the QML's netchange) does nothing this soon after a change (the QML saw the same change)
 const FORCE_AGAIN: Duration = Duration::from_secs(10);
+/// r44: between kernel events the watcher reads at least this often (a change no event shows:
+/// wifi.json alone)
+const IDLE_CHECK: Duration = Duration::from_secs(30);
+/// r44: after a kernel event (or a reading waiting to settle) it reads every second for this long
+const HOT: Duration = Duration::from_secs(15);
+
+/// r44: bumped by `notify`: every change of network, the network going up or down, and the
+/// renderer's switch (dlna.rs)
+static CHANGES: Mutex<u64> = Mutex::new(0);
+static CHANGED: Condvar = Condvar::new();
+
+/// Wakes whoever waits in `wait_change`.
+pub fn notify() {
+    *CHANGES.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    CHANGED.notify_all();
+}
+
+/// How many times `notify` has run (to wait for the next one).
+pub fn changes() -> u64 {
+    *CHANGES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Waits until `notify` has run since `seen` (a value of `changes`), at most `max`; `changes` then.
+pub fn wait_change(seen: u64, max: Duration) -> u64 {
+    let n = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, _) = CHANGED.wait_timeout_while(n, max, |n| *n == seen).unwrap_or_else(|e| e.into_inner());
+    *n
+}
 
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 /// (true until the watcher says otherwise: tests and a computer run have no watcher)
@@ -212,6 +247,11 @@ impl Watch {
     pub fn up(&self) -> bool {
         self.is_up
     }
+
+    /// r44: a new reading waits to be read the same again (the watcher keeps reading every second)
+    pub fn settling(&self) -> bool {
+        self.candidate.is_some()
+    }
 }
 
 fn watch() -> &'static Mutex<Watch> {
@@ -224,6 +264,7 @@ fn watch() -> &'static Mutex<Watch> {
 /// next taken), and the line in the log (which part changed, never the values).
 fn changed(why: &str) {
     EPOCH.fetch_add(1, Ordering::SeqCst);
+    notify();
     let n = sweep(&|a: &SocketAddr| !a.ip().is_loopback());
     eprintln!("[netplayd] network: {why}; {n} connection{} closed", if n == 1 { "" } else { "s" });
 }
@@ -248,26 +289,156 @@ pub fn force() -> bool {
     true
 }
 
-/// The watcher: a reading every second (cheap: a socket's local address, /proc/net/route and
-/// wifi.json).
+/// The watcher: a reading (cheap: a socket's local address, /proc/net/route and wifi.json) when the
+/// kernel says the network changed, then every second for HOT; otherwise every IDLE_CHECK (r44; it
+/// was every second all day). Without netlink (a computer run): every second.
 pub fn spawn() {
     std::thread::Builder::new()
         .name("net".into())
         .stack_size(128 * 1024)
-        .spawn(|| loop {
-            let id = read().identity();
-            let why = {
-                let mut w = watch().lock().unwrap();
-                let why = w.observe(id, Instant::now());
-                UP.store(w.up(), Ordering::SeqCst);
-                why
-            };
-            if let Some(why) = why {
-                changed(why);
+        .spawn(|| {
+            let events = route_events();
+            let mut hot_until = Instant::now() + HOT;   // (the first readings)
+            loop {
+                let id = read().identity();
+                let (why, flipped, settling) = {
+                    let mut w = watch().lock().unwrap();
+                    let why = w.observe(id, Instant::now());
+                    let up = w.up();
+                    (why, UP.swap(up, Ordering::SeqCst) != up, w.settling())
+                };
+                if let Some(why) = why {
+                    changed(why);
+                } else if flipped {
+                    notify();
+                }
+                if why.is_some() || settling {
+                    hot_until = Instant::now() + HOT;
+                }
+                match events {
+                    Some(fd) if Instant::now() >= hot_until => {
+                        if take_events(fd, IDLE_CHECK) {
+                            hot_until = Instant::now() + HOT;
+                        }
+                    }
+                    _ => {
+                        if events.map_or(false, |fd| take_events(fd, Duration::ZERO)) {
+                            hot_until = Instant::now() + HOT;
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
             }
-            std::thread::sleep(Duration::from_secs(1));
         })
         .ok();
+}
+
+// netlink's message types and the attribute a Wi-Fi driver's wireless event comes in
+// (linux/rtnetlink.h, linux/if_link.h)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_NEWLINK: u16 = 16;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_DELLINK: u16 = 17;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_NEWADDR: u16 = 20;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_DELADDR: u16 = 21;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_NEWROUTE: u16 = 24;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const RTM_DELROUTE: u16 = 25;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const IFLA_WIRELESS: u16 = 11;
+
+/// Whether the netlink messages in `buf` say that an address, a route or a link changed. A link
+/// message carrying a wireless event (IFLA_WIRELESS: a Wi-Fi driver's scan results and the like)
+/// doesn't count; the link going up or down comes as a link message without one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]   // (netlink is Linux's; tested everywhere)
+pub fn relevant(buf: &[u8]) -> bool {
+    let u16_at = |b: &[u8], i: usize| u16::from_ne_bytes([b[i], b[i + 1]]);
+    let mut off = 0;
+    while off + 16 <= buf.len() {
+        let len = u32::from_ne_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as usize;
+        if len < 16 || off + len > buf.len() {
+            break;
+        }
+        let msg = &buf[off + 16..off + len];
+        match u16_at(buf, off + 4) {
+            RTM_NEWLINK => {
+                // (struct ifinfomsg, 16 bytes, then the attributes)
+                let mut a = 16;
+                let mut wireless = false;
+                while a + 4 <= msg.len() {
+                    let alen = u16_at(msg, a) as usize;
+                    if alen < 4 || a + alen > msg.len() {
+                        break;
+                    }
+                    wireless |= u16_at(msg, a + 2) & 0x3fff == IFLA_WIRELESS;
+                    a += (alen + 3) & !3;
+                }
+                if !wireless {
+                    return true;
+                }
+            }
+            RTM_DELLINK | RTM_NEWADDR | RTM_DELADDR | RTM_NEWROUTE | RTM_DELROUTE => return true,
+            _ => {}
+        }
+        off += (len + 3) & !3;
+    }
+    false
+}
+
+/// A netlink socket that hears the kernel's link, IPv4 address and IPv4 route changes.
+#[cfg(target_os = "linux")]
+fn route_events() -> Option<i32> {
+    unsafe {
+        let fd = libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE);
+        if fd < 0 {
+            return None;
+        }
+        let mut sa: libc::sockaddr_nl = std::mem::zeroed();
+        sa.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+        sa.nl_groups = (libc::RTMGRP_LINK | libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV4_ROUTE) as u32;
+        if libc::bind(fd, &sa as *const libc::sockaddr_nl as *const libc::sockaddr, std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t) != 0 {
+            libc::close(fd);
+            return None;
+        }
+        Some(fd)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn route_events() -> Option<i32> {
+    None
+}
+
+/// Waits up to `wait` (zero: not at all) for the kernel's messages, takes all that have come, and
+/// says whether one of them counts (`relevant`; messages lost to a full buffer count).
+#[cfg(target_os = "linux")]
+fn take_events(fd: i32, wait: Duration) -> bool {
+    if !wait.is_zero() {
+        let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut p, 1, wait.as_millis().min(i32::MAX as u128) as i32) } <= 0 {
+            return false;
+        }
+    }
+    let mut buf = [0u8; 8192];
+    let mut any = false;
+    loop {
+        let n = unsafe { libc::recv(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len(), libc::MSG_DONTWAIT) };
+        if n > 0 {
+            any |= relevant(&buf[..n as usize]);
+        } else if n < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOBUFS) {
+            any = true;
+        } else {
+            return any;
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn take_events(_fd: i32, _wait: Duration) -> bool {
+    false
 }
 
 /// Up, and has been for `stable` (a network that has just come back settles first).
@@ -439,6 +610,72 @@ mod tests {
         let calls = AtomicU32::new(0);
         let r: Result<i32, String> = retry("test", || { calls.fetch_add(1, Ordering::SeqCst); EPOCH.fetch_add(1, Ordering::SeqCst); Err("cut".into()) });
         assert_eq!((r.is_err(), calls.load(Ordering::SeqCst)), (true, 2));
+    }
+
+    /// a netlink message: its type and attributes (type, payload) after a 16-byte body
+    fn nlmsg(ty: u16, attrs: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut body = vec![0u8; 16];
+        for (t, v) in attrs {
+            let len = 4 + v.len();
+            body.extend_from_slice(&(len as u16).to_ne_bytes());
+            body.extend_from_slice(&t.to_ne_bytes());
+            body.extend_from_slice(v);
+            while body.len() % 4 != 0 {
+                body.push(0);
+            }
+        }
+        let mut m = ((16 + body.len()) as u32).to_ne_bytes().to_vec();
+        m.extend_from_slice(&ty.to_ne_bytes());
+        m.extend_from_slice(&[0u8; 10]);
+        m.extend_from_slice(&body);
+        m
+    }
+
+    #[test]
+    fn kernel_events_that_count() {
+        const IFLA_IFNAME: u16 = 3;
+        const IFLA_OPERSTATE: u16 = 16;
+        // the link going down or up (operstate), an address, a route: a reading
+        assert!(relevant(&nlmsg(RTM_NEWLINK, &[(IFLA_IFNAME, b"wlan0\0"), (IFLA_OPERSTATE, &[2])])));
+        assert!(relevant(&nlmsg(RTM_NEWADDR, &[])));
+        assert!(relevant(&nlmsg(RTM_DELADDR, &[])));
+        assert!(relevant(&nlmsg(RTM_NEWROUTE, &[])));
+        assert!(relevant(&nlmsg(RTM_DELROUTE, &[])));
+        assert!(relevant(&nlmsg(RTM_DELLINK, &[])));
+        // the Wi-Fi driver's wireless events (scan results...): nothing
+        let scan = nlmsg(RTM_NEWLINK, &[(IFLA_IFNAME, b"wlan0\0"), (IFLA_WIRELESS, &[12, 0, 0x19, 0x8b, 0, 0, 0, 0, 0, 0, 0, 0])]);
+        assert!(!relevant(&scan));
+        // several in one read: one that counts is enough; a cut-off message ends it; nothing at all
+        let mut two = scan.clone();
+        two.extend(nlmsg(RTM_NEWADDR, &[]));
+        assert!(relevant(&two));
+        assert!(!relevant(&[scan.clone(), scan.clone()].concat()));
+        assert!(!relevant(&two[..scan.len() + 8]));
+        assert!(!relevant(&[]));
+        assert!(!relevant(&nlmsg(3, &[])));   // (NLMSG_DONE)
+    }
+
+    #[test]
+    fn waiting_for_a_change() {
+        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // nothing: back after `max`
+        let seen = changes();
+        let t = Instant::now();
+        assert_eq!(wait_change(seen, Duration::from_millis(50)), seen);
+        assert!(t.elapsed() >= Duration::from_millis(50));
+        // a change meanwhile: at once
+        let w = std::thread::spawn(move || wait_change(seen, Duration::from_secs(10)));
+        std::thread::sleep(Duration::from_millis(50));
+        let t = Instant::now();
+        notify();
+        assert!(w.join().unwrap() > seen);
+        assert!(t.elapsed() < Duration::from_secs(5));
+        // a change before the wait: not slept through
+        let seen = changes();
+        notify();
+        let t = Instant::now();
+        assert!(wait_change(seen, Duration::from_secs(10)) > seen);
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

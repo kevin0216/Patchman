@@ -630,7 +630,7 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "68f787d1068d1c365221b7771f13caedb13cb4e60b55af445a31b017f98e9031"
+      "sha256": "3c831271e58d54b71d7ed0d2a2dc1d5088c4473cf06b6e8a72f61e7022c8d21e"
     },
     {
       "name": "net-state",

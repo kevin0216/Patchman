@@ -700,7 +700,7 @@ impl Daemon {
             }
             "dlna" => {
                 let on = a(1) == "on";
-                self.dlna.enabled.store(on, Ordering::SeqCst);
+                self.dlna.set(on);
                 let mut c = conf_read();
                 c.insert("dlna".into(), if on { "on".into() } else { "off".into() });
                 conf_write(&c);

@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,12 @@ const AVT: &str = "urn:schemas-upnp-org:service:AVTransport:1";
 const RC: &str = "urn:schemas-upnp-org:service:RenderingControl:1";
 const CM: &str = "urn:schemas-upnp-org:service:ConnectionManager:1";
 const SERVER: &str = "Linux/3.10 UPnP/1.0 Patchman-netplayd/0.1";
+/// r44 (owner's request: fewer wake-ups): the renderer's threads sleep until something happens
+/// instead of looking several times a second. The supervisor looks at the address and the switch
+/// when net.rs or the switch says something changed, and at least this often (an address change
+/// net.rs does not see); the SSDP thread waits for a datagram until its next announcement, at most
+/// this long.
+const IDLE_LOOK: Duration = Duration::from_secs(30);
 const SINK: &str = "http-get:*:audio/mpeg:*,http-get:*:audio/mp3:*,http-get:*:audio/mp4:*,http-get:*:audio/x-m4a:*,\
 http-get:*:audio/m4a:*,http-get:*:audio/aac:*,http-get:*:audio/x-aac:*,http-get:*:audio/flac:*,http-get:*:audio/x-flac:*,\
 http-get:*:audio/wav:*,http-get:*:audio/x-wav:*,http-get:*:audio/wave:*,http-get:*:audio/ogg:*,http-get:*:application/ogg:*,\
@@ -45,6 +51,14 @@ pub struct Dlna {
     pub enabled: Arc<AtomicBool>,
 }
 
+impl Dlna {
+    /// The renderer on or off (the page's switch); the supervisor hears of it at once.
+    pub fn set(&self, on: bool) {
+        self.enabled.store(on, Ordering::SeqCst);
+        crate::net::notify();
+    }
+}
+
 struct Ctx {
     tx: Mutex<Sender<Cmd>>,
     sh: Arc<Shared>,
@@ -52,6 +66,8 @@ struct Ctx {
     uuid: String,
     media: Mutex<Media>,
     subs: Mutex<Vec<Sub>>,
+    /// r44: a new subscription (the event thread sleeps while there is none)
+    subs_cv: Condvar,
 }
 
 pub fn esc(s: &str) -> String {
@@ -189,7 +205,7 @@ fn mac_uuid() -> String {
 
 pub fn spawn(tx: Sender<Cmd>, sh: Arc<Shared>, name: &str, on: bool) -> Dlna {
     let enabled = Arc::new(AtomicBool::new(on));
-    let ctx = Arc::new(Ctx { tx: Mutex::new(tx), sh, name: name.to_string(), uuid: mac_uuid(), media: Mutex::new(Media::default()), subs: Mutex::new(vec![]) });
+    let ctx = Arc::new(Ctx { tx: Mutex::new(tx), sh, name: name.to_string(), uuid: mac_uuid(), media: Mutex::new(Media::default()), subs: Mutex::new(vec![]), subs_cv: Condvar::new() });
     let en = enabled.clone();
     thread::Builder::new()
         .name("dlna".into())
@@ -204,9 +220,13 @@ pub fn spawn(tx: Sender<Cmd>, sh: Arc<Shared>, name: &str, on: bool) -> Dlna {
 fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
     let mut ev_started = false;
     loop {
+        // (taken before looking, so a change while looking is not slept through)
+        let mut seen = crate::net::changes();
         let ip = if enabled.load(Ordering::SeqCst) { own_ip() } else { None };
         let Some(ip) = ip else {
-            thread::sleep(Duration::from_secs(5));
+            // r44: off or without an address: asleep until the network or the switch changes (was
+            // a look every 5 s)
+            crate::net::wait_change(seen, IDLE_LOOK);
             continue;
         };
         let mut server = None;
@@ -230,10 +250,19 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
             let (c, s, st) = (ctx.clone(), server.clone(), stop.clone());
             thread::Builder::new().name("dlna-http".into()).stack_size(256 * 1024).spawn(move || http_loop(c, s, st)).ok();
         }
-        {
+        // r44: the socket is made here, so the supervisor keeps a handle to wake the SSDP thread
+        let sock = match ssdp_socket(ip) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("[netplayd] dlna: ssdp: {e}");
+                None
+            }
+        };
+        let waker = sock.as_ref().and_then(|s| s.try_clone().ok());
+        let ssdp = sock.and_then(|s| {
             let (c, st, loc) = (ctx.clone(), stop.clone(), location.clone());
-            thread::Builder::new().name("dlna-ssdp".into()).stack_size(128 * 1024).spawn(move || ssdp_loop(c, ip, loc, st)).ok();
-        }
+            thread::Builder::new().name("dlna-ssdp".into()).stack_size(128 * 1024).spawn(move || ssdp_loop(c, s, loc, st)).ok()
+        });
         if !ev_started {
             ev_started = true;
             let c = ctx.clone();
@@ -243,15 +272,26 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
         // the network changing in any other way (net.rs: another network with the same address, or
         // back after a long outage; wlan0 may be another interface by then): started anew, so the
         // multicast group is joined again and controllers hear of it at once
+        // r44: looked at when net.rs or the switch says something changed (was every second)
         let epoch = crate::net::epoch();
         loop {
-            thread::sleep(Duration::from_secs(1));
+            seen = crate::net::wait_change(seen, IDLE_LOOK);
             if !enabled.load(Ordering::SeqCst) || own_ip() != Some(ip) || crate::net::epoch() != epoch {
                 break;
             }
         }
         stop.store(true, Ordering::SeqCst);
-        server.unblock();
+        // r44: the SSDP thread waits in recv until its next announcement. Shutting the socket for
+        // reading wakes it at once (Linux wakes a reader of an unconnected UDP socket too), and it is
+        // waited for, so its byebye goes out before the next renderer's alive.
+        if let Some(w) = &waker {
+            let _ = socket2::SockRef::from(w).shutdown(std::net::Shutdown::Read);
+        }
+        server.unblock();   // (http_loop's recv returns)
+        if let Some(h) = ssdp {
+            let _ = h.join();
+        }
+        drop(waker);
         thread::sleep(Duration::from_secs(1));
     }
 }
@@ -263,7 +303,6 @@ fn ssdp_socket(ip: Ipv4Addr) -> std::io::Result<UdpSocket> {
     s.join_multicast_v4(&SSDP, &ip)?;
     s.set_multicast_if_v4(&ip)?;
     s.set_multicast_ttl_v4(2)?;
-    s.set_read_timeout(Some(Duration::from_millis(500)))?;
     Ok(s.into())
 }
 
@@ -279,14 +318,7 @@ fn targets(uuid: &str) -> Vec<(String, String)> {
     ]
 }
 
-fn ssdp_loop(ctx: Arc<Ctx>, ip: Ipv4Addr, location: String, stop: Arc<AtomicBool>) {
-    let sock = match ssdp_socket(ip) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("[netplayd] dlna: ssdp: {e}");
-            return;
-        }
-    };
+fn ssdp_loop(ctx: Arc<Ctx>, sock: UdpSocket, location: String, stop: Arc<AtomicBool>) {
     let group = SocketAddrV4::new(SSDP, 1900);
     let notify = |nts: &str| {
         for (nt, usn) in targets(&ctx.uuid) {
@@ -308,6 +340,10 @@ fn ssdp_loop(ctx: Arc<Ctx>, ip: Ipv4Addr, location: String, stop: Arc<AtomicBool
             announced += 1;
             next_alive = Instant::now() + if announced < 3 { Duration::from_secs(3) } else { Duration::from_secs(600) };
         }
+        // r44: a datagram is waited for until the next announcement is due, at most IDLE_LOOK (the
+        // supervisor wakes it to stop); was 500 ms, two wake-ups a second for nothing
+        let wait = next_alive.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(100), IDLE_LOOK);
+        let _ = sock.set_read_timeout(Some(wait));
         let (n, from) = match sock.recv_from(&mut buf) {
             Ok(x) => x,
             Err(_) => continue,
@@ -666,9 +702,10 @@ fn http_loop(ctx: Arc<Ctx>, server: Arc<tiny_http::Server>, stop: Arc<AtomicBool
     use tiny_http::{Header, Method, Response};
     let xml = |s: String| Response::from_string(s).with_header(Header::from_bytes("Content-Type", "text/xml; charset=\"utf-8\"").unwrap());
     while !stop.load(Ordering::SeqCst) {
-        let mut req = match server.recv_timeout(Duration::from_millis(500)) {
-            Ok(Some(r)) => r,
-            Ok(None) => continue,
+        // r44: waits for a request with no time-out; the supervisor's unblock() ends the wait (was a
+        // 500 ms time-out to look at `stop`)
+        let mut req = match server.recv() {
+            Ok(r) => r,
             Err(_) => return,
         };
         let url = req.url().split('?').next().unwrap_or("").to_string();
@@ -716,6 +753,7 @@ fn http_loop(ctx: Arc<Ctx>, server: Arc<tiny_http::Server>, stop: Arc<AtomicBool
                             subs.remove(0);
                         }
                         subs.push(Sub { sid: sid.clone(), service, callbacks, expires: Instant::now() + Duration::from_secs(timeout), seq: 0 });
+                        ctx.subs_cv.notify_all();
                         Some(sid)
                     }
                 } else {
@@ -820,10 +858,20 @@ fn initial_event(ctx: &Ctx, sid: &str) {
 }
 
 /// Watches the player and tells subscribers what changed (LastChange carries the full state).
+/// r44: only while a controller is subscribed; without one it sleeps until one subscribes (it looked
+/// every 300 ms all day, three wake-ups a second).
 fn event_loop(ctx: Arc<Ctx>) {
     let mut last_avt = String::new();
     let mut last_rc = String::new();
     loop {
+        {
+            let mut subs = ctx.subs.lock().unwrap();
+            subs.retain(|s| s.expires > Instant::now());
+            if subs.is_empty() {
+                let _ = ctx.subs_cv.wait_timeout(subs, Duration::from_secs(600));
+                continue;
+            }
+        }
         thread::sleep(Duration::from_millis(300));
         let (key_avt, key_rc) = {
             let st = ctx.sh.state.lock().unwrap();

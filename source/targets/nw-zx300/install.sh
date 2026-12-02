@@ -470,7 +470,7 @@ hash_is "$TMP/files/wifi-state" "b960686810414f9749cf14c9eeed9eccbea5611cdac4c24
 hash_is "$TMP/files/wifi-rows" "0f1e9c38a330b84aafa3cfce12bf4cbeca1f1e00cbe2b24df7ee4141d0628fbc" || fail "Payload checksum: wifi-rows"
 hash_is "$TMP/files/wifi-panel" "4404fdac3f9172e4ac1d733f2d8efc4fca30f05ae4f59e1b8138d86510f2c183" || fail "Payload checksum: wifi-panel"
 hash_is "$TMP/files/topbar-wifiglyph" "50fd3724932c3b7de4ed344f86445790e87512c5ce040aab2ed63b189a5a7240" || fail "Payload checksum: topbar-wifiglyph"
-hash_is "$TMP/files/netplayd" "68f787d1068d1c365221b7771f13caedb13cb4e60b55af445a31b017f98e9031" || fail "Payload checksum: netplayd"
+hash_is "$TMP/files/netplayd" "3c831271e58d54b71d7ed0d2a2dc1d5088c4473cf06b6e8a72f61e7022c8d21e" || fail "Payload checksum: netplayd"
 hash_is "$TMP/files/net-state" "63b566f6f421fc50b7bf2cdbf715d3394c33b19760b681eef71cd901df1e4d38" || fail "Payload checksum: net-state"
 hash_is "$TMP/files/net-home" "e3ac1efb310aeda247fdb8132fa05fc72eef3af84e7e02edd1ebe593f948f759" || fail "Payload checksum: net-home"
 hash_is "$TMP/files/net-tiles" "df64a78cc2ed0497185c2b80f2605095c4c4ac4febdd3fc244b625a0b2dd3bc4" || fail "Payload checksum: net-tiles"

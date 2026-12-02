@@ -977,6 +977,14 @@ Sony's as soon as Nextman is removed.
 - **Checking:** `/data/sony-peq/runtime/kernel-tune.txt` lists what was set at the last start.
 - **Turning it off:** create `/data/sony-peq/runtime/tune-off` (through adb) and restart.
 
+## Network player: fewer wake-ups (r44)
+
+With the screen off, the network player used to wake the processor about ten times a second even
+when nothing was happening. It looked at the network every second, looked for a DLNA controller
+three times a second, and so on. Now it sleeps until something actually happens: the network
+changes, a controller connects, or a song needs fetching ahead. Network changes are still noticed
+at once, and a DLNA controller still finds the Walkman as before.
+
 ## Cortex-A7 builds (r41)
 
 Every program and library Patchman compiles itself is now built for the ZX300's processor, the
