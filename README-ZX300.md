@@ -959,6 +959,24 @@ card with its card ID, system code and card key.
 - **Turning it off:** create `/data/sony-peq/runtime/nfcemu-off` (through adb) and restart; Remove
   takes it off and leaves your `NFC` folder.
 
+## Kernel settings (r44)
+
+Nextman sets a few of the kernel's settings for the ZX300's hardware at every start. They go back to
+Sony's as soon as Nextman is removed.
+
+- **Storage.** The internal storage and the microSD card use the deadline scheduler, which suits flash
+  memory, instead of one meant for hard disks. The card reads music ahead in larger pieces, so it
+  idles longer between reads.
+- **No compressed swap.** The Walkman's kernel has an old fault in compressed swap: once swap is used,
+  the Walkman freezes and restarts. It stays off.
+- **Left as Sony set them:**
+  - The processor's speed. During playback Sony's sound driver keeps it at 1040 MHz, which runs at
+    the same voltage as the lowest speed. Touching the screen raises it to the top (r42).
+  - The scheduler, which Sony tunes for audio.
+  - The graphics processor (Mali-450), whose settings are fixed when the Walkman starts.
+- **Checking:** `/data/sony-peq/runtime/kernel-tune.txt` lists what was set at the last start.
+- **Turning it off:** create `/data/sony-peq/runtime/tune-off` (through adb) and restart.
+
 ## Cortex-A7 builds (r41)
 
 Every program and library Patchman compiles itself is now built for the ZX300's processor, the

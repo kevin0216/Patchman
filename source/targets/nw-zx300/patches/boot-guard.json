@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300 r41: the boot guard accepts the PEQ backend this package installs, the Cortex-A7 builds of the hagodaemon wrapper (WRAPPER_SHA), libsony_peq.so and sony-peq-profile (bin/upstream/), instead of rolling PEQ back on their v1.5.1 hashes; BUILD_ID is sha256 of \"Patchman NW-ZX300 PEQ backend\\n\" plus \"wrapper|shim|profile <sha256>\\n\" lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries).",
+  "description": "NW-ZX300 r41: the boot guard accepts the PEQ backend this package installs, the Cortex-A7 builds of the hagodaemon wrapper (WRAPPER_SHA), libsony_peq.so and sony-peq-profile (bin/upstream/), instead of rolling PEQ back on their v1.5.1 hashes; BUILD_ID is sha256 of \"Patchman NW-ZX300 PEQ backend\\n\" plus \"wrapper|shim|profile <sha256>\\n\" lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries). r44: it starts $PM/kernel-tune.sh (the ZX300 kernel settings) in the background once /data is mounted.",
   "before_sha256": "41da865dd8395ffad28121d9ddd51eec5c79fe0ed1ab7d95bcc909b1b707ff0e",
-  "after_sha256": "c30f7e1df27560d79a0d10a22fe09fedbecc994aad1e720fe2309cecfe43716a",
+  "after_sha256": "e44e1bc2b07751c055115cb45b51fc7826556b7e5a35318c3ad91cafc3b579c5",
   "edits": [
     {
       "start": 48,
@@ -15,6 +15,14 @@
       "delete": 1,
       "insert": [
         "BUILD_ID=acafa0d2ddf0c001b01e6fe0b834ef862ee9ca56e6602cbaa5a69590b7d83ccb\n"
+      ]
+    },
+    {
+      "start": 85,
+      "delete": 0,
+      "insert": [
+        "# Nextman r44: kernel settings for the ZX300 (flash I/O), in the background.\n",
+        "[ ! -x /system/vendor/patchman/kernel-tune.sh ] || /system/vendor/patchman/kernel-tune.sh </dev/null >/dev/null 2>&1 &\n"
       ]
     },
     {

@@ -400,10 +400,10 @@ require_space /contents 17569
 ARCHIVE_READY=1
 UPG="/contents/$(nvpstr ufn).UPG"
 fwpchk -f "$UPG" -c -2 "$ARCHIVE_STAGE/bundle.raw" || fail "Extract bundle"
-BUNDLE_HASH="$("$BB" head -c 16154537 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
-[ "$BUNDLE_HASH" = '28e0dd83c1514be5c58e58d62c470936f00a87f6f6bf70fcd0682be4d8cb6e87' ] || fail "Bundle checksum"
+BUNDLE_HASH="$("$BB" head -c 16156326 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
+[ "$BUNDLE_HASH" = '09ea7aa04a3091f86a0eea30261f53911c5b4e19bc9123dd14ffb2250be322e0' ] || fail "Bundle checksum"
 STREAM_OK=0
-if "$BB" head -c 16154537 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
+if "$BB" head -c 16156326 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
     hash_is "$ARCHIVE_STAGE/probe" '651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3' && STREAM_OK=1
 fi
 "$BB" rm -f "$ARCHIVE_STAGE/probe"
@@ -426,8 +426,8 @@ if [ "$MODE" = data ]; then "$BB" chmod 700 "$TMP" || fail "Staging permissions"
 # all: about three quarters of the install). The updater's busybox tar writes the members onto
 # /contents (FAT) as onto ext4, with the same files and no error (checked with the updater's own
 # busybox on a FAT image: it only moves their 1970 dates to 1980); put() sets every owner and mode.
-"$BB" head -c 16154537 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
-for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide net-spectrum net-spectrum-js usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost usb-awake nfcemu pmnfc nfc-panel nfc-state nfc-text nfc-row net-img-card net-img-card-pressed net-nfc-page nfc-add nfc-list-row nfc-types nfc-off nfc-img-large nfc-img-felica nfc-img-stat nfc-img-add; do
+"$BB" head -c 16156326 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
+for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide net-spectrum net-spectrum-js usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost usb-awake nfcemu pmnfc nfc-panel nfc-state nfc-text nfc-row net-img-card net-img-card-pressed net-nfc-page nfc-add nfc-list-row nfc-types nfc-off nfc-img-large nfc-img-felica nfc-img-stat nfc-img-add kernel-tune; do
     [ -f "$TMP/files/$member" ] || fail "Extract member: $member"
 done
 progress 20
@@ -535,7 +535,7 @@ hash_is "$TMP/files/settings-fade" "54e857bebc649cac2e30d5b0a102aa664d0b535d5296
 hash_is "$TMP/files/info-header" "c3ed4cc70bc2863cde37d8b61be68ac17a76724b0014b08b3397fdc84024be2d" || fail "Payload checksum: info-header"
 hash_is "$TMP/files/info-credits" "b1ca47a4d84feafbb38f71ae289a0266b8f07cc865c7255e82bccc3ee09becfe" || fail "Payload checksum: info-credits"
 hash_is "$TMP/files/info-text" "1e94d9dd3997f7e074c4985fe6798dc331b0e5691152acd4d6e6a8806cda9e6b" || fail "Payload checksum: info-text"
-hash_is "$TMP/files/info-version" "ecc7109878cc6b2d10be8b44f50166288b0f6c20fc929696fa9d2072757d7e45" || fail "Payload checksum: info-version"
+hash_is "$TMP/files/info-version" "de64a1be4c500eedfefb52176e65696dd9ac1912168d121e38b578287abd5ea9" || fail "Payload checksum: info-version"
 hash_is "$TMP/files/info-art" "dfe950b8654f4f2ba66e85e364c2c41a7ce028a6689cc23a4922bc4a87cb8f7c" || fail "Payload checksum: info-art"
 hash_is "$TMP/files/info-wordmark" "5bf02a6654e65c595d109711b15fc8a317275f7af467d1933c8e888380292a03" || fail "Payload checksum: info-wordmark"
 hash_is "$TMP/files/topbar-dseebadge" "bd4b12ca28879398a3cbdd7a191c2b037b3c8c626d1f12fbe508df36cc3cf068" || fail "Payload checksum: topbar-dseebadge"
@@ -546,6 +546,7 @@ hash_is "$TMP/files/topbar-batteryhistory" "f456749e77b8a4bf6b41b76c18dd09121356
 hash_is "$TMP/files/pmsplash" "9749e92e8c37226b6c050b8aa1c1d325cf1fe2266e6d28eb7ec5b8cd1433a951" || fail "Payload checksum: pmsplash"
 hash_is "$TMP/files/topbar-activity" "909166b97c16ac1aaec9a76f0b9123682004bec531cb20aaae3ca8fde5a4818b" || fail "Payload checksum: topbar-activity"
 hash_is "$TMP/files/pmboost" "4a72b1a9e7a06f460e0db8081e6ff602b95eed004f48fe2610dfd385f141fdc9" || fail "Payload checksum: pmboost"
+hash_is "$TMP/files/kernel-tune" "054b14d2b4b2dd2c8c8351c63163bbaa7a3a2aefa469e0485bb99020a6cb73ae" || fail "Payload checksum: kernel-tune"
 hash_is "$TMP/files/nfcemu" "34de1832e7b9a62e91b24bc69081bad17a34431a68ff71bc41c883fac996cbca" || fail "Payload checksum: nfcemu"
 hash_is "$TMP/files/pmnfc" "13fd3956d8af9f5aff1bc935d93a5b1f19d04c1951d24b77167e3482f01b4581" || fail "Payload checksum: pmnfc"
 hash_is "$TMP/files/nfc-panel" "ab4dcf352fef438c9746d468b3f487c75657a48e8ca33fff12ae2090daa28a62" || fail "Payload checksum: nfc-panel"
@@ -566,7 +567,7 @@ hash_is "$TMP/files/nfc-img-large" "2ccb1263c3b3b4642fb00c72b1b00101f7663e512286
 hash_is "$TMP/files/shim" "587e7b085fca1e4f6ab5e99e76bf29cde5a6c3e13029b9d1b4097ee87a93aaec" || fail "Payload checksum: shim"
 hash_is "$TMP/files/profile" "6c8b23b3cd649856f2b8bb778e8ad69cb5291d406079c4f754ab0b62eb15d79e" || fail "Payload checksum: profile"
 hash_is "$TMP/files/ui-helper" "e42373ba09d8e93003518ea356c84392900ef4ca58352b381e2d1d5d9d067284" || fail "Payload checksum: ui-helper"
-hash_is "$TMP/files/guard" "c30f7e1df27560d79a0d10a22fe09fedbecc994aad1e720fe2309cecfe43716a" || fail "Payload checksum: guard"
+hash_is "$TMP/files/guard" "e44e1bc2b07751c055115cb45b51fc7826556b7e5a35318c3ad91cafc3b579c5" || fail "Payload checksum: guard"
 hash_is "$TMP/files/panel" "193f65160f1be89a7dce0026ff6153bd0cd5d51a6b2af2bc76aefe8e57e7efdf" || fail "Payload checksum: panel"
 hash_is "$TMP/files/queue-cache" "651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3" || fail "Payload checksum: queue-cache"
 hash_is "$TMP/files/log-policy" "da3b09419a6acce3e513ffa6e3591f7f9aff92adf7b285f1ad1e54e8a56649d7" || fail "Payload checksum: log-policy"
@@ -831,6 +832,8 @@ put "$TMP/files/llusbdac-ko" "$PM/llusbdac.ko" 644 || fail "Stage llusbdac-ko"
 # r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, run by the player's
 # group only; it reads the touch panel and leaves root at once).
 put "$TMP/files/pmboost" "$PM/pmboost" 4750 0:100 || fail "Stage pmboost"
+# r44: the ZX300 kernel settings (flash I/O), started at boot by the boot guard.
+put "$TMP/files/kernel-tune" "$PM/kernel-tune.sh" 755 || fail "Stage kernel-tune"
 "$BB" mkdir -p "$ROOT/ui/usbdac" || fail "USB DAC directory"
 "$BB" chmod 755 "$ROOT/ui/usbdac" || fail "USB DAC directory permissions"
 put "$TMP/files/usbdac-page" "$ROOT/ui/usbdac/UsbDacPage.qml" 644 || fail "Stage usbdac-page"

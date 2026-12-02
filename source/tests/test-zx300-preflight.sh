@@ -164,6 +164,11 @@ ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, othe
 sh "$HERE/tests/zx300-nfc/run-tests.sh" > "$WORK/nfc.log" 2>&1 || { cat "$WORK/nfc.log"; die "zx300-nfc"; }
 ok "card emulator: $(grep -c '^ok ' "$WORK/nfc.log") checks (engine, shim, pmnfc)"
 
+# r44: kernel-tune.sh, the ZX300 kernel settings the boot guard starts (a stand-in sys/proc tree).
+sh -n "$HERE/targets/nw-zx300/bin/kernel-tune.sh"
+sh "$HERE/tests/zx300-tune/run-tests.sh" > "$WORK/tune.log" 2>&1 || { cat "$WORK/tune.log"; die "zx300-tune"; }
+ok "kernel settings: $(grep -c '^ok ' "$WORK/tune.log") checks (flash I/O, no zram, tune-off, no card)"
+
 # r42: pmsplash, the boot splash made on the player from Walkman One's own LOGO partition (skipped
 # without the owner's Walkman One partition, which never enters the repository).
 sh "$HERE/tests/zx300-splash/run-tests.sh" > "$WORK/splash.log" 2>&1 || { cat "$WORK/splash.log"; die "zx300-splash"; }

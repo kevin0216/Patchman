@@ -318,6 +318,8 @@ echo "Patchman removed; native Walkman One active" > "$STATE/status"
 # debug history. Keyboard and Home tile choices stay, as preferences do.
 "$BB" rm -f "$STATE/runtime/net-home.json" "$STATE/runtime/net-home.json.tmp" "$STATE/runtime/battery-learn.json" "$STATE/runtime"/battery-history-*.csv
 "$BB" rm -rf /contents/.nextman-cache
+# r44: the kernel settings end with Sony's bootswitcher.sh (it does not run the guard); their status goes.
+"$BB" rm -f "$PM/kernel-tune.sh" "$STATE/runtime/kernel-tune.txt"
 "$BB" rm -f "$PM/version.txt"
 sync
 echo "SUCCESS: Patchman removed; Walkman One, music, profiles and cassette preference preserved"

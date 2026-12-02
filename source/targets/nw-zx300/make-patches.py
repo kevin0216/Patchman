@@ -673,10 +673,20 @@ def main():
     t = once(t, f'BUILD_ID={old_id}\n', f'BUILD_ID={build_id}\n')
     t = once(t, f"""hash_is "$ROOT/libsony_peq.so" '{old["shim"]}'""", f"""hash_is "$ROOT/libsony_peq.so" '{new["shim"]}'""")
     t = once(t, f"""hash_is "$ROOT/sony-peq-profile" '{old["profile"]}'""", f"""hash_is "$ROOT/sony-peq-profile" '{new["profile"]}'""")
+    # r44 (owner's request, 2026-12-02): the guard also starts Nextman's kernel settings for the ZX300
+    # (bin/kernel-tune.sh = $PM/kernel-tune.sh: flash I/O; no zram, see there) once /data is mounted and
+    # before any rollback, so they don't depend on PEQ's state. In the background: init waits for
+    # bootswitcher.sh, and a slow write must not hold the boot up. Sony's bootswitcher.sh (put back by
+    # remove.sh) doesn't run the guard, so nothing starts the script once Nextman is removed.
+    t = once(t, 'album_mount_data >/dev/null 2>&1 || { restore_daemon recovery; mount -o remount,ro /system 2>/dev/null; exit 0; }\n',
+             'album_mount_data >/dev/null 2>&1 || { restore_daemon recovery; mount -o remount,ro /system 2>/dev/null; exit 0; }\n'
+             '# Nextman r44: kernel settings for the ZX300 (flash I/O), in the background.\n'
+             '[ ! -x /system/vendor/patchman/kernel-tune.sh ] || /system/vendor/patchman/kernel-tune.sh </dev/null >/dev/null 2>&1 &\n')
     write('boot-guard.json', before, t, 'NW-ZX300 r41: the boot guard accepts the PEQ backend this package installs, the Cortex-A7 builds '
           'of the hagodaemon wrapper (WRAPPER_SHA), libsony_peq.so and sony-peq-profile (bin/upstream/), instead of rolling PEQ back '
           'on their v1.5.1 hashes; BUILD_ID is sha256 of "Patchman NW-ZX300 PEQ backend\\n" plus "wrapper|shim|profile <sha256>\\n" '
-          'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries).')
+          'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries). r44: it starts '
+          '$PM/kernel-tune.sh (the ZX300 kernel settings) in the background once /data is mounted.')
 
     # r14: Settings (0x649c14, on top of the v1.5.1 edit) gets a Wi-Fi category after Bluetooth
     # (ui/wifi/WifiRows.qml, Sony's own setting rows) and the Wi-Fi page as a panel, closed by

@@ -399,7 +399,7 @@
     },
     "guard": {
       "input_sha256": "41da865dd8395ffad28121d9ddd51eec5c79fe0ed1ab7d95bcc909b1b707ff0e",
-      "output_sha256": "c30f7e1df27560d79a0d10a22fe09fedbecc994aad1e720fe2309cecfe43716a",
+      "output_sha256": "e44e1bc2b07751c055115cb45b51fc7826556b7e5a35318c3ad91cafc3b579c5",
       "patch": "targets/nw-zx300/patches/boot-guard.json"
     },
     "wrapper": {
@@ -418,8 +418,8 @@
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
     }
   },
-  "bundle_sha256": "28e0dd83c1514be5c58e58d62c470936f00a87f6f6bf70fcd0682be4d8cb6e87",
-  "bundle_size": 16154537,
+  "bundle_sha256": "09ea7aa04a3091f86a0eea30261f53911c5b4e19bc9123dd14ffb2250be322e0",
+  "bundle_size": 16156326,
   "new_members": [
     {
       "name": "list-search",
@@ -1086,7 +1086,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "ecc7109878cc6b2d10be8b44f50166288b0f6c20fc929696fa9d2072757d7e45"
+      "sha256": "de64a1be4c500eedfefb52176e65696dd9ac1912168d121e38b578287abd5ea9"
     },
     {
       "name": "info-art",
@@ -1158,6 +1158,13 @@
       "destination": "$PM/pmboost",
       "sha256": "4a72b1a9e7a06f460e0db8081e6ff602b95eed004f48fe2610dfd385f141fdc9",
       "owner": "0:100"
+    },
+    {
+      "name": "kernel-tune",
+      "source": "targets/nw-zx300/bin/kernel-tune.sh",
+      "mode": "755",
+      "destination": "$PM/kernel-tune.sh",
+      "sha256": "054b14d2b4b2dd2c8c8351c63163bbaa7a3a2aefa469e0485bb99020a6cb73ae"
     },
     {
       "name": "nfcemu",
