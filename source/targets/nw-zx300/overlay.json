@@ -429,8 +429,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "aa846e6f8b2b1f3b9a540a86f65d79058caa72b162eca9e52157b9b013fb88a6",
-  "bundle_size": 20647780,
+  "bundle_sha256": "348dd6d113fab423c9e6c83b7e1c83f34f6fe3b1868d0bc57f04c33dbda5e6be",
+  "bundle_size": 20650458,
   "new_members": [
     {
       "name": "list-search",
@@ -641,14 +641,14 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "604147e44746d01a54f7047cf80b3e48f9e44103c05da0f0be1aae9134b65bb8"
+      "sha256": "13af39909cc72a07ff065266723476dfa354102d343a896235b23377f14d18ab"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "ae97ce0c241051bbb86bd3d08bdd95db8032e4dec94201f8bb2ab6b45e0ca1b6"
+      "sha256": "130dbbe5703570723ff10a718f6dcc463e5af1623630d2604c45334038f5bdb7"
     },
     {
       "name": "net-home",
@@ -683,7 +683,7 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "a1320d84241a0818b1b6c31c54c0e2d19b89e528e0c122bbbd090a8623bfe917"
+      "sha256": "5cbb4695aacb9023c94ef198e0c9604a735004f825f532e110f1676289a72819"
     },
     {
       "name": "net-music",
@@ -1097,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "ba2bcbe39addef9043f5746d4da40c55fc884c0b052fa0e98acfb7d7af7daf17"
+      "sha256": "46cc401fa996e54bd5e75ec4bf3926524a8951bf09a4cf10d1df57b50c2c32b3"
     },
     {
       "name": "info-art",
@@ -1441,7 +1441,7 @@
       "source": "targets/nw-zx300/ui/net/LyricsView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LyricsView.qml",
-      "sha256": "bbaac02097cda6443a5578d28adba91537d30846f974d0d51e7c19d647c54f7c"
+      "sha256": "bd8a3f41ba9111fd2a6e7e8392a32ece96005ff6d8531965df10c44df5d9d212"
     }
   ]
 }

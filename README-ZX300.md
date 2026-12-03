@@ -452,13 +452,18 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
     down (the list scrolls near its ends) and let go to put it there. A quick tap still plays it.
 - **Favorites** beside Now Playing: tap a song to play it, an album or playlist to open it.
 - **Lyrics** (r45), the button between **Add to favorites** and **Up next**, shows the song's
-  lyrics as YouTube Music has them, with where they come from (such as Musixmatch). It comes in
-  from the left; Back or a swipe to the left closes it.
-  - **Timed lyrics**: when YouTube has the song's lines timed, the line being sung is white and the
-    words scroll with the song. Tap a line to play from it. Scroll the words yourself and they
-    follow the song again about 4 seconds after you stop.
-  - YouTube is asked only when Lyrics opens (the timed lyrics always signed out), and the last
-    song's lyrics are kept, so opening them again asks nothing.
+  lyrics as YouTube Music has them, with where they come from (such as Musixmatch). Now Playing
+  turns into it: the artwork moves to the top left with the song's title and artist beside it and
+  the play button at the right, and the lyrics fill the rest. Back, or a tap on the artwork or the
+  title, turns it back.
+  - **Timed lyrics**: when YouTube has the song's lines timed, the line being sung is bold, larger
+    and white, in the middle; each next line grows into it as the words scroll with the song. Tap
+    a line to play from it. Scroll the words yourself and they follow the song again about 4
+    seconds after you stop.
+  - **No lyrics**: Lyrics is greyed out for a song that has none (netplayd looks this up once as
+    each song plays, signed out), and closes if the song playing turns out to have none.
+  - The lyrics themselves are asked for only when Lyrics opens (the timed lyrics always signed
+    out), and the last song's lyrics are kept, so opening them again asks nothing.
 - **Three dots** at the right of each row (Sony's context button) in YouTube Music's lists and in
   Favorites open **Play next**, **Add to queue** and **Add to** / **Remove from favorites**;
   pressing and holding a row still works.

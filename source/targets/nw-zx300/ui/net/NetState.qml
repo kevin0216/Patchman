@@ -81,6 +81,9 @@ Item {
     readonly property string display: s.display === "cover" || s.display === "spectrum" || s.display === "meter"
                                       ? s.display : (s.meter ? "meter" : "cover")
     readonly property bool favNow: !!s.favNow
+    // r45 (owner: Lyrics disabled for a song without lyrics): whether the song playing has lyrics,
+    // as netplayd knows it once the song plays: "yes", "no" or "" (not known)
+    readonly property string lyricsNow: s.lyricsNow === "yes" || s.lyricsNow === "no" ? s.lyricsNow : ""
     // r33: shuffle (the songs after the current one) and repeat (0 off, 1 the song, 2 all)
     readonly property bool shuffle: !!s.shuffle
     readonly property int repeatMode: s.repeat || 0

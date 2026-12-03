@@ -25,6 +25,17 @@ import "../common"
 // line is found by halving (no loop over the lines), and the next change is timed for the next
 // line's start, so nothing runs between lines. A finger moving the words stops the following for
 // 4 s after they stop. A tap on a line plays the song from its start. Without timing, as before.
+// r45 (owner: "Open lyrics page, it should have transition that make song info slide to top …
+// bottom will be lyrics"): the part under Now Playing's header (NowPlaying.qml lays it out and
+// slides it in; its own title, the song's line and the swipe away are gone: the header shows the
+// song, Back or a tap on it goes back). (owner: "Timed Lyrics should make the current lyrics bold,
+// bigger, and add transition when lyrics scroll and change to next one", "Make the current lyrics
+// align in center"): the line being sung is bold, in Sony's large size, white; as the next line
+// comes it grows into that (320 ms: the line's plain text grows and fades as its bold one, made
+// for the line sung and the one before only, fades in from the smaller size, and its room grows
+// with it) while the one before shrinks back, and the words scroll (400 ms) to keep it in the
+// middle; half the view is left empty above the first line and below the last for that. (owner:
+// "if lyrics UI is active, then close it up"): an answer of no lyrics closes it.
 Rectangle {
     id: view
     objectName: "patchmanNetLyrics"
@@ -36,28 +47,21 @@ Rectangle {
     readonly property bool loading: answer === null
     readonly property bool found: !!answer && answer.st === "ok" && !!answer.text
     readonly property bool failed: !!answer && answer.st === "error"
+    // r45: the song playing has none (its answer said so): Lyrics disabled until the next song
+    readonly property bool none: !!answer && answer.st === "none" && answerKey === songKey
     // r45 (timed): the timed lines, when the answer has them; the line being sung (-1 before the
     // first)
     readonly property var lines: found && answer.lines && answer.lines.length > 0 ? answer.lines : null
     readonly property bool timed: lines !== null
     property int current: -1
-    property real dragX: 0           // a swipe on it to the left, while the finger is down
-    property bool tracking: false
     color: viewstyle.bgcolor.D1
-    x: open ? Math.min(0, dragX) : -width
-    visible: x > -width
-    Behavior on x { enabled: !view.tracking && view.animate; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-    // placed at once when it gets its width (as Up next: made at width 0, it slid across as the page
-    // opened)
-    property bool animate: false
-    onWidthChanged: if (width > 0 && !animate) settleView.start()
-    Timer { id: settleView; interval: 1; onTriggered: view.animate = true }
-    SwipeArea {
-        anchors.fill: parent
-        onSwipingChanged: view.tracking = swiping
-        onDxChanged: view.dragX = swiping ? dx : 0
-        onSwiped: if (direction < 0) view.open = false
-    }
+    // r45 (owner): the line being sung, bold in Sony's large size; the others in its middle size
+    readonly property int lineSize: viewstyle.textsize.M
+    readonly property int currentSize: viewstyle.textsize.L
+    readonly property real grow: currentSize / lineSize
+    // r45 (owner): no lyrics: closed
+    onAnswerChanged: if (open && answer && answer.st === "none") open = false
+    MouseArea { anchors.fill: parent }   // (nothing under it takes a tap)
 
     // the song playing (its place in the queue, title and artist), and the one the answer is for
     readonly property string songKey: net ? net.queueIndex + "/" + net.title + "/" + net.artist : ""
@@ -115,7 +119,7 @@ Rectangle {
     onRunningChanged: rebase()
     // the line at the position (halving), and a wake-up at the next line's start
     function update() {
-        if (!timed) { current = -1; follow.stop(); return }
+        if (!timed || !lines) { current = -1; follow.stop(); return }   // (lines first, as the answer goes)
         var p = posNow(), n = lines.length, lo = 0, hi = n - 1, i = -1
         while (lo <= hi) {
             var mid = (lo + hi) >> 1
@@ -129,16 +133,23 @@ Rectangle {
         else follow.stop()
     }
     Timer { id: follow; onTriggered: view.update() }
-    onCurrentChanged: if (!held) scrollToCurrent(false)
+    // (after the lines have taken the change: which one is bold, and so the room each will take)
+    onCurrentChanged: if (!held) soon.restart()
+    Timer { id: soon; interval: 1; onTriggered: view.scrollToCurrent(false) }
     // a new answer: no line yet, followed again, and placed at once on its line (again when the
     // lines are laid out: Sony's Column places them before the next frame)
     onLinesChanged: { current = -1; back = true; held = false; hold.stop(); rebase(); if (timed) place.restart() }
     Timer { id: place; interval: 50; onTriggered: view.scrollToCurrent(true) }
-    // the line being sung a little above the middle (at once, or in 400 ms)
+    // the line being sung in the middle (at once, or in 400 ms; before the first line, the first):
+    // where it will be once the lines growing and shrinking have done so (their settled room)
+    function settledMiddle(i) {
+        var y = 0, it = lineRepeater.itemAt(i)
+        for (var j = 0; j < i; j++) { var r = lineRepeater.itemAt(j); if (r) y += r.settled }
+        return lineColumn.y + y + (it ? it.settled / 2 : 0)
+    }
     function scrollToCurrent(now) {
         if (!timed || held || flick.dragging || flick.flicking) return
-        var it = current >= 0 ? lineRepeater.itemAt(current) : null
-        var y = it ? lineColumn.y + it.y + it.height / 2 - flick.height * 0.4 : 0
+        var y = settledMiddle(Math.max(0, current)) - flick.height / 2
         y = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
         scroll.stop()
         if (now) { flick.contentY = y; return }
@@ -150,7 +161,7 @@ Rectangle {
     Timer { id: hold; interval: 4000; onTriggered: { view.held = false; view.scrollToCurrent(false) } }
     // a tap on a line (content y): the song from that line's start
     function tapAt(y) {
-        if (!timed || !net || net.src !== "yt" || !net.active || answerKey !== songKey) return
+        if (!timed || !lines || !net || net.src !== "yt" || !net.active || answerKey !== songKey) return
         var cy = y - lineColumn.y
         if (cy < 0 || cy >= lineColumn.height) return
         var lo = 0, hi = lines.length - 1, i = -1
@@ -170,20 +181,10 @@ Rectangle {
         scrollToCurrent(false)
     }
 
-    ScreenTitleArea {
-        id: title
-        objectName: "patchmanNetLyricsTitle"
-        visibleMusicLibraryTopicon: false
-        height: 86
-        titleText: Tn.t("Lyrics") + viewstyle.empty_string
-        fontWeight: Font.Light
-    }
     Flickable {
         id: flick
         objectName: "patchmanNetLyricsList"
-        anchors.top: title.bottom
-        anchors.bottom: parent.bottom
-        width: 480
+        anchors.fill: parent
         visible: view.found
         contentHeight: column.height
         interactive: contentHeight > height
@@ -191,36 +192,21 @@ Rectangle {
         clip: true
         // r45 (timed): a finger moving the words: not followed until 4 s after they stop
         onMovementStarted: { scroll.stop(); view.held = true; hold.stop() }
-        onContentHeightChanged: if (view.timed) view.scrollToCurrent(true)
+        // (r45: not while a line grows or shrinks: its place is where it will settle)
+        onContentHeightChanged: if (view.timed && !scroll.running) view.scrollToCurrent(true)
         onMovementEnded: if (view.held) hold.restart()
-        // a swipe across the words takes it away too; an upright drag scrolls them; r45 (timed): a
-        // tap on a line plays from it
+        // an upright drag scrolls them; r45 (timed): a tap on a line plays from it
         SwipeArea {
             width: 480
             height: Math.max(column.height, flick.height)
-            onSwipingChanged: view.tracking = swiping
-            onDxChanged: view.dragX = swiping ? dx : 0
-            onSwiped: if (direction < 0) view.open = false
             onTapped: view.tapAt(lastY)
         }
         Column {
             id: column
             width: 480
-            // the song, under the title as on Sony's player screen (its title, then its artist)
-            SCmnLabel {
-                objectName: "patchmanNetLyricsSong"
-                x: 20
-                width: 440
-                height: 64
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: view.net ? [view.net.title, view.net.artist].filter(function (s) { return s.length > 0 }).join(" — ") : ""
-                color: viewstyle.textcolor.L2
-                font.pixelSize: viewstyle.textsize.S
-                font.weight: Font.Light
-            }
+            // r45: room above the words (half the view for timed lines: the first can be in the
+            // middle)
+            Item { width: 1; height: view.timed ? Math.round(flick.height / 2) : 24 }
             SCmnLabel {
                 objectName: "patchmanNetLyricsText"
                 x: 20
@@ -236,7 +222,7 @@ Rectangle {
                 font.pixelSize: viewstyle.textsize.M
                 font.weight: Font.Light
             }
-            // r45 (timed): a text for each line, the one being sung white
+            // r45 (timed): a text for each line; the one being sung bold, larger and white
             Column {
                 id: lineColumn
                 objectName: "patchmanNetLyricsLines"
@@ -245,19 +231,60 @@ Rectangle {
                 Repeater {
                     id: lineRepeater
                     model: view.lines ? view.lines.length : 0
-                    SCmnLabel {
+                    Item {
+                        id: row
                         objectName: "patchmanNetLyricsLine"
-                        x: 20
-                        width: 440
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        lineHeightMode: Text.FixedHeight
-                        lineHeight: 52
-                        text: view.lines ? view.lines[index][1] : ""
-                        color: index === view.current ? viewstyle.textcolor.L1 : viewstyle.textcolor.L3
-                        font.pixelSize: viewstyle.textsize.M
-                        font.weight: Font.Light
+                        width: 480
+                        readonly property string text: view.lines && view.lines[index] ? view.lines[index][1] : ""
+                        readonly property bool sung: index === view.current
+                        // 0 a line, 1 the line being sung; in between while it grows or shrinks
+                        property real k: sung ? 1 : 0
+                        Behavior on k { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                        readonly property real boldHeight: bold.item ? bold.item.height : plain.height
+                        height: plain.height + (boldHeight - plain.height) * k
+                        // the room it will take once it has grown or shrunk
+                        readonly property real settled: sung ? boldHeight : plain.height
+                        SCmnLabel {
+                            id: plain
+                            objectName: "patchmanNetLyricsLinePlain"
+                            x: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 440
+                            opacity: 1 - row.k
+                            visible: row.k < 1
+                            scale: 1 + (view.grow - 1) * row.k
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: 52
+                            text: row.text
+                            color: viewstyle.textcolor.L3
+                            font.pixelSize: view.lineSize
+                            font.weight: Font.Light
+                        }
+                        // the bold text, only for the line being sung and while one shrinks back
+                        Loader {
+                            id: bold
+                            x: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            active: row.sung || row.k > 0
+                            opacity: row.k
+                            scale: 1 / view.grow + (1 - 1 / view.grow) * row.k
+                            sourceComponent: SCmnLabel {
+                                objectName: "patchmanNetLyricsLineSung"
+                                width: 440
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: 60
+                                text: row.text
+                                color: viewstyle.textcolor.L1
+                                font.pixelSize: view.currentSize
+                                font.weight: Font.Bold
+                            }
+                        }
                     }
                 }
             }
@@ -276,6 +303,8 @@ Rectangle {
                 font.pixelSize: viewstyle.textsize.S
                 font.weight: Font.Light
             }
+            // r45: room below them (half the view for timed lines: the last can be in the middle)
+            Item { width: 1; height: view.timed ? Math.round(flick.height / 2) : 0 }
         }
     }
     // Sony's edge glow (ui/common/ListEdges.qml) and scroll indicator
@@ -290,7 +319,7 @@ Rectangle {
     Column {
         objectName: "patchmanNetLyricsStatus"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: title.height + (view.height - title.height - height) / 2
+        y: (view.height - height) / 2
         spacing: 24
         visible: !view.found
         SCmnLabel {

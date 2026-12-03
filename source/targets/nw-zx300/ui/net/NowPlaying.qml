@@ -19,6 +19,17 @@ import "../common/OptionMarks.js" as Marks
 // smaller artwork: DigitalMeter.qml); netplayd keeps the choice.
 // r45 (owner: "adding lyrics function for YouTube Music player UI (add Lyrics button between add to
 // favorite and Up Next)"): Lyrics between them (LyricsView.qml, in from the left as Up next).
+// r45 (owner: "Open lyrics page, it should have transition that make song info slide to top with
+// layout ([album photo] song name [play button]), and bottom will be lyrics, back will reverse the
+// transition"): Lyrics no longer slides in over the page; the page turns into it. `lp` goes from 0
+// (Now Playing) to 1 (Lyrics) in 380 ms and back on Back: the artwork shrinks into the top left
+// corner (72 px), the play button flies to the top right, the title and artist slide up and fade
+// as the header's (the song's title and artist beside the artwork) fade in, the seek bar and the
+// other buttons fade and sink, and the lyrics rise into the rest of the screen. A tap on the
+// header's artwork or words goes back too. (owner: "if lyrics is not available for this song,
+// disable the lyrics button, if lyrics UI is active, then close it up"): netplayd says whether the
+// song has lyrics (state.json lyricsNow, looked up as each song plays); Lyrics is Sony's disabled
+// button for one without, and Lyrics closes when the song playing turns out to have none.
 Rectangle {
     id: np
     objectName: "patchmanNetNowPlaying"
@@ -65,10 +76,23 @@ Rectangle {
         if (favorites.open) favorites.refresh()
         lyrics.retry()   // r45: asked again if YouTube had not answered
     }
+    // r45 (owner: the lyrics layout): 0 Now Playing, 1 Lyrics; the header's places
+    property real lp: lyrics.open ? 1 : 0
+    Behavior on lp { NumberAnimation { duration: 380; easing.type: Easing.InOutCubic } }
+    readonly property real headHeight: 104
+    readonly property real headArt: 72
+    function mix(a, b) { return a + (b - a) * lp }
+    // (what fades out fades in the first part of the slide, what fades in in the last)
+    readonly property real fadeOut: Math.max(0, 1 - lp * 1.6)
+    readonly property real fadeIn: Math.max(0, lp * 1.6 - 0.6)
+    // r45 (owner): whether the song has lyrics; Lyrics closes when it turns out to have none
+    readonly property bool lyricsAvailable: (!net || net.lyricsNow !== "no") && !lyrics.none
+    onLyricsAvailableChanged: if (!lyricsAvailable && lyrics.open) lyrics.open = false
     MouseArea {
         id: dragArea
         objectName: "patchmanNetNowPlayingDrag"
         anchors.fill: parent
+        enabled: np.lp === 0   // r45: not with Lyrics
         property real x0: 0
         property real y0: 0
         property real lastY: 0
@@ -153,15 +177,15 @@ Rectangle {
     // screen keeps room for three lines; r40 kept the artwork's size, and the album's line (a third
     // line) pushed the seek bar and the transport buttons down onto Add to favorites and Up next.
     readonly property real jacketRoom: (actions.visible ? actions.y : height) - 8
-        - (jacket.y + meta.anchors.topMargin + meta.height + seek.anchors.topMargin + seek.height + transport.anchors.topMargin + transport.height
+        - (jacketSlot.y + meta.anchors.topMargin + meta.height + seek.anchors.topMargin + seek.height + transport.anchors.topMargin + transport.height
            + (message.visible ? message.anchors.topMargin + message.height : 0))
     // r41: what shows in the artwork's place (Options ▸ Change Playback Screen)
     readonly property string display: net ? net.display : "cover"
     readonly property bool meterShown: display === "meter"
     readonly property bool spectrumShown: display === "spectrum"
+    // the artwork's place on Now Playing (r45: the artwork leaves it for Lyrics' header)
     Item {
-        id: jacket
-        objectName: "patchmanNetNowJacket"
+        id: jacketSlot
         // r39: bigger (300 before), as the format line under the buttons is gone; with the level
         // meter above it, smaller by the meter's height (what is under it stays where it is)
         // r41: no bigger than its room: with the album's line it is 300 (222 under the meter), and
@@ -172,7 +196,20 @@ Rectangle {
         height: np.spectrumShown ? Math.max(120, Math.min(338, np.jacketRoom)) : width
         anchors.horizontalCenter: parent.horizontalCenter
         y: np.meterShown ? 86 : np.spectrumShown ? 0 : 8
-        visible: !np.spectrumShown
+    }
+    Item {
+        id: jacket
+        objectName: "patchmanNetNowJacket"
+        // r45: from its place to Lyrics' header (with the spectrum analyzer in its place, it only
+        // fades in there); above the lyrics as they rise
+        readonly property bool fromSlot: !np.spectrumShown
+        x: fromSlot ? np.mix(jacketSlot.x, 20) : 20
+        y: fromSlot ? np.mix(jacketSlot.y, (np.headHeight - np.headArt) / 2) : (np.headHeight - np.headArt) / 2
+        width: fromSlot ? np.mix(jacketSlot.width, np.headArt) : np.headArt
+        height: fromSlot ? np.mix(jacketSlot.height, np.headArt) : np.headArt
+        z: np.lp > 0 ? 6 : 0
+        opacity: fromSlot ? 1 : np.lp
+        visible: fromSlot || np.lp > 0
         Image {
             anchors.fill: parent
             source: "qrc:/ic_audio_play_substitute_jacket_picture.png"
@@ -197,32 +234,38 @@ Rectangle {
     DigitalMeter {
         y: 8
         net: np.net
-        visible: !!np.net && np.meterShown
+        visible: !!np.net && np.meterShown && np.lp < 1
+        opacity: np.fadeOut
     }
     // r41: Sony's spectrum analyzer in the artwork's place
     SpectrumView {
         id: spectrum
         x: 0
-        y: jacket.y
-        room: jacket.height
+        y: jacketSlot.y
+        room: jacketSlot.height
         net: np.net
-        visible: !!np.net && np.spectrumShown
+        visible: !!np.net && np.spectrumShown && np.lp < 1
+        opacity: np.fadeOut
         frozen: np.moving
     }
     // r41: something here moving or over the spectrum: Up next or Favorites (coming, over it, going;
     // r45: Lyrics too), a finger dragging Now Playing (down, up or sideways) and its slide back or away, Now Playing
     // sliding in or out, the page disabled (its picture in Sony's grid, its fade to Sony's player).
     // The spectrum stays still meanwhile (drawn on every frame of a slide it made the slides stutter).
-    readonly property bool moving: queue.visible || favorites.visible || lyrics.visible || dragArea.axis !== 0 || pull !== 0
+    readonly property bool moving: queue.visible || favorites.visible || lp > 0 || dragArea.axis !== 0 || pull !== 0
                                    || pullBack.running || pullAway.running || y !== 0 || !enabled
     // r39: the title in Sony's largest size, the artist and the album on lines of their own (as
     // Sony's player screen has them)
     Column {
         id: meta
-        anchors.top: jacket.bottom
+        anchors.top: jacketSlot.bottom
         anchors.topMargin: 8
         x: 20
         width: 440
+        // r45: up towards Lyrics' header, fading
+        visible: np.lp < 1
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * (np.headHeight / 2 - meta.y) }
         SCmnLabel {
             objectName: "patchmanNetNowTitle"
             width: parent.width
@@ -267,6 +310,9 @@ Rectangle {
     Item {
         id: seek
         objectName: "patchmanNetNowSeekBar"
+        visible: np.lp < 1   // r45: fading and sinking for Lyrics
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * 60 }
         anchors.top: meta.bottom
         anchors.topMargin: 6
         width: parent.width
@@ -346,6 +392,8 @@ Rectangle {
     }
     Row {
         id: transport
+        visible: np.lp < 1   // r45: fading and sinking for Lyrics (its play button flies to the header)
+        transform: Translate { y: np.lp * 60 }
         anchors.top: seek.bottom
         // r41: 6 (4 before): shuffle and repeat (110 px high, centred on these) reached 1 px into the
         // seek bar's times
@@ -354,6 +402,7 @@ Rectangle {
         spacing: 10
         TransportButton {
             objectName: "patchmanNetPrev"
+            opacity: np.fadeOut
             size: 100
             glyph: "prev"
             normalSource: np.themeDir + "btn_audio_previous_track_normal.png"
@@ -361,8 +410,10 @@ Rectangle {
             onTapped: np.net.prev()
         }
         TransportButton {
+            id: playButton
             objectName: "patchmanNetPlay"
             size: 100
+            opacity: np.lp > 0 ? 0 : 1   // r45: Lyrics' header's (headPlay) in its place meanwhile
             glyph: np.net && np.net.playing ? "pause" : "play"
             normalSource: np.themeDir + (np.net && np.net.playing ? "btn_audio_pause_normal.png" : "btn_audio_play_normal.png")
             pressedSource: np.themeDir + (np.net && np.net.playing ? "btn_audio_pause_pressed.png" : "btn_audio_play_pressed.png")
@@ -376,6 +427,7 @@ Rectangle {
         }
         TransportButton {
             objectName: "patchmanNetNext"
+            opacity: np.fadeOut
             size: 100
             glyph: "next"
             normalSource: np.themeDir + "btn_audio_next_track_normal.png"
@@ -388,7 +440,9 @@ Rectangle {
     NetShuffleButton {
         id: shuffleButton
         objectName: "patchmanNetShuffle"
-        visible: np.youtube
+        visible: np.youtube && np.lp < 1
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * 60 }
         x: 6
         anchors.verticalCenter: transport.verticalCenter
         net: np.net
@@ -396,7 +450,9 @@ Rectangle {
     NetRepeatButton {
         id: repeatButton
         objectName: "patchmanNetRepeat"
-        visible: np.youtube
+        visible: np.youtube && np.lp < 1
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * 60 }
         anchors.right: parent.right
         anchors.rightMargin: 6
         anchors.verticalCenter: transport.verticalCenter
@@ -415,7 +471,9 @@ Rectangle {
         // r26 said the format and when Sony's sound processing applies; r39: only a playback error
         // (Sony's top bar shows the format)
         objectName: "patchmanNetNowMessage"
-        visible: !!np.net && np.net.st === "error"
+        visible: !!np.net && np.net.st === "error" && np.lp < 1
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * 60 }
         text: (np.net && np.net.st === "error" ? Tn.tm(np.net.message) : "") + viewstyle.empty_string
         color: viewstyle.textcolor.L3
         font.pixelSize: viewstyle.textsize.S
@@ -433,7 +491,11 @@ Rectangle {
         anchors.bottomMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 8
+        // (r45: its place counts for the artwork's room with Lyrics too: opacity, not visible)
         visible: np.youtube
+        enabled: np.lp === 0
+        opacity: np.fadeOut
+        transform: Translate { y: np.lp * 60 }
         GeneralSimpleButton {
             id: favButton
             objectName: "patchmanNetFavoriteNow"
@@ -486,7 +548,9 @@ Rectangle {
             text: Tn.t("Lyrics") + viewstyle.empty_string
             text_size: viewstyle.textsize.S
             text_weight: Font.Light
-            onClicked: lyrics.open = true
+            // r45 (owner): Sony's disabled button for a song without lyrics
+            enable: np.lyricsAvailable
+            onClicked: if (np.lyricsAvailable) lyrics.open = true
         }
         GeneralSimpleButton {
             objectName: "patchmanNetUpNext"
@@ -507,13 +571,86 @@ Rectangle {
         net: np.net
         onRowOptions: np.showQueueOptions(i, item)
     }
-    // r45: the song's lyrics (Lyrics; Back or a swipe to the left closes them)
+    // r45: the song's lyrics under the header (Lyrics; Back or a tap on the header closes them),
+    // rising and fading in
     LyricsView {
         id: lyrics
+        y: np.headHeight
         width: parent.width
-        height: parent.height
+        height: parent.height - np.headHeight
         z: 5
         net: np.net
+        visible: np.lp > 0
+        opacity: Math.min(1, np.lp * 1.4)
+        transform: Translate { y: (1 - np.lp) * 160 }
+    }
+    // r45 (owner: "[album photo] song name [play button]"): Lyrics' header, the artwork (jacket, in
+    // the corner) and the song's title and artist beside it, the play button at the right
+    Item {
+        id: head
+        objectName: "patchmanNetLyricsHead"
+        width: parent.width
+        height: np.headHeight
+        z: 6
+        visible: np.lp > 0
+        Column {
+            x: 20 + np.headArt + 16
+            width: headPlay.endX - 12 - x
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: np.fadeIn
+            transform: Translate { y: (1 - np.lp) * 24 }
+            SCmnLabel {
+                objectName: "patchmanNetLyricsHeadTitle"
+                width: parent.width
+                height: 38
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: np.net ? np.net.title : ""
+                color: viewstyle.textcolor.L1
+                font.pixelSize: viewstyle.textsize.M
+                font.weight: Font.Normal
+            }
+            SCmnLabel {
+                objectName: "patchmanNetLyricsHeadArtist"
+                width: parent.width
+                height: 30
+                visible: text !== ""
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: np.net ? np.net.artist : ""
+                color: viewstyle.textcolor.L2
+                font.pixelSize: viewstyle.textsize.S
+                font.weight: Font.Light
+            }
+        }
+        // back to Now Playing: a tap on the artwork or the words
+        MouseArea {
+            objectName: "patchmanNetLyricsHeadBack"
+            width: headPlay.endX - 4
+            height: parent.height
+            enabled: np.lp === 1
+            onClicked: lyrics.open = false
+        }
+        // the play button, from its place among the transport buttons
+        TransportButton {
+            id: headPlay
+            objectName: "patchmanNetLyricsPlay"
+            readonly property real endX: np.width - 20 - np.headArt
+            x: np.mix(transport.x + playButton.x, endX)
+            y: np.mix(transport.y + playButton.y, (np.headHeight - np.headArt) / 2)
+            size: np.mix(playButton.size, np.headArt)
+            glyph: playButton.glyph
+            normalSource: playButton.normalSource
+            pressedSource: playButton.pressedSource
+            onTapped: np.net.toggle()
+            NetLoadingMark {
+                anchors.centerIn: parent
+                scale: parent.size / 100
+                net: np.net
+            }
+        }
     }
     // r39: an Up next row's options, in the same menu
     property int queueRow: -1

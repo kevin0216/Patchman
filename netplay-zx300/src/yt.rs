@@ -1028,6 +1028,12 @@ impl Client {
     /// signed-in request sends the session's): YouTube answers a continuation only for the visitor
     /// whose answer carried its token (otherwise with an empty list)
     fn music_as(&self, endpoint: &str, extra: Value, visitor: &str) -> Result<Value, String> {
+        self.music_with(endpoint, extra, visitor, false)
+    }
+
+    /// `music`, or with `signed_out` without the sign-in (r45: the lyrics page, the same for
+    /// everyone)
+    fn music_with(&self, endpoint: &str, extra: Value, visitor: &str, signed_out: bool) -> Result<Value, String> {
         let mut body = json!({
             "context": { "client": { "clientName": "WEB_REMIX", "clientVersion": WEB_REMIX_VERSION,
                                      "hl": self.hl(), "gl": self.gl } }
@@ -1038,7 +1044,7 @@ impl Client {
             }
         }
         let url = format!("{MUSIC_API}{endpoint}?prettyPrint=false");
-        let session = self.session.lock().unwrap().clone();
+        let session = if signed_out { None } else { self.session.lock().unwrap().clone() };
         let ids = self.ids.lock().unwrap().clone();
         let send = |signed: Option<&auth::Session>| {
             let mut req = self
@@ -1269,9 +1275,12 @@ impl Client {
     }
 
     /// r45: the lyrics page of `video` (lyrics_tab), from YouTube Music's `next` for the song alone
-    /// (no playlist: about 20 kB, not a radio's 60 rows); None when it has no lyrics
+    /// (no playlist: about 20 kB, not a radio's 60 rows); None when it has no lyrics. r45 (owner: "if
+    /// lyrics is not available for this song, disable the lyrics button"): asked once for each song
+    /// as it plays (serve.rs), so always signed out: a song's lyrics are the same for everyone, and
+    /// it adds nothing to the signed-in traffic YouTube has refused sessions over.
     pub fn lyrics_page(&self, video: &str) -> Result<Option<String>, String> {
-        Ok(lyrics_tab(&self.music("next", json!({ "videoId": video, "isAudioOnly": true }))?))
+        Ok(lyrics_tab(&self.music_with("next", json!({ "videoId": video, "isAudioOnly": true }), "", true)?))
     }
 
     /// r45: the lyrics on lyrics page `id` (MPLYt…, from lyrics_page); None when there are none

@@ -355,7 +355,12 @@ fn learn_account(yt: &yt::Client) {
 // lyrics_timed): "ok" then has "lines", [[start ms, "words"], …], when YouTube has them timed
 // ("text" is the same lines, for the plain view); the web client's page is asked (a third
 // request) only when that answer has no words or was refused. The last song's answer is kept, so opening
-// them again asks YouTube nothing; an error is not kept. An ask for the song already on its way
+// them again asks YouTube nothing; an error is not kept.
+// r45 (owner: "if lyrics is not available for this song, disable the lyrics button, if lyrics UI is
+// active, then close it up"): each YouTube song's lyrics page is looked up once it plays (the `next`
+// above, signed out; YouTube Music's web player asks a song's `next` as it starts too), and
+// state.json's "lyricsNow" says "yes", "no" or "" (not known: being looked up, or YouTube could
+// not be asked). Lyrics opening then asks only for the page (none for a song without). An ask for the song already on its way
 // waits for that answer; an ask for another song (the song changed while they loaded) makes the
 // older one stop before its second request, and only the newest ask's song is written or kept.
 
@@ -368,12 +373,60 @@ struct LyricsKept {
     fetching: Option<(String, String)>,
     /// (song, language, its lyrics: None when it has none)
     last: Option<(String, String, Option<yt::Lyrics>)>,
+    /// r45: the playing song's lyrics page as looked up while it plays: (song, None while looking
+    /// or when YouTube could not be asked, Some(the page, or None for no lyrics))
+    page: Option<(String, Option<Option<String>>)>,
 }
 
 impl LyricsKept {
     fn wants(&self, v: &str, hl: &str) -> bool {
         self.newest.1 == v && self.newest.2 == hl
     }
+    /// r45: song `v`'s lyrics page, when looked up
+    fn page_of(&self, v: &str) -> Option<Option<String>> {
+        self.page.as_ref().filter(|(pv, _)| pv == v).and_then(|(_, p)| p.clone())
+    }
+    /// r45: whether song `v` has lyrics, as far as known: "yes", "no" or "" (state.json's lyricsNow)
+    fn now(&self, v: &str) -> &'static str {
+        if v.is_empty() {
+            return "";
+        }
+        if let Some((lv, _, got)) = &self.last {
+            if lv == v {
+                return if got.is_some() { "yes" } else { "no" };
+            }
+        }
+        match self.page_of(v) {
+            Some(Some(_)) => "yes",
+            Some(None) => "no",
+            None => "",
+        }
+    }
+}
+
+/// r45: the lyrics page of song `v` looked up on a thread (once for each song, as it plays) unless
+/// it has been; `look` is the lookup (yt.rs lyrics_page)
+fn look_up_lyrics<F>(kept: &Arc<Mutex<LyricsKept>>, v: &str, look: F) -> Option<std::thread::JoinHandle<()>>
+where
+    F: FnOnce() -> Result<Option<String>, String> + Send + 'static,
+{
+    {
+        let mut k = kept.lock().unwrap();
+        if v.is_empty() || k.page.as_ref().map_or(false, |(pv, _)| pv == v) {
+            return None;
+        }
+        k.page = Some((v.to_string(), None));
+    }
+    let (kept, v) = (kept.clone(), v.to_string());
+    Some(std::thread::spawn(move || {
+        let r = look();
+        let mut k = kept.lock().unwrap();
+        match r {
+            Ok(p) if k.page.as_ref().map_or(false, |(pv, _)| *pv == v) => k.page = Some((v, Some(p))),
+            Ok(_) => {}
+            Err(e) => log(&format!("lyrics: {e}")),
+        }
+    }))
 }
 
 /// r45: lyrics.json's text: ask `id`, song `v`, state `st`, and the lyrics when "ok"
@@ -656,9 +709,15 @@ impl Daemon {
                 let v = self.sh.queue.lock().unwrap().get(idx).filter(|q| q.src == "yt").map(|q| q.v.clone()).unwrap_or_default();
                 let yt = self.yt.clone();
                 let song = v.clone();
+                // r45: the page looked up while the song plays, if it has been
+                let known = self.lyrics.lock().unwrap().page_of(&v);
                 // (r43: each request asked again once if the network changed meanwhile, net.rs)
                 ask_lyrics(PathBuf::from(ui_dir()), self.lyrics.clone(), id, v, self.yt.hl(), move |newest| {
-                    let Some(page) = crate::net::retry("lyrics", || yt.lyrics_page(&song))? else { return Ok(None) };
+                    let page = match known {
+                        Some(p) => p,
+                        None => crate::net::retry("lyrics", || yt.lyrics_page(&song))?,
+                    };
+                    let Some(page) = page else { return Ok(None) };
                     if !newest() {
                         return Err("another song asked for".into());
                     }
@@ -953,6 +1012,14 @@ impl Daemon {
         // the current track is a favourite (Now Playing's heart)
         let cur = self.sh.queue.lock().unwrap().get(st.idx).map(|q| q.v.clone()).unwrap_or_default();
         v["favNow"] = json!(st.src == "yt" && !cur.is_empty() && self.lib.is_favorite(&format!("v:{cur}")));
+        // r45 (owner: Lyrics disabled for a song without): its lyrics page looked up once it plays
+        // (not while it loads: its stream comes first)
+        let song = if st.src == "yt" { cur.as_str() } else { "" };
+        if st.st == "playing" {
+            let (yt, vid) = (self.yt.clone(), song.to_string());
+            look_up_lyrics(&self.lyrics, song, move || crate::net::retry("lyrics", || yt.lyrics_page(&vid)));
+        }
+        v["lyricsNow"] = json!(self.lyrics.lock().unwrap().now(song));
         v["dlnaName"] = json!(crate::NAME);
         v["net"] = json!(own_ip_up());
         // r43: bumped on each change of network netplayd handled (net.rs), and this run of netplayd
@@ -1604,6 +1671,47 @@ mod lyrics_tests {
         assert_eq!(read(&d)["lines"][1], json!([11200, "Paper lanterns"]));
         ask(&d, &k, "t3", "vidU", "en", |_| Ok(Some(words("Untimed")))).unwrap().join().unwrap();
         assert!(read(&d).get("lines").is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// r45 (owner: "if lyrics is not available for this song, disable the lyrics button"): each
+    /// song's lyrics page looked up once as it plays, and what state.json's lyricsNow says
+    #[test]
+    fn lyrics_looked_up_once_for_each_song() {
+        let k = Arc::new(Mutex::new(LyricsKept::default()));
+        assert_eq!(k.lock().unwrap().now(""), "", "no YouTube song");
+        assert!(look_up_lyrics(&k, "", || panic!("looked up")).is_none());
+        // being looked up: not known; once found, yes; looked up once
+        let (go, wait) = channel::<()>();
+        let h = look_up_lyrics(&k, "vidA", move || { wait.recv().unwrap(); Ok(Some("MPLYt_fixtureA".into())) }).unwrap();
+        assert_eq!(k.lock().unwrap().now("vidA"), "");
+        assert!(look_up_lyrics(&k, "vidA", || panic!("looked up twice")).is_none());
+        go.send(()).unwrap();
+        h.join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidA"), "yes");
+        assert_eq!(k.lock().unwrap().page_of("vidA"), Some(Some("MPLYt_fixtureA".into())));
+        assert!(look_up_lyrics(&k, "vidA", || panic!("looked up again")).is_none());
+        // the next song has none: no
+        look_up_lyrics(&k, "vidB", || Ok(None)).unwrap().join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidB"), "no");
+        assert_eq!(k.lock().unwrap().now("vidA"), "", "only the last song is kept");
+        // YouTube not reached: not known (Lyrics stays usable), and not looked up again for it
+        look_up_lyrics(&k, "vidC", || Err("next: network".into())).unwrap().join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidC"), "");
+        assert!(look_up_lyrics(&k, "vidC", || panic!("looked up again")).is_none());
+        // a lookup that ends after the song changed is not kept for the new song
+        let (go, wait) = channel::<()>();
+        let h = look_up_lyrics(&k, "vidD", move || { wait.recv().unwrap(); Ok(None) }).unwrap();
+        look_up_lyrics(&k, "vidE", || Ok(Some("MPLYt_fixtureE".into()))).unwrap().join().unwrap();
+        go.send(()).unwrap();
+        h.join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidE"), "yes");
+        // Lyrics opened: its answer decides (a page with no words is none too)
+        let d = dir("now");
+        ask(&d, &k, "n1", "vidE", "en", |_| Ok(None)).unwrap().join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidE"), "no");
+        ask(&d, &k, "n2", "vidF", "en", |_| Ok(Some(words("F")))).unwrap().join().unwrap();
+        assert_eq!(k.lock().unwrap().now("vidF"), "yes");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -4154,14 +4154,12 @@ Item {
             compare(text.textFormat, Text.PlainText)
             compare(source.text, "Source: Musixmatch")
             verify(source.visible)
-            compare(findChild(view, "patchmanNetLyricsSong").text, "Song A \u2014 Artist A")
             verify(findChild(view, "patchmanNetLyricsList").visible)
             verify(!findChild(view, "patchmanNetLyricsStatus").visible)
             verify(!view.timed && !findChild(view, "patchmanNetLyricsLines").visible, "untimed: one text")
             verify(net.lyricsWait === null, "no more reading once answered")
-            compare(findChild(view, "patchmanNetLyricsTitle").titleText, "Lyrics")
             // (the Column lays out before the next frame)
-            tryCompare(view, "x", 0, 2000)
+            tryVerify(function () { return np.lp === 1 }, 2000)
             wait(50)
             verify(source.mapToItem(root, 0, 0).y >= text.mapToItem(root, 0, 0).y + text.height - 1, "the source under the words")
             // Back: Lyrics closes first, then Now Playing
@@ -4197,17 +4195,28 @@ Item {
             p.showNow = true
             var btn = findChild(p, "patchmanNetLyricsButton"), view = findChild(p, "patchmanNetLyrics")
             compare(btn.text, "歌詞")
-            compare(findChild(view, "patchmanNetLyricsTitle").titleText, "歌詞")
             btn.clicked()
             var message = findChild(view, "patchmanNetLyricsMessage"), again = findChild(view, "patchmanNetLyricsTryAgain")
             compare(message.text, "読み込み中…")
             var id = net.lyricsWait.id
+            // r45 (owner: "if lyrics is not available for this song, disable the lyrics button, if
+            // lyrics UI is active, then close it up"): none for the song: closed (the message says
+            // so as it goes), Lyrics disabled until the next song
             put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "none" }))
-            tryCompare(message, "text", "この曲の歌詞はありません。", 3000)
+            tryCompare(view, "open", false, 3000)
+            compare(message.text, "この曲の歌詞はありません。")
             verify(!again.visible)
-            verify(!findChild(view, "patchmanNetLyricsList").visible)
-            verify(findChild(view, "patchmanNetLyricsStatus").visible)
-            // the next song while Lyrics is open: its lyrics are asked for
+            verify(!btn.enable)
+            btn.clicked()
+            verify(!view.open, "disabled")
+            tryCompare(view, "visible", false, 2000)
+            // the next song: Lyrics again; opened, then the song after it while it is open: its
+            // lyrics are asked for
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A2", a: "Artist A", idx: 3, net: true }))
+            tryVerify(function () { return btn.enable }, 3000)
+            btn.clicked()
+            verify(view.open)
+            id = net.lyricsWait.id
             put("state.json", stateJson({ st: "playing", src: "yt", t: "Song B", a: "Artist B", idx: 1, net: true }))
             tryVerify(function () { return net.lyricsWait && net.lyricsWait.id !== id }, 3000)
             compare(message.text, "読み込み中…")
@@ -4274,22 +4283,36 @@ Item {
             put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "ok", source: "Source: Musixmatch", lines: lines,
                                                 text: lines.map(function (l) { return l[1] }).join("\n") }))
             tryVerify(function () { return view.timed }, 3000)
-            tryCompare(view, "x", 0, 2000)
+            var npg = findChild(p, "patchmanNetNowPlaying")
+            tryVerify(function () { return npg.lp === 1 }, 2000)
             var items = findAll(view, "patchmanNetLyricsLine")
             return { net: net, p: p, view: view, flick: findChild(view, "patchmanNetLyricsList"), putState: putState,
                      line: function (i) { for (var k = 0; k < items.length; k++) if (items[k].text === lines[i][1]) return items[k]; return null },
                      count: items.length }
         }
-        // the line being sung a little above the middle of the words' area
+        // r45 (owner: "Make the current lyrics align in center"): the line being sung in the middle
+        // of the words' area (once it has grown and the words have scrolled)
         function placed(t, i) {
             var it = t.line(i), c = it.mapToItem(t.flick, 0, it.height / 2).y
-            return Math.abs(c - t.flick.height * 0.4) < 3
+            return Math.abs(c - t.flick.height * 0.5) < 3
+        }
+        // r45 (owner: "make the current lyrics bold, bigger"): the line being sung shows its bold
+        // text in Sony's large size, white; the others only their plain one, Sony's middle size, L3
+        function sung(line) {
+            var b = findChild(line, "patchmanNetLyricsLineSung"), pl = findChild(line, "patchmanNetLyricsLinePlain")
+            return line.k === 1 && !!b && b.font.bold && b.font.pixelSize === 30 && String(b.color) === "#ffffff"
+                && b.parent.opacity === 1 && !pl.visible
+        }
+        function plain(line) {
+            var pl = findChild(line, "patchmanNetLyricsLinePlain")
+            return line.k === 0 && !findChild(line, "patchmanNetLyricsLineSung") && pl.visible && pl.opacity === 1
+                && pl.font.pixelSize === 26 && !pl.font.bold && String(pl.color) === "#646464"
         }
 
-        // r45 (timed): each line a text of its own, the one being sung white and the others Sony's L3;
-        // followed with the clock between netplayd's readings and from each reading; still while
-        // paused; scrolled to keep the line a little above the middle; a finger moving the words
-        // stops that until about 4 s after they stop
+        // r45 (timed): each line a text of its own, the one being sung bold, larger and white, the
+        // others Sony's L3; followed with the clock between netplayd's readings and from each
+        // reading; still while paused; scrolled to keep the line in the middle; a finger moving the
+        // words stops that until about 4 s after they stop
         function test_79_timed_lyrics_follow_the_song() {
             var lines = timedLines(40)
             var t = openTimed(lines, {})
@@ -4299,17 +4322,24 @@ Item {
             verify(!findChild(view, "patchmanNetLyricsText").visible)
             compare(findChild(view, "patchmanNetLyricsText").text, "")
             compare(findChild(view, "patchmanNetLyricsSource").text, "Source: Musixmatch")
-            // at the start: the first line, white; the others grey
+            // at the start: the first line, bold, in the middle (half the view empty above it); the
+            // others plain
             tryCompare(view, "current", 0, 2000)
-            compare(String(t.line(0).color), "#ffffff")
-            compare(String(t.line(1).color), "#646464")
-            compare(flick.contentY, 0)
-            // no reading for two seconds: the clock runs it on
+            tryVerify(function () { return sung(t.line(0)) }, 1000)
+            verify(plain(t.line(1)))
+            tryVerify(function () { return placed(t, 0) }, 1000)
+            verify(flick.contentY < 60)
+            // no reading for two seconds: the clock runs it on; a line growing into the one sung
+            // grows (its room too) while the one before shrinks back
             tryCompare(view, "current", 1, 2500)
+            var grew = false, h0 = t.line(1).height
+            for (var g = 0; g < 20 && !grew; g++) { wait(16); grew = t.line(1).k > 0 && t.line(1).k < 1 && t.line(1).height > h0 && t.line(1).height < 60 }
+            verify(grew, "grows over a few frames")
             tryCompare(view, "current", 2, 2500)
-            compare(String(t.line(2).color), "#ffffff")
-            compare(String(t.line(1).color), "#646464")
-            compare(String(t.line(0).color), "#646464")
+            tryVerify(function () { return sung(t.line(2)) }, 1000)
+            tryVerify(function () { return plain(t.line(1)) && plain(t.line(0)) }, 1000)
+            compare(t.line(2).height, 60)
+            compare(t.line(1).height, 52)
             // a reading: from it; the line scrolled to a little above the middle
             t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 20.0 })
             tryCompare(view, "current", 20, 3000)
@@ -4335,14 +4365,14 @@ Item {
             compare(flick.contentY, y, "not followed while held")
             tryVerify(function () { return !view.held }, 6000)
             tryVerify(function () { return placed(t, view.current) }, 2000)
-            // before the first line's time (an intro): no line, the top
+            // before the first line's time (an intro): no line sung, the first in the middle
             var late = timedLines(10).map(function (l) { return [l[0] + 60000, l[1]] })
             var u = openTimed(late, { pos: 3 })
             tryCompare(u.view, "current", -1, 1000)
             wait(300)
             compare(u.view.current, -1)
-            compare(String(u.line(0).color), "#646464")
-            compare(u.flick.contentY, 0)
+            verify(plain(u.line(0)))
+            verify(placed(u, 0))
         }
 
         // r45 (timed): a tap on a line plays the song from its start (netplayd's seek, to the
@@ -4353,33 +4383,40 @@ Item {
             var t = openTimed(lines, { pos: 0 })
             var view = t.view, flick = t.flick, net = t.net
             tryCompare(view, "current", 0, 2000)
-            tryVerify(function () { return t.line(5).y > 0 }, 2000)
+            tryVerify(function () { return placed(t, 0) }, 2000)
+            // (a line shown under the one sung)
+            function tapLine(k) {
+                var it = t.line(k), c = it.mapToItem(flick, 240, it.height / 2)
+                verify(c.y > 0 && c.y < flick.height, "line " + k + " shown: " + c.y)
+                mouseClick(flick, c.x, c.y)
+            }
             clearCmds()
-            var it = t.line(5), c = it.mapToItem(flick, 220, it.height / 2)
-            mouseClick(flick, c.x, c.y)
-            tryVerify(function () { return sent("seek\n5.00\n") }, 3000)
-            compare(view.current, 5)
-            compare(String(t.line(5).color), "#ffffff")
+            var k = view.current + 3
+            tapLine(k)
+            tryVerify(function () { return sent("seek\n" + k + ".00\n") }, 3000)
+            compare(view.current, k)
+            verify(t.line(k).sung)
             // a reading from before the seek: not taken; the seek's own: taken
             t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 1.2 })
             wait(700)
-            compare(view.current, 5)
-            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 5.4 })
-            tryCompare(view, "current", 6, 2500)
+            compare(view.current, k)
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: k + 0.4 })
+            tryCompare(view, "current", k + 1, 2500)
             // paused: a tap plays from the line too (netplayd seeks the paused song), the line at once
-            t.putState({ st: "paused", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 6.5 })
+            t.putState({ st: "paused", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: k + 1.5 })
             tryCompare(view, "running", false, 3000)
-            tryCompare(view, "current", 6, 2000)
+            tryCompare(view, "current", k + 1, 2000)
+            tryVerify(function () { return placed(t, k + 1) }, 2000)
             clearCmds()
-            it = t.line(8)
-            c = it.mapToItem(flick, 220, it.height / 2)
-            mouseClick(flick, c.x, c.y)
-            tryVerify(function () { return sent("seek\n8.00\n") }, 3000)
-            compare(view.current, 8)
+            var k2 = k + 3
+            tapLine(k2)
+            tryVerify(function () { return sent("seek\n" + k2 + ".00\n") }, 3000)
+            compare(view.current, k2)
             wait(1200)
-            compare(view.current, 8)
-            // a tap on the song's name above the lines: nothing
+            compare(view.current, k2)
+            // a tap above the lines (the room above the first): nothing
             clearCmds()
+            flick.contentY = 0
             mouseClick(flick, 240, 20)
             wait(400)
             for (var i = 0; i < 8; i++) verify(!cmd(i) || cmd(i).indexOf("seek") !== 0, "no seek")
@@ -4392,6 +4429,96 @@ Item {
             var m = openTimed(lines, { pos: 31.5 })
             tryCompare(m.view, "current", 31, 2000)
             tryVerify(function () { return placed(m, 31) }, 1000)
+        }
+
+        // r45 (owner: "Open lyrics page, it should have transition that make song info slide to top
+        // with layout ([album photo] song name [play button]), and bottom will be lyrics, back will
+        // reverse the transition"; "if lyrics is not available for this song, disable the lyrics
+        // button, if lyrics UI is active, then close it up"): the artwork into the top left corner,
+        // the song's title and artist beside it, the play button at the top right, the lyrics under
+        // them; over 380 ms both ways; Back or a tap on the header goes back; netplayd's lyricsNow
+        // "no" disables Lyrics and closes it
+        function test_81_lyrics_layout_and_no_lyrics() {
+            clearCmds()
+            put("lyrics.json", "")
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, lyricsNow: "no" }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var btn = findChild(np, "patchmanNetLyricsButton"), view = findChild(np, "patchmanNetLyrics")
+            // netplayd says the song has none: Sony's disabled button, which opens nothing
+            compare(net.lyricsNow, "no")
+            verify(!btn.enable)
+            btn.clicked()
+            verify(!view.open)
+            wait(300)
+            verify(net.lyricsWait === null)
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, lyricsNow: "yes" }))
+            tryVerify(function () { return btn.enable }, 3000)
+            var jacket = findChild(np, "patchmanNetNowJacket"), play = findChild(np, "patchmanNetPlay")
+            var headPlay = findChild(np, "patchmanNetLyricsPlay"), head = findChild(np, "patchmanNetLyricsHead")
+            var seek = findChild(np, "patchmanNetNowSeekBar"), title = findChild(np, "patchmanNetNowTitle")
+            var big = { x: jacket.x, y: jacket.y, w: jacket.width }
+            verify(big.w >= 250, "the artwork at its size: " + big.w)
+            verify(!head.visible && !view.visible)
+            // opened: in 380 ms, not at once
+            btn.clicked()
+            verify(view.open)
+            wait(120)
+            verify(np.lp > 0 && np.lp < 1, "sliding: " + np.lp)
+            verify(jacket.width < big.w && jacket.width > 72, "the artwork shrinking: " + jacket.width)
+            verify(head.visible && view.visible)
+            tryVerify(function () { return np.lp === 1 }, 1000)
+            // the header: the artwork in the corner, the song beside it, the play button at the right
+            compare(jacket.x, 20)
+            compare(jacket.y, 16)
+            compare(jacket.width, 72)
+            compare(jacket.height, 72)
+            compare(headPlay.x, 480 - 20 - 72)
+            compare(headPlay.y, 16)
+            compare(headPlay.width, 72)
+            compare(findChild(head, "patchmanNetLyricsHeadTitle").text, "Song A")
+            compare(findChild(head, "patchmanNetLyricsHeadArtist").text, "Artist A")
+            var ht = findChild(head, "patchmanNetLyricsHeadTitle").mapToItem(np, 0, 0)
+            verify(ht.x >= 20 + 72 && ht.y >= 0 && ht.y < 104, ht.x + "," + ht.y)
+            // the lyrics under it, the rest of Now Playing gone
+            compare(view.y, 104)
+            compare(view.height, np.height - 104)
+            verify(!seek.visible && !title.visible)
+            compare(play.opacity, 0)
+            // the header's play button plays and pauses
+            clearCmds()
+            mouseClick(headPlay, 36, 36)
+            tryVerify(function () { return sent("toggle\n") }, 3000)
+            // Back: the way it came
+            verify(!p.back())
+            verify(!view.open && p.showNow)
+            wait(120)
+            verify(np.lp > 0 && np.lp < 1, "sliding back: " + np.lp)
+            tryVerify(function () { return np.lp === 0 }, 1000)
+            compare(jacket.x, big.x)
+            compare(jacket.y, big.y)
+            compare(jacket.width, big.w)
+            verify(seek.visible && title.visible && !head.visible && !view.visible)
+            compare(play.opacity, 1)
+            // a tap on the header goes back too
+            btn.clicked()
+            tryVerify(function () { return np.lp === 1 }, 1000)
+            mouseClick(head, 200, 50)
+            verify(!view.open)
+            tryVerify(function () { return np.lp === 0 }, 1000)
+            // open when netplayd finds the song has none: closed, Lyrics disabled
+            btn.clicked()
+            tryVerify(function () { return np.lp === 1 }, 1000)
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, lyricsNow: "no" }))
+            tryCompare(view, "open", false, 3000)
+            verify(!btn.enable)
+            tryVerify(function () { return np.lp === 0 }, 1000)
+            verify(p.showNow, "Now Playing stays")
         }
     }
 }
