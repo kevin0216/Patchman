@@ -151,21 +151,31 @@ Item {
             verify(p.forgetTarget === null)
             verify(p.close())
             // The commands, one file each, in order.
-            tryVerify(function() { fetch("cmd.0"); fetch("cmd.1"); fetch("cmd.2"); fetch("cmd.3")
-                                   return files["cmd.3"] !== undefined && files["cmd.3"].length > 0 }, 4000)
-            compare(files["cmd.0"], "join\n" + hexOf("Cafe") + "\n\n")
-            compare(files["cmd.1"], "connect\n" + hexOf("Lab") + "\n")
-            compare(files["cmd.2"], "join\n" + hexOf("Office") + "\npassword123\n")
-            compare(files["cmd.3"], "forget\n" + hexOf("Home") + "\n")
+            // (r45: first the scan the page asks for as it opens, once)
+            tryVerify(function() { fetch("cmd.0"); fetch("cmd.1"); fetch("cmd.2"); fetch("cmd.3"); fetch("cmd.4")
+                                   return files["cmd.4"] !== undefined && files["cmd.4"].length > 0 }, 4000)
+            compare(files["cmd.0"], "scan\n")
+            compare(files["cmd.1"], "join\n" + hexOf("Cafe") + "\n\n")
+            compare(files["cmd.2"], "connect\n" + hexOf("Lab") + "\n")
+            compare(files["cmd.3"], "join\n" + hexOf("Office") + "\npassword123\n")
+            compare(files["cmd.4"], "forget\n" + hexOf("Home") + "\n")
             p.destroy()
         }
 
         function test_3_switch_and_empty_states() {
             put("wifi.json", wifiJson("off", {enabled: false, networks: []}))
+            put("cmd.0", "")
             var p = panelComponent.createObject(root, {wifiDir: dir})
             var sw = findChild(p, "patchmanWifiSwitch")
             tryCompare(sw, "checked", false, 4000)
             verify(findChild(p, "patchmanWifiNetwork0") === null)
+            // r45: opened with Wi-Fi off: no scan; Wi-Fi on: the page's scan then, once
+            wait(300)
+            fetch("cmd.0")
+            tryVerify(function () { return files["cmd.0"] === "" }, 2000, "no scan with Wi-Fi off: " + files["cmd.0"])
+            put("wifi.json", wifiJson("connected", {}))
+            tryVerify(function () { fetch("cmd.0"); return files["cmd.0"] === "scan\n" }, 4000)
+            verify(p.scannedOnOpen)
             p.destroy()
         }
 
@@ -340,7 +350,7 @@ Item {
             p.choose(list[6]); compare(p.info, "This network's security is not supported by this Walkman's Wi-Fi."); p.info = ""
             p.choose(list[8]); compare(p.info, "WPA3-only networks are not supported by this Walkman's Wi-Fi; set the router to WPA2/WPA3 mixed mode.")
             p.info = ""
-            compare(st.sequence, 0)                  // nothing was sent to wifid
+            compare(st.sequence, 1)                  // nothing was sent to wifid but the opening's scan (r45)
             // mixed mode asks for the password as WPA2 does; an enterprise network saved by hand connects
             p.choose(list[0])
             verify(p.ime !== null)
@@ -348,10 +358,11 @@ Item {
             p.ime.okButtonClicked("password123")
             p.choose(list[4])
             verify(!popup.visible)
-            tryVerify(function() { fetch("sec-cmd.0"); fetch("sec-cmd.1")
-                                   return files["sec-cmd.1"] !== undefined && files["sec-cmd.1"].length > 0 }, 4000)
-            compare(files["sec-cmd.0"], "join\n" + hexOf("Mixed") + "\npassword123\n")
-            compare(files["sec-cmd.1"], "connect\n" + hexOf("CorpSaved") + "\n")
+            tryVerify(function() { fetch("sec-cmd.0"); fetch("sec-cmd.1"); fetch("sec-cmd.2")
+                                   return files["sec-cmd.2"] !== undefined && files["sec-cmd.2"].length > 0 }, 4000)
+            compare(files["sec-cmd.0"], "scan\n")
+            compare(files["sec-cmd.1"], "join\n" + hexOf("Mixed") + "\npassword123\n")
+            compare(files["sec-cmd.2"], "connect\n" + hexOf("CorpSaved") + "\n")
             // Traditional Chinese and Japanese: the labels, the popup, and wifid's refusal as it arrives
             Tr.force("zh_TW")
             compare(p.rowStatus(list[1]), "WPA3（不支援）")

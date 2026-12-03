@@ -819,6 +819,24 @@ mod streaming_tests {
         assert!(s.ranges.lock().unwrap().iter().any(|(a, _)| *a == CHUNK));
     }
 
+    /// r45 (owner's BubbleUPnP song): an M4A whose sound this player cannot decode says what it is
+    /// (the test song with its sample entry renamed: Dolby Digital Plus, then a DRM-protected one)
+    #[test]
+    fn an_m4a_it_cannot_decode_is_named() {
+        for (entry, want) in [(b"ec-3", "Can't play Dolby Digital Plus (E-AC-3) audio"), (b"enca", "Can't play DRM-protected audio")] {
+            let mut data = song();
+            let i = data.windows(4).position(|w| w == b"mp4a").expect("the test song's sample entry");
+            data[i..i + 4].copy_from_slice(entry);
+            let len = data.len() as u64;
+            let s = serve(data, "audio/mp4", Opts::default());
+            let src = HttpSource::open(agent(), &s.url, vec![], Some(len), None).unwrap();
+            match Track::open_streaming(Box::new(src), hint_from("audio/mp4", ""), "audio/mp4") {
+                Err(e) => assert_eq!(e, want),
+                Ok(_) => panic!("{want}: opened"),
+            }
+        }
+    }
+
     #[test]
     fn the_cache_file_is_complete_only_at_the_end() {
         let data = song();

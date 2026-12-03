@@ -851,6 +851,37 @@ Item {
         diag(up ? "dialog open" : "dialog closed")
     }
 
+    // ---- r45 (owner: "If unsupported format supplied, show dialog mentioning that on Walkman
+    // screen"): a song netplayd cannot play because of its format (a DLNA controller's Dolby Digital
+    // Plus M4A, say) opens Sony's own message dialog over whatever screen shows, once for each such
+    // song (netplayd's unplayableSeq). kMid0017 is Sony's OK dialog with the text it is given (Sony's
+    // Settings opens it so for "all icons cannot be hidden"). What netplayd counted before this page
+    // first read it, or before netplayd started again (its `run`), is not shown.
+    property string unplayableRun: ""
+    property int unplayableSeen: 0
+    Connections {
+        target: net
+        onUnplayableSeqChanged: home.checkUnplayable()
+        onRunChanged: home.checkUnplayable()
+    }
+    function unplayableText(what) {
+        if (what === "DRM-protected") return Tn.t("This song can't be played: it is DRM-protected.")
+        return what ? Tn.t("This song can't be played: %1 audio is not supported.", what)
+                    : Tn.t("This song can't be played: its format is not supported.")
+    }
+    function checkUnplayable() {
+        // (from the state itself: in the first property's change, Qt 5.3 has not yet worked out the
+        // other's new value)
+        var run = net.s.run || "", n = net.s.unplayableSeq || 0
+        if (!run) return
+        if (run !== unplayableRun) { unplayableRun = run; unplayableSeen = n; return }
+        if (n <= unplayableSeen) { unplayableSeen = n; return }
+        unplayableSeen = n
+        if (!dm || typeof dm.open !== "function") return
+        dm.open("kMid0017", "", unplayableText(net.s.unplayable || ""), 0)
+        diag("unplayable dialog")
+    }
+
     // ---- catchers over Sony's navigation buttons ------------------------------------------------
     property var backCatcher: null
     property var playerCatcher: null

@@ -10,6 +10,8 @@
 //!                   receiver: paused, owner "btrx") and "usbdac-end", "btrx-end" (owner "sony"))
 //!   state.json      the player: what plays, position, state; the DLNA receiver; rewritten on change
 //!   page-N.json     a YouTube Music page the QML asked for, with its artwork already in art/
+//!   lyrics.json     r45: the playing song's lyrics, when the QML asked for them ("lyrics ID"),
+//!                   timed when YouTube has them so
 //! Signing in to YouTube happens on a page the Walkman serves while its sign-in screen is open
 //! (pair.rs); state.json says whether it is signed in and what that screen shows.
 //! Artwork is fetched here because Sony's Qt cannot fetch HTTPS images itself.
@@ -315,19 +317,19 @@ fn learn_account(yt: &yt::Client) {
     // a restart the first Home came before Wi-Fi had joined, the account stayed unknown, and the
     // sign-in page was offered though the sign-in worked (2026-12-03)
     for attempt in 0..3 {
-        if !yt.signed_in() || !yt.account.lock().unwrap().is_empty() {
+        // (r45: not asked while YouTube refuses the sign-in: yt.rs set_refused)
+        if !yt.signed_in() || !yt.account.lock().unwrap().is_empty() || yt.refused.load(Ordering::SeqCst) {
             break;
         }
         match yt.account() {
             Ok(Some(name)) => {
                 *yt.account.lock().unwrap() = name;
-                yt.refused.store(false, Ordering::SeqCst);
                 break;
             }
             // r45: YouTube's account menu says these cookies are signed out: the sign-in page again
             Ok(None) => {
                 log("account: YouTube says signed out: the sign-in page is offered again");
-                yt.refused.store(true, Ordering::SeqCst);
+                yt.set_refused(true);
                 break;
             }
             Err(e) => {
@@ -340,6 +342,111 @@ fn learn_account(yt: &yt::Client) {
         }
     }
     ASKING.store(false, Ordering::SeqCst);
+}
+
+// ---- r45 (owner: "adding lyrics function for YouTube Music player UI (add Lyrics button between
+// add to favorite and Up Next)"): the playing song's lyrics, only when Now Playing's Lyrics opens ----
+//
+// `lyrics ID` (ID: the page's ask) writes lyrics.json: {"id", "v" (the song), "st"} with st
+// "loading" at once, then "ok" with "text" and "source", "none" (no lyrics, or no YouTube song
+// playing) or "error". YouTube Music is asked twice (yt.rs: the song's `next` for its lyrics page,
+// then the page), with the sign-in as for every page. r45 (owner: "Try to implement time-synced
+// lyrics"): the page is asked of YouTube Music's Android app, always signed out (yt.rs
+// lyrics_timed): "ok" then has "lines", [[start ms, "words"], …], when YouTube has them timed
+// ("text" is the same lines, for the plain view); the web client's page is asked (a third
+// request) only when that answer has no words or was refused. The last song's answer is kept, so opening
+// them again asks YouTube nothing; an error is not kept. An ask for the song already on its way
+// waits for that answer; an ask for another song (the song changed while they loaded) makes the
+// older one stop before its second request, and only the newest ask's song is written or kept.
+
+/// r45: the newest ask, the song being fetched, and the last song's lyrics
+#[derive(Default)]
+struct LyricsKept {
+    /// the newest ask: (its id, the song's video id, YouTube's language)
+    newest: (String, String, String),
+    /// (song, language) of the fetch on its way
+    fetching: Option<(String, String)>,
+    /// (song, language, its lyrics: None when it has none)
+    last: Option<(String, String, Option<yt::Lyrics>)>,
+}
+
+impl LyricsKept {
+    fn wants(&self, v: &str, hl: &str) -> bool {
+        self.newest.1 == v && self.newest.2 == hl
+    }
+}
+
+/// r45: lyrics.json's text: ask `id`, song `v`, state `st`, and the lyrics when "ok"
+fn lyrics_json(id: &str, v: &str, st: &str, got: Option<&yt::Lyrics>) -> String {
+    let mut j = json!({ "id": id, "v": v, "st": st });
+    if let Some(l) = got {
+        j["text"] = json!(l.text);
+        j["source"] = json!(l.source);
+        if !l.lines.is_empty() {
+            j["lines"] = json!(l.lines);   // r45 (timed): [[ms, "words"], …]
+        }
+    }
+    j.to_string()
+}
+
+/// r45: what a finished ask writes: its lyrics, or none
+fn lyrics_answer(id: &str, v: &str, got: &Option<yt::Lyrics>) -> String {
+    match got {
+        Some(l) => lyrics_json(id, v, "ok", Some(l)),
+        None => lyrics_json(id, v, "none", None),
+    }
+}
+
+/// r45: answer ask `id` for song `v` (YouTube's language `hl`) in `dir`/lyrics.json: the kept answer
+/// at once; else "loading", and `fetch` on a thread (its handle) unless that song is on its way
+/// already. `fetch` is given a test of whether its song is still the newest ask's (for between its
+/// requests); its answer is written, as the newest ask's, and kept (an error is not) only if so.
+fn ask_lyrics<F>(dir: PathBuf, kept: Arc<Mutex<LyricsKept>>, id: String, v: String, hl: String, fetch: F) -> Option<std::thread::JoinHandle<()>>
+where
+    F: FnOnce(&dyn Fn() -> bool) -> Result<Option<yt::Lyrics>, String> + Send + 'static,
+{
+    let path = dir.join("lyrics.json");
+    {
+        let mut k = kept.lock().unwrap();
+        k.newest = (id.clone(), v.clone(), hl.clone());
+        if v.is_empty() {
+            write_atomic(&path, lyrics_json(&id, &v, "none", None).as_bytes());
+            return None;
+        }
+        if let Some((kv, khl, got)) = &k.last {
+            if *kv == v && *khl == hl {
+                write_atomic(&path, lyrics_answer(&id, &v, got).as_bytes());
+                return None;
+            }
+        }
+        write_atomic(&path, lyrics_json(&id, &v, "loading", None).as_bytes());
+        if k.fetching.as_ref().map_or(false, |(fv, fhl)| *fv == v && *fhl == hl) {
+            return None;
+        }
+        k.fetching = Some((v.clone(), hl.clone()));
+    }
+    Some(std::thread::spawn(move || {
+        let wanted = || kept.lock().unwrap().wants(&v, &hl);
+        let r = fetch(&wanted);
+        let mut k = kept.lock().unwrap();
+        if k.fetching.as_ref().map_or(false, |(fv, fhl)| *fv == v && *fhl == hl) {
+            k.fetching = None;
+        }
+        if !k.wants(&v, &hl) {
+            return;
+        }
+        let id = k.newest.0.clone();
+        match r {
+            Ok(got) => {
+                write_atomic(&path, lyrics_answer(&id, &v, &got).as_bytes());
+                k.last = Some((v, hl, got));
+            }
+            Err(e) => {
+                log(&format!("lyrics: {e}"));
+                write_atomic(&path, lyrics_json(&id, &v, "error", None).as_bytes());
+            }
+        }
+    }))
 }
 
 /// Signed in, and YouTube's current player (last looked up) is not prepared yet
@@ -360,6 +467,8 @@ struct Daemon {
     lib: Arc<library::Library>,
     /// r28: where a held side button has seeked to (the player reports it a moment later)
     seek_to: Mutex<Option<(f64, Instant)>>,
+    /// r45: the last song's lyrics and the newest ask (ask_lyrics)
+    lyrics: Arc<Mutex<LyricsKept>>,
 }
 
 /// A queued track as a library row.
@@ -535,6 +644,35 @@ impl Daemon {
                     v
                 }).collect();
                 write_atomic(&Path::new(ui_dir()).join("queue.json"), json!({ "idx": idx, "items": items }).to_string().as_bytes());
+            }
+            // r45 (owner: Now Playing's Lyrics): lyrics ID, the playing song's lyrics into lyrics.json
+            // (ask_lyrics); none for a song that is not YouTube's (DLNA)
+            "lyrics" => {
+                let id = a(1).chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect::<String>();
+                if id.is_empty() {
+                    return;
+                }
+                let idx = self.sh.state.lock().unwrap().idx;
+                let v = self.sh.queue.lock().unwrap().get(idx).filter(|q| q.src == "yt").map(|q| q.v.clone()).unwrap_or_default();
+                let yt = self.yt.clone();
+                let song = v.clone();
+                // (r43: each request asked again once if the network changed meanwhile, net.rs)
+                ask_lyrics(PathBuf::from(ui_dir()), self.lyrics.clone(), id, v, self.yt.hl(), move |newest| {
+                    let Some(page) = crate::net::retry("lyrics", || yt.lyrics_page(&song))? else { return Ok(None) };
+                    if !newest() {
+                        return Err("another song asked for".into());
+                    }
+                    // r45 (owner: "Try to implement time-synced lyrics"): YouTube Music's Android
+                    // app's answer, signed out (timed, or the words); the web client's page only
+                    // when it has neither or was refused
+                    if let Some(l) = crate::net::retry("lyrics", || yt.lyrics_timed(&page))? {
+                        return Ok(Some(l));
+                    }
+                    if !newest() {
+                        return Err("another song asked for".into());
+                    }
+                    crate::net::retry("lyrics", || yt.lyrics(&page))
+                });
             }
             // r39: Up next's row options and drag and drop: queue-edit INDEX KEY next|remove|move [TO];
             // fav-q INDEX KEY
@@ -729,7 +867,7 @@ impl Daemon {
                 auth::Session::clear();
                 *self.yt.session.lock().unwrap() = None;
                 self.yt.account.lock().unwrap().clear();
-                self.yt.refused.store(false, Ordering::SeqCst);
+                self.yt.set_refused(false);
                 self.yt.reset_ids();
                 self.yt.reset_web();     // r45
                 homecache::forget();     // r42: the account's Home is not kept
@@ -937,7 +1075,7 @@ pub fn run() {
             }
         }).ok();
     }
-    let d = Daemon { tx, sh, yt, art, dlna: dl, pages: Arc::new(Mutex::new(HashMap::new())), now_art: Arc::new(Mutex::new((String::new(), String::new()))), pair: Mutex::new(None), pair_err: Mutex::new(String::new()), lib: Arc::new(library::Library::load()), seek_to: Mutex::new(None) };
+    let d = Daemon { tx, sh, yt, art, dlna: dl, pages: Arc::new(Mutex::new(HashMap::new())), now_art: Arc::new(Mutex::new((String::new(), String::new()))), pair: Mutex::new(None), pair_err: Mutex::new(String::new()), lib: Arc::new(library::Library::load()), seek_to: Mutex::new(None), lyrics: Default::default() };
     if conf.get("autoplay").map(String::as_str) == Some("off") {
         d.sh.autoplay.store(false, Ordering::SeqCst);
     }
@@ -1350,5 +1488,122 @@ mod home_tests {
         let bytes: u64 = std::fs::read_dir(Path::new(ui).join("art")).into_iter().flatten().flatten()
             .filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
         println!("TIMING artwork files: {} KiB", bytes / 1024);
+    }
+}
+
+/// r45 (owner: lyrics on Now Playing): lyrics.json for each ask, with made-up lyrics in place of
+/// YouTube's (the fetch is the test's): none at once with no YouTube song, "loading" and then the
+/// answer, the kept answer at once when opened again, an error said and not kept, and a song
+/// change while they load: the newest ask's song wins
+#[cfg(test)]
+mod lyrics_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("netplay-lyrics-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn read(d: &Path) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(d.join("lyrics.json")).unwrap()).unwrap()
+    }
+
+    fn words(t: &str) -> yt::Lyrics {
+        yt::Lyrics { text: t.into(), source: "Source: Fixture".into(), lines: vec![] }
+    }
+
+    fn ask<F>(d: &Path, k: &Arc<Mutex<LyricsKept>>, id: &str, v: &str, hl: &str, f: F) -> Option<std::thread::JoinHandle<()>>
+    where
+        F: FnOnce(&dyn Fn() -> bool) -> Result<Option<yt::Lyrics>, String> + Send + 'static,
+    {
+        ask_lyrics(d.to_path_buf(), k.clone(), id.into(), v.into(), hl.into(), f)
+    }
+
+    #[test]
+    fn answered_kept_and_asked_again_only_when_needed() {
+        let d = dir("kept");
+        let k = Arc::new(Mutex::new(LyricsKept::default()));
+        // no YouTube song playing (DLNA, nothing queued): none at once, YouTube not asked
+        assert!(ask(&d, &k, "l1", "", "en", |_| panic!("asked YouTube")).is_none());
+        assert_eq!(read(&d), json!({ "id": "l1", "v": "", "st": "none" }));
+        // a song: "loading" at once, then its lyrics
+        let (go, wait) = channel::<()>();
+        let h = ask(&d, &k, "l2", "vidA", "en", move |_| { wait.recv().unwrap(); Ok(Some(words("Line one\n\nLine two"))) }).unwrap();
+        assert_eq!(read(&d), json!({ "id": "l2", "v": "vidA", "st": "loading" }));
+        // opened again while they load: the same fetch answers it (YouTube asked once)
+        assert!(ask(&d, &k, "l3", "vidA", "en", |_| panic!("asked twice")).is_none());
+        assert_eq!(read(&d)["st"], "loading");
+        go.send(()).unwrap();
+        h.join().unwrap();
+        assert_eq!(read(&d), json!({ "id": "l3", "v": "vidA", "st": "ok", "text": "Line one\n\nLine two", "source": "Source: Fixture" }));
+        // opened again: the kept answer at once
+        assert!(ask(&d, &k, "l4", "vidA", "en", |_| panic!("asked again")).is_none());
+        assert_eq!((read(&d)["id"].as_str(), read(&d)["text"].as_str()), (Some("l4"), Some("Line one\n\nLine two")));
+        // in another language (the source line is YouTube's text): asked again; none kept too
+        ask(&d, &k, "l5", "vidA", "ja", |_| Ok(None)).unwrap().join().unwrap();
+        assert_eq!(read(&d), json!({ "id": "l5", "v": "vidA", "st": "none" }));
+        assert!(ask(&d, &k, "l6", "vidA", "ja", |_| panic!("asked again")).is_none());
+        assert_eq!(read(&d), json!({ "id": "l6", "v": "vidA", "st": "none" }));
+        // a network error: said, not kept (the next ask tries again)
+        ask(&d, &k, "l7", "vidB", "en", |_| Err("next: network".into())).unwrap().join().unwrap();
+        assert_eq!(read(&d), json!({ "id": "l7", "v": "vidB", "st": "error" }));
+        ask(&d, &k, "l8", "vidB", "en", |_| Ok(Some(words("B")))).expect("asked again").join().unwrap();
+        assert_eq!(read(&d)["text"], "B");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_song_change_while_they_load() {
+        let d = dir("change");
+        let k = Arc::new(Mutex::new(LyricsKept::default()));
+        // song A's lyrics are slow (its first request takes long); the song changes to B
+        let (go, wait) = channel::<()>();
+        let (seen_tx, seen) = channel::<bool>();
+        let a = ask(&d, &k, "la", "vidA", "en", move |newest| {
+            wait.recv().unwrap();
+            let still = newest();
+            seen_tx.send(still).unwrap();
+            if !still { return Err("another song asked for".into()); }   // (as serve's: no second request)
+            Ok(Some(words("A")))
+        }).unwrap();
+        let b = ask(&d, &k, "lb", "vidB", "en", |_| Ok(Some(words("B")))).unwrap();
+        b.join().unwrap();
+        assert_eq!(read(&d), json!({ "id": "lb", "v": "vidB", "st": "ok", "text": "B", "source": "Source: Fixture" }));
+        go.send(()).unwrap();
+        a.join().unwrap();
+        assert!(!seen.recv().unwrap(), "A learnt that B was asked for");
+        assert_eq!(read(&d)["text"], "B", "A's answer did not go over B's");
+        // A was not kept: asked again when A plays again; an older answer that comes after a newer
+        // ask is not written or kept either
+        let (go, wait) = channel::<()>();
+        let a = ask(&d, &k, "la2", "vidA", "en", move |_| { wait.recv().unwrap(); Ok(Some(words("A"))) }).expect("A asked again");
+        assert!(ask(&d, &k, "lb2", "vidB", "en", |_| panic!("B is kept")).is_none());
+        go.send(()).unwrap();
+        a.join().unwrap();
+        assert_eq!(read(&d)["id"], "lb2");
+        assert_eq!(read(&d)["text"], "B");
+        assert_eq!(k.lock().unwrap().last.as_ref().map(|l| l.0.clone()), Some("vidB".into()));
+        assert!(k.lock().unwrap().fetching.is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    /// r45 (owner: "Try to implement time-synced lyrics"): timed lyrics as [[ms, "words"], …] next
+    /// to the same words as text, kept with them; untimed ones have no "lines"
+    #[test]
+    fn timed_lines_in_lyrics_json() {
+        let d = dir("timed");
+        let k = Arc::new(Mutex::new(LyricsKept::default()));
+        let timed = yt::Lyrics { text: "♪\nPaper lanterns\n".into(), source: "Source: Fixture".into(),
+                                 lines: vec![(0, "♪".into()), (11200, "Paper lanterns".into()), (14650, "".into())] };
+        ask(&d, &k, "t1", "vidT", "en", move |_| Ok(Some(timed))).unwrap().join().unwrap();
+        assert_eq!(read(&d), json!({ "id": "t1", "v": "vidT", "st": "ok", "text": "♪\nPaper lanterns\n", "source": "Source: Fixture",
+                                     "lines": [[0, "♪"], [11200, "Paper lanterns"], [14650, ""]] }));
+        assert!(ask(&d, &k, "t2", "vidT", "en", |_| panic!("asked again")).is_none());
+        assert_eq!(read(&d)["lines"][1], json!([11200, "Paper lanterns"]));
+        ask(&d, &k, "t3", "vidU", "en", |_| Ok(Some(words("Untimed")))).unwrap().join().unwrap();
+        assert!(read(&d).get("lines").is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -13,6 +13,7 @@ var T = {
     "Hold the reader to the N mark": ["將讀卡機靠近 N 標記", "リーダーを N マークに近づけてください"],
     "Emulating %1": ["正在模擬 %1", "%1 をエミュレート中"],
     "Emulating": ["正在模擬", "エミュレート中"],
+    // (r45: the splash when another reader reads the emulated card, NfcSplash.qml, says "Card read" too)
     "NFC is off": ["NFC 已關閉", "NFC がオフです"],
     "Turn on NFC in Settings": ["在設定中開啟 NFC", "設定で NFC をオンにしてください"],
     // r43: Read from a card (Add a card)
@@ -35,6 +36,8 @@ var T = {
     "FeliCa card": ["FeliCa 卡", "FeliCa カード"],
     "Card emulator unavailable": ["無法使用卡片模擬器", "カードエミュレーターを使用できません"],
     "Not a valid card file": ["不是有效的卡片檔案", "有効なカードファイルではありません"],
+    // r45: pmnfc stopped the card as Sony's USB mass storage came on (Sony's own words for it)
+    "Stopped for USB mass storage": ["已因 USB 大型儲存裝置停止", "USBマスストレージのため停止しました"],
     "Could not start the card": ["無法啟動卡片", "カードを開始できませんでした"],
     "Card not found": ["找不到卡片", "カードが見つかりません"],
     // r45: the page's Options menu (Sony's Options button); Sony's word for the menu

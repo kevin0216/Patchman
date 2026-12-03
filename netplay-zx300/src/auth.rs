@@ -97,6 +97,25 @@ pub fn parse(text: &str) -> Session {
     Session { cookies: out }
 }
 
+/// r45 (owner: "Stop netplayd from retrying if YouTube already refuse the credential"): YouTube
+/// refused the saved sign-in (yt.rs Client::set_refused), kept beside it so that a restart does
+/// not ask YouTube with it again; gone with the next sign-in or sign-out
+fn refused_path() -> String {
+    format!("{}-refused", path())
+}
+
+pub fn refused_mark() -> bool {
+    std::path::Path::new(&refused_path()).exists()
+}
+
+pub fn set_refused_mark(on: bool) {
+    if on {
+        let _ = std::fs::write(refused_path(), b"1\n");
+    } else {
+        let _ = std::fs::remove_file(refused_path());
+    }
+}
+
 /// r45: when the saved session last changed (a sign-in or a renewal), in seconds since 1970
 /// (renew.rs: the first renewal of a start).
 pub fn saved_at() -> Option<u64> {
@@ -125,6 +144,7 @@ impl Session {
 
     pub fn clear() {
         let _ = std::fs::remove_file(path());
+        set_refused_mark(false);
     }
 
     /// r45: YouTube's new values for the session's cookies, from the Set-Cookie headers of its

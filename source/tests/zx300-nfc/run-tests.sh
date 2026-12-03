@@ -119,7 +119,14 @@ fi
 
 U="$WORK/ui" H="$WORK/shim"
 RT="$WORK/runtime"; mkdir -p "$RT"   # (r45: RUNTIME-DIR, the screen-off setting)
-"$P" serve "$C" "$U" "$H" "$RT" >"$WORK/serve.log" 2>&1 &
+# (r45: BACKLIGHT, the screen's backlight, lit; KEY-DEVICE, the power button's input device)
+BL="$WORK/backlight"; printf '120\n' >"$BL"
+KD="$WORK/keydev"; : >"$KD"
+# (r45: MASS-STORAGE, the kernel's LUN file, here a plain one, empty but for its newline: off;
+# APP-DIR, the app hook's folder, its state the hook's)
+MS="$WORK/lun"; printf '\n' >"$MS"
+AD="$WORK/app"; mkdir -p "$AD"; printf 'keys sony suspended 0 sony 1 sleep sony func 0\n' >"$AD/state"
+"$P" serve "$C" "$U" "$H" "$RT" "$BL" "$KD" "$MS" "$AD" >"$WORK/serve.log" 2>&1 &
 SERVE=$!
 state() { cat "$U/state.json" 2>/dev/null; }
 wait_for() {   # wait_for <description> <fixed string expected in state.json>
@@ -172,9 +179,27 @@ cmd 2 'emulate ../cards/Lite'
 wait_for "a name serve did not find is refused" '"message":"Card not found"'
 
 kill "$SERVE"; wait "$SERVE" 2>/dev/null || true
-"$P" serve "$C" "$U" "$H" "$RT" >>"$WORK/serve.log" 2>&1 &
+"$P" serve "$C" "$U" "$H" "$RT" "$BL" "$KD" "$MS" "$AD" >>"$WORK/serve.log" 2>&1 &
 SERVE=$!
 wait_for "a restarted serve keeps the chosen card" '"nfc":"emulating","active":"Lite"'
+
+# r45 (owner: "stop NFC Emulation when Mass Storage is on"): the kernel shares a disk with a computer
+# (a LUN's file names it): the card stops, with a message, and none starts until it ends
+printf 'func 6\n' >"$AD/.s" && mv "$AD/.s" "$AD/state"
+printf '/dev/block/mmcblk0p29\n' >"$MS"
+wait_for "mass storage on: the card stops, with a message" '"nfc":"idle","active":"","message":"Stopped for USB mass storage"'
+[ ! -f "$U/active" ] || fail "mass storage on: active left for the shim"
+grep -q "USB mass storage is on: the card stopped" "$WORK/serve.log" || fail "mass storage: not logged"
+cmd 4 'emulate Lite'
+i=0; while [ -e "$U/cmd.4" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+sleep 0.2
+[ ! -f "$U/active" ] || fail "mass storage on: a card started"
+state | grep -qF '"active":""' || fail "mass storage on: a card started: $(state)"
+pass "mass storage on: no card starts"
+printf '\n' >"$MS"
+printf 'func 0\n' >"$AD/.s" && mv "$AD/.s" "$AD/state"
+cmd 5 'emulate Lite'
+wait_for "mass storage off: a card starts again" '"nfc":"emulating","active":"Lite","message":""'
 
 cmd 3 'stop'
 i=0; while [ -f "$U/active" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
@@ -253,6 +278,34 @@ cmd 3 'read'
 wait_for "read: a second read waits again" '"read":{"seq":2,"state":"waiting"'
 printf 'seq=2\nstate=done\nidm=0102030405060708\npmm=0118000000000000\nsystem=FE00\n' >"$H/.r" && mv "$H/.r" "$H/read"
 wait_for "read: another FeliCa card" '"read":{"seq":2,"state":"done","idm":"0102030405060708","type":"felica","system":"FE00"}'
+# r45 (owner: a splash when another reader reads the card): the shim's count of reads (shim/reads) in
+# state.json, 0 before the first
+state | grep -qF '"reads":0' || fail "reads: 0 before the shim counts one: $(state)"
+printf '3\n' >"$H/.n" && mv "$H/.n" "$H/reads"
+wait_for "reads: the shim's count of reads by other readers" '"reads":3'
+# r45 (owner: "when screen is off, wake it up and show that screen", "only when keep emulating while
+# screen is off is enabled"): a new read with the backlight at 0 and Emulate with screen off on
+# presses the power button (KEY-DEVICE); none with the option off or the screen lit
+keys() { wc -c <"$KD" | tr -d ' '; }
+bump() { printf '%s\n' "$1" >"$H/.n" && mv "$H/.n" "$H/reads"; wait_for "reads: $1" "\"reads\":$1"; }
+[ "$(keys)" = 0 ] || fail "wake: a press before any read"
+printf '0\n' >"$BL"
+bump 4
+sleep 0.2
+[ "$(keys)" = 0 ] || fail "wake: a press with Emulate with screen off off"
+: >"$RT/nfcemu-screen-off"
+bump 5
+i=0; while [ "$(keys)" = 0 ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+[ "$(keys)" -gt 0 ] || fail "wake: no press for a read with the screen off"
+sleep 0.3                                     # (the release follows the press 60 ms later)
+n=$(keys)
+pass "wake: a read with the screen off and Emulate with screen off on presses the power button"
+printf '120\n' >"$BL"
+bump 6
+sleep 0.2
+[ "$(keys)" = "$n" ] || fail "wake: a press with the screen lit"
+rm -f "$RT/nfcemu-screen-off"
+pass "wake: no press with the screen lit or the option off"
 cmd 4 'read'
 wait_for "read: a third read" '"read":{"seq":3,"state":"waiting"'
 cmd 5 'read-stop'

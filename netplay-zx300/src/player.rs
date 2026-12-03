@@ -87,6 +87,14 @@ pub struct State {
     /// YouTube's players play it; 0 for DLNA. The sound itself is not changed.
     #[serde(rename = "meterGain")]
     pub meter_gain: f64,
+    /// r45 (owner: "If unsupported format supplied, show dialog mentioning that on Walkman
+    /// screen"): the format of the last song that could not be played because this player does not
+    /// play its format ("Dolby Digital Plus (E-AC-3)", "WMA", …; empty when not known), and a count
+    /// that goes up with each such song: the page opens Sony's message dialog once for each
+    /// (NetHome.qml checkUnplayable)
+    pub unplayable: String,
+    #[serde(rename = "unplayableSeq")]
+    pub unplayable_seq: u64,
 }
 
 impl State {
@@ -450,9 +458,57 @@ const YT_BLOCKED: &str = "YouTube is asking this Walkman to sign in to prove it 
 const YT_BLOCKED_SIGNED_IN: &str = "YouTube refused this Walkman's sign-in (it may have expired). Playback stopped; sign in again from YouTube Music \u{25b8} Sign in.";
 const YT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 
+/// r45: whether `e` says the song's format is one this player does not play (not a network or
+/// server failure), and the format's name for the Walkman's dialog: from decode.rs's message, else
+/// from the song's MIME type or its address's extension (empty when neither says).
+pub(crate) fn unplayable(e: &str, mime: &str, url: &str) -> Option<String> {
+    if let Some(name) = e.strip_prefix("Can't play ").and_then(|r| r.strip_suffix(" audio")) {
+        return Some(name.to_string());
+    }
+    let unsupported = e == crate::decode::NO_AUDIO
+        || ((e.starts_with("format: ") || e.starts_with("codec: ")) && e.to_ascii_lowercase().contains("unsupported"));
+    if !unsupported {
+        return None;
+    }
+    let mime = mime.to_ascii_lowercase();
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let ext = path.rsplit('/').next().and_then(|f| f.rsplit_once('.')).map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+    let named = |k: &str| -> Option<&'static str> {
+        Some(match k {
+            "wma" | "x-ms-wma" | "asf" => "WMA",
+            "ape" | "x-ape" | "x-monkeys-audio" => "APE",
+            "dsf" | "dff" | "dsd" | "x-dsf" | "x-dff" | "x-dsd" => "DSD",
+            "aif" | "aiff" | "aifc" | "x-aiff" => "AIFF",
+            "opus" | "webm" | "weba" => "Opus",
+            "mka" | "x-matroska" => "Matroska",
+            "wv" | "x-wavpack" => "WavPack",
+            "mpc" | "x-musepack" => "Musepack",
+            "tak" => "TAK",
+            "ac3" | "eac3" | "ec3" => "Dolby Digital",
+            "dts" | "vnd.dts" => "DTS",
+            "mqa" => "MQA",
+            _ => return None,
+        })
+    };
+    let sub = mime.split(';').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim().to_string();
+    Some(named(&ext).or_else(|| named(&sub)).map(str::to_string).unwrap_or_default())
+}
+
+/// `text` with any http(s) address replaced by "<address>" (for the log)
+pub(crate) fn without_addresses(text: &str) -> String {
+    text.split(' ')
+        .map(|w| match w.find("http://").or_else(|| w.find("https://")) {
+            Some(i) => format!("{}<address>", &w[..i]),
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn is_bot_check(e: &str) -> bool {
     let l = e.to_lowercase();
     l.contains("not a bot") || l.contains("sign in to confirm") || l.contains("http 403") || yt::is_bot_reason(e)   // (r45: in Chinese and Japanese too)
+        || e == yt::SIGN_IN_REFUSED
 }
 
 impl Engine {
@@ -721,13 +777,15 @@ impl Engine {
             }
             // signed in: YouTube's TV client with the owner's session (yt.rs stream_tv); if that
             // fails for another reason than an out-of-date player, the signed-out client is tried
-            // (r43: on a thread of its own, so that a command waiting is taken at once)
+            // (r43: on a thread of its own, so that a command waiting is taken at once); r45 (owner:
+            // "Stop netplayd from retrying if YouTube already refuse the credential"): not after
+            // YouTube refused the sign-in (its bot check), nor while it is refused (no request)
             let (yt, v) = (self.yt.clone(), it.v.clone());
             let s = self.in_background(move || {
                 if yt.signed_in() {
                     match yt.stream_tv(&v) {
                         Ok(s) => Ok(s),
-                        Err(e) if e == yt::NEED_PREPARE || e == crate::jsc::SHORT_OF_MEMORY => Err(e),
+                        Err(e) if e == yt::NEED_PREPARE || e == crate::jsc::SHORT_OF_MEMORY || is_bot_check(&e) => Err(e),
                         Err(e) => {
                             eprintln!("[netplayd] signed-in stream failed ({e}); trying signed out");
                             yt.stream(&v).map_err(|e2| if is_bot_check(&e2) { e } else { e2 })
@@ -861,12 +919,17 @@ impl Engine {
                     return Flow::Reopen(at);
                 }
                 if it.src == "yt" && is_bot_check(&e) {
-                    if self.yt.signed_in() {
-                        // r45: the sign-in page is offered again (state.json signInValid)
-                        self.yt.refused.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let signed = self.yt.signed_in();
+                    if signed {
+                        // r45: the sign-in page is offered again (state.json signInValid), and
+                        // nothing is asked with the sign-in until the next one (yt.rs set_refused)
+                        self.yt.set_refused(true);
                     }
-                    if self.yt_blocked_until.map_or(true, |t| Instant::now() >= t) {
-                        eprintln!("[netplayd] youtube refused a stream ({e}); no stream requests for 15 min");
+                    if e == yt::SIGN_IN_REFUSED {
+                        // (no request was made: playback stops with the sign-in message)
+                    } else if self.yt_blocked_until.map_or(true, |t| Instant::now() >= t) {
+                        eprintln!("[netplayd] youtube refused a stream ({e}); no stream requests {}",
+                            if signed { "until the next sign-in" } else { "for 15 min" });
                         self.yt_blocked_until = Some(Instant::now() + YT_COOLDOWN);
                     }
                     self.fails = 0;
@@ -886,7 +949,20 @@ impl Engine {
                     return Flow::Stop;
                 }
                 self.fails += 1;
-                self.set(|s| { s.st = "error".into(); s.msg = e.clone(); });
+                // r45: why a song from a DLNA controller did not play (the owner's BubbleUPnP song
+                // failed with nothing in the log); its address left out, as r41's track lines
+                if it.src != "yt" {
+                    eprintln!("[netplayd] track {}: did not play: {}", i + 1, without_addresses(&e));
+                }
+                let bad = unplayable(&e, &it.mime, &it.url);
+                self.set(|s| {
+                    s.st = "error".into();
+                    s.msg = e.clone();
+                    if let Some(what) = bad {
+                        s.unplayable = what;
+                        s.unplayable_seq += 1;
+                    }
+                });
                 if self.fails >= 2 {
                     self.fails = 0;
                     return Flow::Stop;
@@ -1454,6 +1530,40 @@ pub fn is_count(p: &str) -> bool {
 #[cfg(test)]
 mod byline_tests {
     use super::*;
+
+    /// r45: a song this player does not play is told apart from a failed fetch, with its format
+    #[test]
+    fn unplayable_formats_named() {
+        assert_eq!(unplayable("Can't play Dolby Digital Plus (E-AC-3) audio", "audio/mp4", "http://x/17.m4a").unwrap(), "Dolby Digital Plus (E-AC-3)");
+        assert_eq!(unplayable("Can't play DRM-protected audio", "", "").unwrap(), "DRM-protected");
+        let probe = "format: unsupported feature: core (probe): no suitable format reader found";
+        assert_eq!(unplayable(probe, "audio/x-ms-wma", "http://x/a/b.wma?x=1").unwrap(), "WMA");
+        assert_eq!(unplayable(probe, "", "http://x/media/9.dsf").unwrap(), "DSD");
+        assert_eq!(unplayable(probe, "application/octet-stream", "http://x/media/9").unwrap(), "");
+        assert_eq!(unplayable("codec: unsupported codec", "audio/x-ape", "http://x/1").unwrap(), "APE");
+        assert_eq!(unplayable("no audio track", "audio/mp4", "http://x/1.m4a").unwrap(), "");
+        assert_eq!(unplayable("HTTP 404", "audio/flac", "http://x/1.flac"), None);
+        assert_eq!(unplayable("format: io error: end of stream", "audio/flac", "http://x/1.flac"), None);
+        assert_eq!(unplayable("timed out", "", ""), None);
+    }
+
+    /// r45: a refused sign-in stops the player as YouTube's bot check does (no other client, no
+    /// signed-out try), as YouTube says it and as netplayd's own answer while refused
+    #[test]
+    fn a_refused_sign_in_is_the_bot_check() {
+        assert!(is_bot_check(yt::SIGN_IN_REFUSED));
+        assert!(is_bot_check("Sign in to confirm you\u{2019}re not a bot"));
+        assert!(!is_bot_check(yt::NEED_PREPARE));
+        assert!(!is_bot_check("player: Network Error: timed out"));
+    }
+
+    /// r45: a failed DLNA song's reason is logged without its address
+    #[test]
+    fn addresses_left_out_of_the_log() {
+        assert_eq!(without_addresses("http://10.1.0.9:57645/external/audio/media/17.m4a: Connection refused"), "<address> Connection refused");
+        assert_eq!(without_addresses("connect (https://x.example/a b): timed out"), "connect (<address> b): timed out");
+        assert_eq!(without_addresses("Can't play DTS audio"), "Can't play DTS audio");
+    }
 
     #[test]
     fn counts_and_kinds_in_other_languages() {

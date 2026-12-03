@@ -41,6 +41,8 @@ Item {
     property string openText: ""
     property var raw: ({})                // the whole state.json as last read
     property bool screenOff: false        // r45: the card stays emulated with the screen off
+    property int reads: 0                 // r45: how many times another reader has read the emulated card
+    signal applied()                      // r45: a state taken in (every field set)
 
     readonly property bool emulating: phase === "emulating"
     readonly property bool radioOff: installed && phase === "off"   // only once the helper has said so
@@ -90,6 +92,8 @@ Item {
         openName = o.name || ""
         openText = o.text || ""
         openSeq = o.seq || 0                  // (last, as readSeq)
+        reads = s.reads || 0
+        applied()
     }
 
     // One request object, reopened for each read (r42): Qt 5.3 keeps every request whose file:// read

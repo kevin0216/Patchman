@@ -44,7 +44,7 @@
 # API at compile time; nothing of that reaches the binary.
 #
 # Verify: the build is reproducible. With rustc 1.92.0 (ded5c06cf) $WORK/out/netplayd must be the
-# shipped source/targets/nw-zx300/bin/netplayd, 0ca5fe20e1897e72357506174be0855d0d7e0eaad6fa752ef3c1296fbc1184bc
+# shipped source/targets/nw-zx300/bin/netplayd, 604147e44746d01a54f7047cf80b3e48f9e44103c05da0f0be1aae9134b65bb8
 # (r44, 2026-12-02: fewer wake-ups, src/net.rs, dlna.rs, cache.rs; two builds byte for byte the same;
 # before it, 68f787d1... r43, 2026-12-01: network changes, src/net.rs; before that,
 # 01a81a3e...: A7 musl 1.2.3 libc.a 3612956e...; 2026-12-01: without r27's USB wake lock, which moved into Sony's

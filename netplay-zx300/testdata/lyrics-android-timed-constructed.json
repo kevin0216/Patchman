@@ -1,0 +1,111 @@
+{
+ "contents": {
+  "elementRenderer": {
+   "newElement": {
+    "type": {
+     "componentType": {
+      "model": {
+       "timedLyricsModel": {
+        "lyricsData": {
+         "timedLyricsData": [
+          {
+           "lyricLine": "♪",
+           "cueRange": {
+            "startTimeMilliseconds": "0",
+            "endTimeMilliseconds": "11200",
+            "metadata": {
+             "id": "0"
+            }
+           }
+          },
+          {
+           "lyricLine": "Paper lanterns on the water",
+           "cueRange": {
+            "startTimeMilliseconds": "11200",
+            "endTimeMilliseconds": "14650",
+            "metadata": {
+             "id": "1"
+            }
+           }
+          },
+          {
+           "lyricLine": "Counting ferries till the morning",
+           "cueRange": {
+            "startTimeMilliseconds": "14650",
+            "endTimeMilliseconds": "18100",
+            "metadata": {
+             "id": "2"
+            }
+           }
+          },
+          {
+           "lyricLine": "Every window on the harbour",
+           "cueRange": {
+            "startTimeMilliseconds": "18100",
+            "endTimeMilliseconds": "21480",
+            "metadata": {
+             "id": "3"
+            }
+           }
+          },
+          {
+           "lyricLine": "Holds a light that keeps on burning",
+           "cueRange": {
+            "startTimeMilliseconds": "21480",
+            "endTimeMilliseconds": "25900",
+            "metadata": {
+             "id": "4"
+            }
+           }
+          },
+          {
+           "lyricLine": "Hum the tune the harbour taught us",
+           "cueRange": {
+            "startTimeMilliseconds": "30050",
+            "endTimeMilliseconds": "33400",
+            "metadata": {
+             "id": "5"
+            }
+           }
+          },
+          {
+           "lyricLine": "Leave the porch light on, keep humming",
+           "cueRange": {
+            "startTimeMilliseconds": "33400",
+            "endTimeMilliseconds": "36900",
+            "metadata": {
+             "id": "6"
+            }
+           }
+          },
+          {
+           "lyricLine": "If the tide comes in without us",
+           "cueRange": {
+            "startTimeMilliseconds": "36900",
+            "endTimeMilliseconds": "40250",
+            "metadata": {
+             "id": "7"
+            }
+           }
+          },
+          {
+           "lyricLine": "We will know the boats are coming",
+           "cueRange": {
+            "startTimeMilliseconds": "40250",
+            "endTimeMilliseconds": "44800",
+            "metadata": {
+             "id": "8"
+            }
+           }
+          }
+         ],
+         "sourceMessage": "Source: Musixmatch"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

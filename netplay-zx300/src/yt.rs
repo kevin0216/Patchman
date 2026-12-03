@@ -104,6 +104,9 @@ pub fn is_bot_reason(reason: &str) -> bool {
 pub const API_DEADLINE: Duration = Duration::from_secs(45);
 
 /// Said when the prepared player is missing or out of date (YouTube changed its player code).
+/// r45: what stream_tv answers while YouTube refuses the sign-in (Client::set_refused), without
+/// asking it anything
+pub const SIGN_IN_REFUSED: &str = "YouTube refused this Walkman's sign-in; nothing is asked with it until the next sign-in.";
 pub const NEED_PREPARE: &str = "YouTube updated its player. Open YouTube Music \u{25b8} Sign in on the Walkman, then the page it shows on your phone or computer, to refresh it.";
 const TV_COBALT_UA: &str = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)";
 /// yt-dlp's `tv_samsung` client (yt-dlp PR 17723, 2026-10): YouTube answers a TV client that does
@@ -740,6 +743,222 @@ pub(crate) fn queue_rows(resp: &Value) -> Vec<Item> {
     one_per_song(secs.into_iter().flat_map(|s| s.items).filter(|i| !i.v.is_empty() && seen.insert(i.v.clone())).collect())
 }
 
+// ---- r45 (owner: "adding lyrics function for YouTube Music player UI"): a song's lyrics -------
+//
+// YouTube Music's web player asks for a song's `next` when the song starts: one of its tabs is
+// Lyrics (pageType MUSIC_PAGE_TYPE_TRACK_LYRICS, its title in YouTube's language), whose browseId
+// (MPLYt…) is the lyrics page; a song without lyrics has the tab "unselectable". The web client's
+// page holds the words as one text (lines split by "\n", a blank line between verses) in a
+// musicDescriptionShelfRenderer, with a footer saying where they come from ("Source: Musixmatch",
+// "來源：Musixmatch"); a lyrics page without them is a messageRenderer ("Lyrics not available").
+// The web client's answers have no timings (YouTube Music's signed-out web answers, 2026-12-03).
+//
+// r45 (owner: "Try to implement time-synced lyrics"): YouTube Music's Android app (ANDROID_MUSIC)
+// gets the same page with each line's time, as ytmusicapi's get_lyrics(timestamps=True) reads it:
+// contents.elementRenderer.newElement.type.componentType.model.timedLyricsModel.lyricsData, with
+// timedLyricsData [{lyricLine, cueRange {startTimeMilliseconds, endTimeMilliseconds, metadata.id}}]
+// (the times as text) and sourceMessage ("Source: Musixmatch", "來源：Musixmatch": YouTube's
+// language); a song with words but no timing has the web client's shelf there instead. Seen on
+// 2026-12-03, signed out, for one public song in English and Chinese. The whole answer is about
+// 940 kB (its frameworkUpdates are the app's drawing templates; the lines are about 6 kB), so it
+// is asked for with a field mask (X-Goog-FieldMask, Google's partial answers) naming the lines,
+// the source and the shelf: about 6 kB, the same lines. It is always asked signed out (no cookie
+// and no sign-in header; netplayd's agent keeps no cookies): lyrics are the same for everyone,
+// and it adds nothing to the signed-in traffic YouTube has refused sessions over. It names itself
+// as the app does: its client name, version and User-Agent (YouTube Music for Android 9.47.52, of
+// late November 2026). Nothing else is asked with this client.
+
+/// r45: the most of a song's lyrics kept (bytes; YouTube's are about 1 to 5 kB)
+pub const LYRICS_MAX: usize = 32 * 1024;
+/// r45: the most timed lines kept (each is a text item in the view; songs have about 30 to 100)
+pub const LYRICS_LINES_MAX: usize = 400;
+/// r45: YouTube Music for Android, as netplayd names itself for timed lyrics (and nothing else)
+const ANDROID_MUSIC_VERSION: &str = "9.47.52";
+const ANDROID_MUSIC_UA: &str = "com.google.android.apps.youtube.music/9.47.52 (Linux; U; Android 11) gzip";
+/// r45: the parts of the Android answer read (X-Goog-FieldMask): the timed lines, their source, and
+/// the plain words of a song without timing
+const LYRICS_FIELDS: &str = concat!(
+    "contents.elementRenderer.newElement.type.componentType.model.timedLyricsModel.lyricsData.timedLyricsData,",
+    "contents.elementRenderer.newElement.type.componentType.model.timedLyricsModel.lyricsData.sourceMessage,",
+    "contents.sectionListRenderer.contents.musicDescriptionShelfRenderer.description,",
+    "contents.sectionListRenderer.contents.musicDescriptionShelfRenderer.footer,",
+    "contents.sectionListRenderer.contents.messageRenderer"
+);
+/// r45: the most of an Android answer read (bytes). Masked it is about 6 kB; if YouTube ignored the
+/// mask (about 940 kB) it is read as it comes, nothing kept but the lyrics.
+const LYRICS_READ_MAX: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lyrics {
+    /// the words, lines split by "\n"
+    pub text: String,
+    /// where YouTube has them from, as its footer says it (YouTube's language); "" when it does not
+    pub source: String,
+    /// r45 (timed): each line's start (ms into the song) and its words, in order, when YouTube has
+    /// them timed (`text` is then these lines); empty otherwise
+    pub lines: Vec<(u32, String)>,
+}
+
+/// Every value under `key`, anywhere in `v`, in document order
+fn all_under<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                if k == key {
+                    out.push(x);
+                }
+                all_under(x, key, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| all_under(x, key, out)),
+        _ => {}
+    }
+}
+
+/// r45: the lyrics page of a `next` answer: Some(its browseId) when the song has lyrics; None when
+/// its Lyrics tab is "unselectable" (none) or there is no such tab
+pub(crate) fn lyrics_tab(resp: &Value) -> Option<String> {
+    let mut tabs = vec![];
+    all_under(resp, "tabRenderer", &mut tabs);
+    let e = "/endpoint/browseEndpoint";
+    let tab = tabs.into_iter().find(|t| {
+        str_at(t, &format!("{e}/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType")) == "MUSIC_PAGE_TYPE_TRACK_LYRICS"
+            || str_at(t, &format!("{e}/browseId")).starts_with("MPLY")
+    })?;
+    let id = str_at(tab, &format!("{e}/browseId"));
+    (tab["unselectable"].as_bool() != Some(true) && !id.is_empty()).then_some(id)
+}
+
+/// r45: the words and source of a musicDescriptionShelfRenderer; None when it has no words. At most
+/// LYRICS_MAX bytes, cut after a whole line.
+fn shelf_lyrics(shelf: &Value) -> Option<Lyrics> {
+    let mut text = runs(&shelf["description"]).replace("\r\n", "\n").replace('\r', "\n");
+    if text.trim().is_empty() {
+        return None;
+    }
+    if text.len() > LYRICS_MAX {
+        let mut cut = LYRICS_MAX;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        cut = text[..cut].rfind('\n').unwrap_or(cut);
+        text.truncate(cut);
+    }
+    Some(Lyrics { text: text.trim_matches('\n').to_string(), source: runs(&shelf["footer"]).trim().to_string(), lines: vec![] })
+}
+
+/// r45: the lyrics of a lyrics page (`browse` of its MPLYt… id); None when it has none (YouTube's
+/// "Lyrics not available", or an empty text)
+pub(crate) fn lyrics_from(resp: &Value) -> Option<Lyrics> {
+    let mut shelves = vec![];
+    all_under(resp, "musicDescriptionShelfRenderer", &mut shelves);
+    shelves.into_iter().find_map(shelf_lyrics)
+}
+
+// r45 (timed): the parts of the Android answer read; serde passes over the rest as it reads it,
+// keeping none of it (a missing part is empty)
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct AndroidLyrics { contents: AnContents }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnContents { element_renderer: AnElement, section_list_renderer: AnSections }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnElement { new_element: AnNew }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnNew { #[serde(rename = "type")] kind: AnType }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnType { component_type: AnComponent }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnComponent { model: AnModel }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnModel { timed_lyrics_model: AnTimed }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnTimed { lyrics_data: AnData }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnData { timed_lyrics_data: Vec<AnLine>, source_message: String }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnLine { lyric_line: String, cue_range: Option<AnCue> }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnCue { start_time_milliseconds: Option<AnMs> }
+/// a time as YouTube writes it (text: "12340"), or as a number
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum AnMs { Text(String), Number(f64) }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnSections { contents: Vec<AnSection> }
+#[derive(serde::Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct AnSection { music_description_shelf_renderer: Option<Value> }
+
+impl AnMs {
+    fn ms(&self) -> Option<u32> {
+        match self {
+            AnMs::Text(t) => t.trim().parse::<u64>().ok().map(|m| m.min(u32::MAX as u64) as u32),
+            AnMs::Number(n) => (n.is_finite() && *n >= 0.0).then(|| n.min(u32::MAX as f64) as u32),
+        }
+    }
+}
+
+/// r45 (timed): the lyrics of an Android answer: its timed lines (in order) when every line has its
+/// start, as ytmusicapi takes them; its lines untimed when some have none; else the words of its
+/// shelf; None when it has neither. At most LYRICS_LINES_MAX lines and LYRICS_MAX bytes, whole lines.
+pub(crate) fn lyrics_from_android(a: AndroidLyrics) -> Option<Lyrics> {
+    let data = a.contents.element_renderer.new_element.kind.component_type.model.timed_lyrics_model.lyrics_data;
+    let timed = data.timed_lyrics_data.iter().all(|l| l.cue_range.as_ref().and_then(|c| c.start_time_milliseconds.as_ref()).and_then(AnMs::ms).is_some());
+    let mut lines: Vec<(u32, String)> = data.timed_lyrics_data.into_iter().map(|l| {
+        let at = l.cue_range.and_then(|c| c.start_time_milliseconds).and_then(|m| m.ms()).unwrap_or(0);
+        (at, l.lyric_line.replace("\r\n", " ").replace(['\r', '\n'], " ").trim().to_string())
+    }).collect();
+    if timed {
+        lines.sort_by_key(|l| l.0);   // (stable: lines at one time keep their order)
+    }
+    let mut bytes = 0;
+    let keep = lines.iter().take(LYRICS_LINES_MAX).take_while(|l| { bytes += l.1.len() + 1; bytes <= LYRICS_MAX + 1 }).count();
+    lines.truncate(keep);
+    if lines.iter().any(|l| !l.1.is_empty()) {
+        let text = lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>().join("\n");
+        return Some(Lyrics { text, source: data.source_message.trim().to_string(), lines: if timed { lines } else { vec![] } });
+    }
+    a.contents.section_list_renderer.contents.iter().filter_map(|s| s.music_description_shelf_renderer.as_ref()).find_map(shelf_lyrics)
+}
+
+/// r45 (timed): read an Android answer as it comes (at most LYRICS_READ_MAX bytes)
+pub(crate) fn read_android_lyrics<R: std::io::Read>(r: R) -> Result<Option<Lyrics>, String> {
+    let a: AndroidLyrics = serde_json::from_reader(std::io::BufReader::new(r.take(LYRICS_READ_MAX)))
+        .map_err(|e| format!("lyrics (android): {e}"))?;
+    Ok(lyrics_from_android(a))
+}
+
+/// r45 (timed): the Android lyrics request for page `id` in YouTube's language `hl`: its address,
+/// headers and body. Signed out always: no cookie, no sign-in or visitor header.
+pub(crate) fn android_lyrics_request(id: &str, hl: &str, gl: &str) -> (String, Vec<(&'static str, &'static str)>, Value) {
+    let headers = vec![
+        ("Content-Type", "application/json"),
+        ("User-Agent", ANDROID_MUSIC_UA),
+        ("X-YouTube-Client-Name", "21"),
+        ("X-YouTube-Client-Version", ANDROID_MUSIC_VERSION),
+        ("X-Goog-FieldMask", LYRICS_FIELDS),
+    ];
+    let body = json!({
+        "context": { "client": { "clientName": "ANDROID_MUSIC", "clientVersion": ANDROID_MUSIC_VERSION,
+                                 "androidSdkVersion": 30, "osName": "Android", "osVersion": "11",
+                                 "userAgent": ANDROID_MUSIC_UA, "hl": hl, "gl": gl } },
+        "browseId": id,
+    });
+    (format!("{MUSIC_API}browse?prettyPrint=false"), headers, body)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Stream {
     pub url: String,
@@ -793,7 +1012,7 @@ impl Client {
             .timeout_write(std::time::Duration::from_secs(20))
             .timeout(API_DEADLINE)
             .build();
-        Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), refused: std::sync::atomic::AtomicBool::new(false), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)),
+        Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), refused: std::sync::atomic::AtomicBool::new(auth::refused_mark()), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)),
                  web_off: AtomicBool::new(false), web_proven: AtomicBool::new(false), web_misses: AtomicU32::new(0) }
     }
 
@@ -1049,8 +1268,64 @@ impl Client {
         Ok(queue_rows(&resp))
     }
 
+    /// r45: the lyrics page of `video` (lyrics_tab), from YouTube Music's `next` for the song alone
+    /// (no playlist: about 20 kB, not a radio's 60 rows); None when it has no lyrics
+    pub fn lyrics_page(&self, video: &str) -> Result<Option<String>, String> {
+        Ok(lyrics_tab(&self.music("next", json!({ "videoId": video, "isAudioOnly": true }))?))
+    }
+
+    /// r45: the lyrics on lyrics page `id` (MPLYt…, from lyrics_page); None when there are none
+    pub fn lyrics(&self, id: &str) -> Result<Option<Lyrics>, String> {
+        if !id.starts_with("MPLY") {
+            return Err("unknown lyrics".into());
+        }
+        Ok(lyrics_from(&self.music("browse", json!({ "browseId": id }))?))
+    }
+
+    /// r45 (owner: "Try to implement time-synced lyrics"): the lyrics on lyrics page `id` as YouTube
+    /// Music's Android app gets them, signed out (android_lyrics_request): timed when YouTube has
+    /// them so, else the words of the same answer. None when it has neither, or when YouTube refused
+    /// the request or its answer could not be read (said in the log): the web client's page is
+    /// asked then (`lyrics`). Err only when YouTube could not be reached.
+    pub fn lyrics_timed(&self, id: &str) -> Result<Option<Lyrics>, String> {
+        if !id.starts_with("MPLY") {
+            return Err("unknown lyrics".into());
+        }
+        let (url, headers, body) = android_lyrics_request(id, &self.hl(), &self.gl);
+        let mut req = self.agent.post(&url);
+        for (k, v) in headers {
+            req = req.set(k, v);
+        }
+        let resp = match req.send_string(&body.to_string()) {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, _)) => {
+                eprintln!("[netplayd] lyrics: the Android client was refused (HTTP {code}): the web client's words instead");
+                return Ok(None);
+            }
+            Err(e) => return Err(format!("lyrics (android): {e}")),
+        };
+        read_android_lyrics(resp.into_reader()).or_else(|e| {
+            eprintln!("[netplayd] {e}: the web client's words instead");
+            Ok(None)
+        })
+    }
+
     pub fn signed_in(&self) -> bool {
         self.session.lock().unwrap().is_some()
+    }
+
+    /// r45 (owner: "Stop netplayd from retrying if YouTube already refuse the credential"): YouTube
+    /// refused the sign-in (its bot check for a signed-in song, or its account menu saying signed
+    /// out), or a new sign-in or sign-out cleared that. While refused nothing asks YouTube's player
+    /// with the sign-in (stream_tv: no request at all; player.rs: no signed-out try for the song;
+    /// cache.rs: nothing fetched ahead), the session is not renewed (renew.rs), and the sign-in
+    /// page is offered again; kept across restarts (auth.rs). Whether it was refused already.
+    pub fn set_refused(&self, on: bool) -> bool {
+        let was = self.refused.swap(on, SeqCst);
+        if was != on {
+            auth::set_refused_mark(on);
+        }
+        was
     }
 
     /// r45: the sign-in works: signed in, YouTube confirmed the account, and it has not refused the
@@ -1104,6 +1379,11 @@ impl Client {
     /// is offered again, state.json signInValid; a signed-in stream clears it)
     pub fn stream_tv(&self, video: &str) -> Result<Stream, String> {
         let session = self.session.lock().unwrap().clone().ok_or("not signed in")?;
+        // r45 (owner: "Stop netplayd from retrying if YouTube already refuse the credential"):
+        // refused: not asked again with it until the next sign-in
+        if self.refused.load(SeqCst) {
+            return Err(SIGN_IN_REFUSED.into());
+        }
         self.ensure_ids();
         let ids = self.ids.lock().unwrap().clone();
         let current = self.player_id()?;
@@ -1157,6 +1437,11 @@ impl Client {
                 eprintln!("[netplayd] tv {version}: {status}: {why} (session id {}, visitor id {})",
                     if ids.datasync.is_empty() { "unknown" } else { "sent" }, if ids.visitor.is_empty() { "unknown" } else { "sent" });
                 if why.is_empty() { why = format!("not playable ({status})"); }
+                // r45: the bot check refuses the sign-in, not the client: the other TV version is
+                // not asked (it was, and refused as well, 2026-12-03)
+                if is_bot_reason(&why) {
+                    break;
+                }
                 continue;
             }
             let formats = resp.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1172,7 +1457,7 @@ impl Client {
                 None => { why = "no stream address".into(); continue; }
             }
         }
-        if is_bot_reason(&why) && !self.refused.swap(true, SeqCst) {
+        if is_bot_reason(&why) && !self.set_refused(true) {
             eprintln!("[netplayd] youtube refused the signed-in session (bot check): the sign-in page is offered again");
         }
         Err(if why.is_empty() { "not playable".into() } else { why })
@@ -1218,7 +1503,7 @@ impl Client {
             let why = str_at(&resp, "/playabilityStatus/reason");
             eprintln!("[netplayd] web: {status}: {why}");
             if is_bot_reason(&why) {
-                if !self.refused.swap(true, SeqCst) {
+                if !self.set_refused(true) {
                     eprintln!("[netplayd] youtube refused the signed-in session (bot check): the sign-in page is offered again");
                 }
                 return Err(why);
@@ -1290,7 +1575,7 @@ impl Client {
             url = format!("{url}&{sp}={}", pct_encode(solved));
         }
         let vd = &resp["videoDetails"];
-        self.refused.store(false, SeqCst);
+        self.set_refused(false);
         Ok(Some(Stream {
             url,
             length: f["contentLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
@@ -1509,6 +1794,20 @@ mod fixture_tests {
         assert!(!c.sign_in_valid());
     }
 
+    /// r45 (owner: "Stop netplayd from retrying if YouTube already refuse the credential"): while
+    /// YouTube refuses the sign-in, a signed-in song asks it nothing (no network here: an answer at
+    /// once), and is the bot check's stop for the player (player.rs is_bot_check)
+    #[test]
+    fn nothing_asked_with_a_refused_sign_in() {
+        let c = Client::new();
+        *c.session.lock().unwrap() = Some(auth::parse("SAPISID=abc; SID=def"));
+        c.refused.store(true, std::sync::atomic::Ordering::SeqCst);
+        let t = std::time::Instant::now();
+        assert_eq!(c.stream_tv("fixtureVid01").map(|_| ()), Err(SIGN_IN_REFUSED.to_string()));
+        assert!(t.elapsed() < std::time::Duration::from_millis(200));
+        assert!(c.ids.lock().unwrap().visitor.is_empty(), "not even the visitor id was asked for");
+    }
+
     /// r41: YouTube's loudness for the meters: the picked format's, else the player's; a track
     /// louder than YouTube's reference is turned down by it, a quieter one is not turned up
     #[test]
@@ -1532,6 +1831,159 @@ mod fixture_tests {
         r.as_object_mut().unwrap().remove("playerConfig");
         let s = stream_from_vision(&r).unwrap();
         assert_eq!((s.loudness_db, s.meter_gain()), (0.0, 0.0));
+    }
+
+    /// r45 (owner: lyrics): the Lyrics tab of a `next` answer (next-lyrics-tab-constructed.json:
+    /// the shape of YouTube Music's signed-out web answer of 2026-12-03, ids and rows made up),
+    /// found by its page type in any language; none when "unselectable" (a song without lyrics) or
+    /// when the answer has no such tab
+    #[test]
+    fn lyrics_tab_of_a_song() {
+        let next = fixture("next-lyrics-tab-constructed.json");
+        assert_eq!(lyrics_tab(&next).as_deref(), Some("MPLYt_fixtureLyrics-1"));
+        let tabs = "/contents/singleColumnMusicWatchNextResultsRenderer/tabbedRenderer/watchNextTabbedResultsRenderer/tabs";
+        // its title is in YouTube's language (hl): the page type finds it
+        let mut ja = next.clone();
+        ja.pointer_mut(tabs).unwrap()[1]["tabRenderer"]["title"] = json!("歌詞");
+        assert_eq!(lyrics_tab(&ja).as_deref(), Some("MPLYt_fixtureLyrics-1"));
+        // no lyrics: YouTube keeps the tab and its id, unselectable
+        let mut none = next.clone();
+        none.pointer_mut(tabs).unwrap()[1]["tabRenderer"]["unselectable"] = json!(true);
+        assert_eq!(lyrics_tab(&none), None);
+        // the Related tab (MPTRt…) is never taken for it
+        none.pointer_mut(tabs).unwrap().as_array_mut().unwrap().remove(1);
+        assert_eq!(lyrics_tab(&none), None);
+        // a radio's answer as Up next keeps it (trimmed: no tabs)
+        assert_eq!(lyrics_tab(&fixture("next-blinding-lights-atv.json")), None);
+        // only a lyrics page is asked for (no network for anything else)
+        assert_eq!(Client::new().lyrics("MPTRt_fixtureLyrics-1"), Err("unknown lyrics".to_string()));
+    }
+
+    /// r45: the lyrics page's words and source (lyrics-constructed.json: YouTube Music's shape,
+    /// made-up words), YouTube's "Lyrics not available" (lyrics-none-constructed.json) as none
+    #[test]
+    fn lyrics_text_and_source() {
+        let l = lyrics_from(&fixture("lyrics-constructed.json")).unwrap();
+        assert!(l.text.starts_with("Paper lanterns on the water\nCounting ferries till the morning\n\nHum"), "{}", l.text);
+        assert_eq!(l.text.split('\n').count(), 7);
+        assert_eq!(l.source, "Source: Musixmatch");
+        assert_eq!(lyrics_from(&fixture("lyrics-none-constructed.json")), None);
+        // the source in YouTube's language, as sent; \r\n and blank lines at the ends; no footer
+        let shelf = |text: &str, footer: Value| json!({ "contents": { "sectionListRenderer": { "contents": [
+            { "musicDescriptionShelfRenderer": { "description": { "runs": [{ "text": text }] }, "footer": footer } }] } } });
+        let l = lyrics_from(&shelf("\r\nOne line\r\nTwo line\n\n", json!({ "runs": [{ "text": "來源：Musixmatch" }] }))).unwrap();
+        assert_eq!((l.text.as_str(), l.source.as_str()), ("One line\nTwo line", "來源：Musixmatch"));
+        assert_eq!(lyrics_from(&shelf("x", json!(null))).unwrap().source, "");
+        assert_eq!(lyrics_from(&shelf(" \n ", json!(null))), None);
+        // at most LYRICS_MAX bytes, cut after a whole line (never inside a character)
+        let long = "歌うたい la la la\n".repeat(2000);
+        let l = lyrics_from(&shelf(&long, json!(null))).unwrap();
+        assert!(l.text.len() <= LYRICS_MAX && l.text.len() > LYRICS_MAX - 64, "{}", l.text.len());
+        assert!(l.text.ends_with("la la la") && long.starts_with(&l.text));
+    }
+
+    /// r45 (owner: "Try to implement time-synced lyrics"): YouTube Music's Android answer
+    /// (lyrics-android-timed-constructed.json: its shape with netplayd's field mask, 2026-12-03,
+    /// words made up): each line with its start, in order, the words as text too, and the source;
+    /// the same from the whole answer (the mask ignored: other parts passed over); untimed when a
+    /// line has no start; the words of its shelf without timed lines
+    /// (lyrics-android-plain-constructed.json); none with neither; the caps
+    #[test]
+    fn timed_lyrics_from_the_android_app() {
+        let raw = std::fs::read(format!("{}/testdata/lyrics-android-timed-constructed.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let l = read_android_lyrics(&raw[..]).unwrap().unwrap();
+        assert_eq!(l.lines.len(), 9);
+        assert_eq!(l.lines[0], (0, "♪".to_string()));
+        assert_eq!(l.lines[1], (11200, "Paper lanterns on the water".to_string()));
+        assert_eq!(l.lines[8], (40250, "We will know the boats are coming".to_string()));
+        assert!(l.lines.windows(2).all(|w| w[0].0 <= w[1].0));
+        assert_eq!(l.text, l.lines.iter().map(|x| x.1.as_str()).collect::<Vec<_>>().join("\n"));
+        assert_eq!(l.source, "Source: Musixmatch");
+        // the whole answer, as YouTube sends it without the mask: the same
+        let mut full: Value = serde_json::from_slice(&raw).unwrap();
+        let model = "/contents/elementRenderer/newElement/type/componentType/model";
+        full["responseContext"] = json!({ "visitorData": "x", "serviceTrackingParams": [{ "service": "GFEEDBACK", "params": [] }] });
+        full["frameworkUpdates"] = json!({ "elementUpdate": { "updates": [{ "templateUpdate": { "identifier": "t", "serializedTemplateConfig": "x".repeat(4096), "dependencies": ["a", "b"] } }] } });
+        full.pointer_mut(model).unwrap()["context"] = json!({ "mainAppContext": { "experiments": { "enableModernButtons": true } } });
+        let data = full.pointer_mut(&format!("{model}/timedLyricsModel/lyricsData")).unwrap();
+        data["backgroundImage"] = json!({ "sources": [{ "url": "https://example.invalid/a.jpg" }] });
+        data["experiments"] = json!({ "updatedLyricTimeMs": 0, "enableLyricLine": true });
+        data["timedLyricsData"][3]["cueRange"]["startTimeMilliseconds"] = json!(18100);   // (a number)
+        assert_eq!(read_android_lyrics(full.to_string().as_bytes()).unwrap().unwrap(), l);
+        // out of order: put in order; \r\n inside a line, spaces around it
+        let mut v: Value = serde_json::from_slice(&raw).unwrap();
+        let lines = v.pointer_mut(&format!("{model}/timedLyricsModel/lyricsData/timedLyricsData")).unwrap().as_array_mut().unwrap();
+        lines.swap(2, 5);
+        lines[1]["lyricLine"] = json!("  Paper lanterns\r\non the water ");
+        let o = read_android_lyrics(v.to_string().as_bytes()).unwrap().unwrap();
+        assert_eq!(o.lines[1], (11200, "Paper lanterns on the water".to_string()));
+        assert_eq!(o.lines[2].0, 14650);
+        assert!(o.lines.windows(2).all(|w| w[0].0 <= w[1].0));
+        // a line without its start: the lines as words, untimed (as ytmusicapi)
+        let mut v: Value = serde_json::from_slice(&raw).unwrap();
+        v.pointer_mut(&format!("{model}/timedLyricsModel/lyricsData/timedLyricsData/4")).unwrap().as_object_mut().unwrap().remove("cueRange");
+        let u = read_android_lyrics(v.to_string().as_bytes()).unwrap().unwrap();
+        assert!(u.lines.is_empty());
+        assert_eq!((u.text.as_str(), u.source.as_str()), (l.text.as_str(), "Source: Musixmatch"));
+        // no timed lines: the shelf's words (the web client's shape), untimed
+        let p = read_android_lyrics(&std::fs::read(format!("{}/testdata/lyrics-android-plain-constructed.json", env!("CARGO_MANIFEST_DIR"))).unwrap()[..]).unwrap().unwrap();
+        assert!(p.text.starts_with("Salt on the window, rain on the pier\n") && p.text.ends_with("\n\nSalt on the window"), "{}", p.text);
+        assert_eq!((p.source.as_str(), p.lines.len()), ("Source: LyricFind", 0));
+        // neither (YouTube's "Lyrics not available", an empty answer, only empty lines): none
+        assert_eq!(read_android_lyrics(&b"{\"contents\":{\"sectionListRenderer\":{\"contents\":[{\"messageRenderer\":{\"text\":{\"runs\":[{\"text\":\"Lyrics not available\"}]}}}]}}}"[..]), Ok(None));
+        assert_eq!(read_android_lyrics(&b"{}"[..]), Ok(None));
+        let blank = json!({ "contents": { "elementRenderer": { "newElement": { "type": { "componentType": { "model": { "timedLyricsModel": { "lyricsData": {
+            "timedLyricsData": [{ "lyricLine": " ", "cueRange": { "startTimeMilliseconds": "0" } }] } } } } } } } } });
+        assert_eq!(read_android_lyrics(blank.to_string().as_bytes()), Ok(None));
+        // an answer cut short: an error (the web client's words are asked then)
+        assert!(read_android_lyrics(&raw[..raw.len() / 2]).is_err());
+        // at most LYRICS_LINES_MAX lines, and LYRICS_MAX bytes in whole lines
+        let many = |n: usize, words: &str| json!({ "contents": { "elementRenderer": { "newElement": { "type": { "componentType": { "model": { "timedLyricsModel": { "lyricsData": {
+            "timedLyricsData": (0..n).map(|i| json!({ "lyricLine": words, "cueRange": { "startTimeMilliseconds": (i * 1000).to_string() } })).collect::<Vec<_>>() } } } } } } } } });
+        let m = read_android_lyrics(many(1000, "la la la").to_string().as_bytes()).unwrap().unwrap();
+        assert_eq!(m.lines.len(), LYRICS_LINES_MAX);
+        assert_eq!(m.lines.last().unwrap().0, (LYRICS_LINES_MAX as u32 - 1) * 1000);
+        let m = read_android_lyrics(many(300, &"歌うたい".repeat(40)).to_string().as_bytes()).unwrap().unwrap();
+        assert!(m.text.len() <= LYRICS_MAX && m.text.len() > LYRICS_MAX - 480, "{}", m.text.len());
+        assert_eq!(m.text.split('\n').count(), m.lines.len());
+    }
+
+    /// r45 (timed): the Android request is signed out (no cookie, sign-in or visitor header, whatever
+    /// the Walkman's sign-in), names YouTube Music's Android app, and asks only for the lyrics' parts
+    #[test]
+    fn the_android_lyrics_request() {
+        let (url, headers, body) = android_lyrics_request("MPLYt_fixtureLyrics-1", "zh-TW", "US");
+        assert_eq!(url, "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false");
+        let names: Vec<String> = headers.iter().map(|h| h.0.to_ascii_lowercase()).collect();
+        assert_eq!(names, ["content-type", "user-agent", "x-youtube-client-name", "x-youtube-client-version", "x-goog-fieldmask"]);
+        for h in ["cookie", "authorization", "x-goog-authuser", "x-goog-visitor-id", "x-goog-pageid", "origin"] {
+            assert!(!names.contains(&h.to_string()), "{h}");
+        }
+        let get = |n: &str| headers.iter().find(|h| h.0 == n).unwrap().1;
+        assert_eq!(get("User-Agent"), format!("com.google.android.apps.youtube.music/{ANDROID_MUSIC_VERSION} (Linux; U; Android 11) gzip"));
+        assert_eq!(get("X-YouTube-Client-Version"), ANDROID_MUSIC_VERSION);
+        assert!(get("X-Goog-FieldMask").split(',').all(|f| f.starts_with("contents.")));
+        let c = &body["context"]["client"];
+        assert_eq!((c["clientName"].as_str(), c["clientVersion"].as_str(), c["hl"].as_str(), c["gl"].as_str()),
+                   (Some("ANDROID_MUSIC"), Some(ANDROID_MUSIC_VERSION), Some("zh-TW"), Some("US")));
+        assert_eq!(c["userAgent"].as_str(), Some(ANDROID_MUSIC_UA));
+        assert_eq!(body["browseId"], "MPLYt_fixtureLyrics-1");
+        assert!(body.get("user").is_none() && body["context"].get("user").is_none());
+        // only a lyrics page is asked for (no network for anything else)
+        assert_eq!(Client::new().lyrics_timed("MPTRt_fixtureLyrics-1"), Err("unknown lyrics".to_string()));
+    }
+
+    /// r45 (timed): one request to YouTube (run by hand: NETPLAY_LYRICS_ID=MPLYt… cargo test --
+    /// --ignored live_android_lyrics); says only how many lines came, their first and last start,
+    /// and the source's length, never the words
+    #[test]
+    #[ignore]
+    fn live_android_lyrics() {
+        let id = std::env::var("NETPLAY_LYRICS_ID").expect("NETPLAY_LYRICS_ID");
+        let l = Client::new().lyrics_timed(&id).unwrap().expect("lyrics");
+        eprintln!("lines {} first {:?} last {:?} text bytes {} source chars {}", l.lines.len(), l.lines.first().map(|x| x.0),
+                  l.lines.last().map(|x| x.0), l.text.len(), l.source.chars().count());
+        assert!(!l.lines.is_empty());
     }
 
     fn fixture(name: &str) -> Value {

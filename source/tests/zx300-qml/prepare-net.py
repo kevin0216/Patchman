@@ -86,6 +86,17 @@ def main():
     (out / 'nfc' / 'images').mkdir(parents=True)
     shutil.copy(UI / 'nfc' / 'NfcState.qml', out / 'nfc' / 'NfcState.qml')
     shutil.copy(UI / 'nfc' / 'images' / 'stat_card_emu.png', out / 'nfc' / 'images' / 'stat_card_emu.png')
+    # r45: the card emulator's splash, which the power menu loads over every screen (NfcSplash.qml,
+    # its text, its card types and their marks); Sony's pressed Back image and the backlight from
+    # the fixture
+    for name in ('NfcText.js', 'NfcTypes.js'):
+        shutil.copy(UI / 'nfc' / name, out / 'nfc' / name)
+    for f in (UI / 'nfc' / 'images').iterdir():
+        if f.is_file():
+            shutil.copy(f, out / 'nfc' / 'images' / f.name)
+    (out / 'nfc' / 'NfcSplash.qml').write_text(fixture((UI / 'nfc' / 'NfcSplash.qml').read_text())
+        .replace('"qrc:/btn_navi_back_pressed.png"', '"images/stat_card_emu.png"')
+        .replace('"file:///sys/class/leds/lcd-backlight/brightness"', 'Qt.resolvedUrl("../state/brightness")'))
     # r45: a stand-in for the card emulator's page (ui/net/NfcHomePage.qml), for NetHome's Options
     # button on it (the page itself is tst_nfc's): NetHome's page contract and showOptions()
     (out / 'nfcstub').mkdir()

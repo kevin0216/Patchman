@@ -344,6 +344,130 @@ Item {
         }
 
 
+        // r45 (owner: "Add a full splash screen for 3 seconds (preserving navbar and status bar) when
+        // NFC is scanned by other readers, and can be dismissed with back button"): the splash for a
+        // new read (state.json "reads"), between Sony's status bar and navigation bar, with the card;
+        // Back (the navigation bar's first slot) closes it; it goes by itself after its time; a count
+        // from before it first read the state is not shown, nor one that went back
+        function test_9_splash_on_a_read() {
+            var c = Qt.createComponent("nfc/NfcSplash.qml")
+            verify(c.status === Component.Ready, c.errorString())
+            put("brightness", "120\n")
+            var sp = c.createObject(root, { showMs: 1500 })
+            var s = sp.nfcState
+            s.stateUrl = root.dir + "splash-state.json"
+            s.commandUrl = root.dir + "splash-cmd"
+            s.interval = 50
+            var st = function (reads) {
+                return '{"nfc":"emulating","active":"My card","message":"","cards":[{"name":"My card","type":"felica","id":"0101112233445566"}],"reads":' + reads + '}'
+            }
+            put("splash-state.json", st(4))
+            tryCompare(sp, "seen", 4, 2000)
+            wait(200)
+            verify(!sp.shown, "a count from before the splash read the state")
+            var panel = find(sp, "patchmanNfcSplashPanel"), back = find(sp, "patchmanNfcSplashBack")
+            verify(!panel.visible && !back.visible)
+            put("splash-state.json", st(5))
+            tryCompare(sp, "shown", true, 2000)
+            compare(panel.y, 54, "under Sony's status bar")
+            compare(panel.height, 800 - 54 - 72, "above Sony's navigation bar")
+            tryCompare(panel, "opacity", 1, 1000)
+            compare(find(sp, "patchmanNfcSplashTitle").text, "Card read")
+            compare(find(sp, "patchmanNfcSplashCard").text, "My card")
+            verify(find(sp, "patchmanNfcSplashType").visible, "the card's type")
+            // r45: the check badge on the NFC mark's lower right pops in and draws its check
+            var badge = find(sp, "patchmanNfcSplashBadge"), check = find(sp, "patchmanNfcSplashCheck")
+            verify(badge.visible)
+            tryCompare(badge, "scale", 1, 1500)
+            tryCompare(check, "progress", 1, 1500)
+            verify(badge.x > 112 / 2 && badge.y > 92 / 2, "on the mark's lower right")
+            verify(back.visible)
+            compare(back.y, 800 - 72)
+            mouseClick(back)
+            verify(!sp.shown, "Back closes it")
+            compare(sp.dismissals, 1)
+            tryCompare(panel, "visible", false, 1000)
+            put("splash-state.json", st(6))
+            tryCompare(sp, "shown", true, 2000)
+            compare(find(sp, "patchmanNfcSplashCheck").progress < 1 || find(sp, "patchmanNfcSplashBadge").scale < 1, true,
+                    "each splash plays the badge again")
+            tryCompare(sp, "shown", false, 4000)            // by itself after showMs
+            compare(sp.dismissals, 1)
+            put("splash-state.json", st(0))                  // NfcService started again
+            tryCompare(sp, "seen", 0, 2000)
+            verify(!sp.shown)
+            put("splash-state.json", st(1))
+            tryCompare(sp, "shown", true, 2000)
+            sp.dismiss()
+            // a read with the screen off (pmnfc wakes it): the splash waits for the backlight, then
+            // shows for its whole time; a screen that stays off drops it
+            put("brightness", "0\n")
+            put("splash-state.json", st(2))
+            tryCompare(sp, "waitingForScreen", true, 2000)
+            wait(400)
+            verify(!sp.shown, "not while the screen is off")
+            put("brightness", "120\n")
+            tryCompare(sp, "shown", true, 2000)
+            verify(!sp.waitingForScreen)
+            sp.dismiss()
+            sp.screenWaitMs = 500
+            put("brightness", "0\n")
+            put("splash-state.json", st(3))
+            tryCompare(sp, "waitingForScreen", true, 2000)
+            tryCompare(sp, "waitingForScreen", false, 3000)
+            verify(!sp.shown, "the screen stayed off: no splash")
+            put("brightness", "120\n")
+            wait(400)
+            verify(!sp.shown)
+            // r45 (owner: "Don't show splash over USB-connected page"): a transparent layer above the
+            // splash (one holding Sony's bars) is looked through; a screen of Sony's drawn above it
+            // (its USB-connected page) takes the read: no splash, then or after the page closes
+            var glass = Qt.createQmlObject('import QtQuick 2.3; Item { anchors.fill: parent; Item { anchors.fill: parent; '
+                + 'Rectangle { width: parent.width; height: 54; color: "#202020" } } '
+                + 'Item { anchors.fill: parent; Repeater { model: 5000; Rectangle { x: index % 480; y: 760; width: 1; height: 1; color: "#303030" } } } }', root)
+            put("splash-state.json", st(4))
+            tryCompare(sp, "shown", true, 2000)
+            compare(sp.covered, 0)
+            sp.dismiss()
+            // (Sony's: in a Loader of no size above the crowd of items elsewhere on the screen)
+            var page = Qt.createQmlObject('import QtQuick 2.3; Item { anchors.fill: parent; z: 1; Item { '
+                + 'Rectangle { objectName: "usbPage"; width: 480; height: 800; color: "#000000" } } }', root)
+            put("splash-state.json", st(5))
+            tryCompare(sp, "covered", 1, 2000)
+            verify(!sp.shown, "not under Sony's page")
+            compare(sp.coveredBy().objectName, "usbPage")
+            page.visible = false                             // Back leaves Sony's page
+            wait(300)
+            verify(!sp.shown, "the read under the page is not shown after it")
+            put("splash-state.json", st(6))
+            tryCompare(sp, "shown", true, 2000)
+            sp.dismiss()
+            page.destroy(); glass.destroy()
+            // Sony's USB-connected page (its MSC page) shown under the splash: no splash; the page
+            // gone or hidden (Back, or another page opened over it): shown
+            put("MSC.qml", 'import QtQuick 2.3\nRectangle { width: 480; height: 800; color: "#000000"\n'
+                + '    Rectangle { x: 125; y: 190; width: 230; height: 95; color: "#ffffff" } }\n')
+            tryVerify(function () { return get("MSC.qml").indexOf("Rectangle") >= 0 }, 2000)
+            var mc = Qt.createComponent(root.dir + "MSC.qml")
+            verify(mc.status === Component.Ready, mc.errorString())
+            sp.z = 2
+            var msc = mc.createObject(root, { z: 1 })
+            verify(String(msc).indexOf("MSC") === 0, String(msc))
+            put("splash-state.json", st(7))
+            tryCompare(sp, "covered", 2, 2000)
+            wait(200)
+            verify(!sp.shown, "not over Sony's USB-connected page")
+            verify(sp.onUsbPage())
+            msc.visible = false                              // Back leaves it
+            verify(!sp.onUsbPage())
+            put("splash-state.json", st(8))
+            tryCompare(sp, "shown", true, 2000)
+            compare(sp.covered, 2)
+            sp.dismiss()
+            msc.destroy()
+            sp.destroy()
+        }
+
         // r43 (owner's request): Add a card makes a card on the Walkman: its ID, its card key (optional)
         // and a name (typed with Sony's keyboard; set() is what its OK does), Save sends pmnfc `add`;
         // pmnfc's answer closes the form or says why it refused

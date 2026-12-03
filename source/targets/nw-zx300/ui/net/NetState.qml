@@ -62,6 +62,10 @@ Item {
     // sign-in page is not opened then unless YouTube's player needs preparing (SignInView)
     readonly property bool signInValid: !!s.signInValid
     readonly property bool signInRefused: !!s.signInRefused
+    // r45: the format of the last song netplayd could not play because of its format, and a count
+    // that goes up with each (NetHome opens Sony's dialog once for each)
+    readonly property string unplayable: s.unplayable || ""
+    readonly property int unplayableSeq: s.unplayableSeq || 0
     readonly property var pair: s.pair || ({})
     // r24: Autoplay (suggestions after a queue ends) and whether the current track is a favourite
     readonly property bool autoplay: s.autoplay === undefined ? true : !!s.autoplay
@@ -178,6 +182,9 @@ Item {
     function prev() { if (active) patch({ pos: 0 }, false); send("prev") }
     function stop() { send("stop") }
     function seek(secs) { send("seek\n" + Math.max(0, Math.round(secs))) }
+    // r45 (owner: "Try to implement time-synced lyrics"): to a lyrics line's start, to the hundredth
+    // of a second (netplayd takes seconds with a fraction; seek rounds them for the seek bar)
+    function seekExact(secs) { send("seek\n" + Math.max(0, secs).toFixed(2)) }
     function yieldOutput() { send("yield") }
     // r41: Sony's player started. Playing here: the output let go ("yield", as before), which makes
     // it Sony's turn too. Paused here (past the hook's 1.5 s hold) nothing told netplayd, and `owner`
@@ -249,6 +256,55 @@ Item {
         property var fn: null
         function later(f) { fn = f; restart() }
         onTriggered: if (fn) fn()
+    }
+    // r45 (owner: Now Playing's Lyrics): the playing song's lyrics. netplayd writes lyrics.json on
+    // "lyrics ID" ("loading" at once, or what it kept for the song; then YouTube Music's answer);
+    // cb({ st: "ok", text, source[, lines: [[ms, "words"], …] when timed] } | { st: "none" } |
+    // { st: "error" }) once the answer to this ask
+    // is there, or { st: "error" } after 60 s (YouTube is asked twice, 45 s at most each). One ask at
+    // a time (a newer one replaces it), with one request object read again on each try (r42: the
+    // file may not be there yet). cancelLyrics: no answer wanted (the view closed); netplayd still
+    // keeps what comes for the next opening.
+    property int lyricsSerial: 0
+    property var lyricsWait: null   // { id, cb, until, x }
+    function requestLyrics(cb) {
+        lyricsSerial++
+        var id = "l" + (Date.now() % 1000000) + "x" + lyricsSerial
+        lyricsWait = { id: id, cb: cb, until: Date.now() + 60000, x: reader() }
+        send("lyrics\n" + id)
+        lyricsTimer.quick = 6
+        lyricsTimer.restart()
+        return id
+    }
+    function cancelLyrics() { lyricsWait = null }
+    Timer {
+        id: lyricsTimer
+        // the first second every 150 ms (a kept answer is there at once), then every 400 ms
+        property int quick: 0
+        interval: quick > 0 ? 150 : 400
+        repeat: true
+        onTriggered: {
+            if (quick > 0) quick--
+            var w = net.lyricsWait
+            if (!w) { stop(); return }
+            if (Date.now() > w.until) {
+                net.lyricsWait = null
+                stop()
+                w.cb({ id: w.id, st: "error" })
+                return
+            }
+            var x = w.x
+            x.onreadystatechange = function () {
+                if (x.readyState !== XMLHttpRequest.DONE) return
+                var l = null
+                try { l = JSON.parse(x.responseText) } catch (e) { return }
+                if (net.lyricsWait !== w || !l || l.id !== w.id || !l.st || l.st === "loading") return
+                net.lyricsWait = null
+                w.cb(l)
+            }
+            x.open("GET", net.dir + "lyrics.json?r=" + Date.now())
+            x.send()
+        }
     }
     function signInStop() { send("signin-stop") }
     function signOut() { send("signout"); patch({ signedIn: false, account: "", needPrepare: false, signInValid: false, signInRefused: false }, false) }

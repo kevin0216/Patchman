@@ -429,8 +429,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "89163e6cf409a9086991d6d7a5a65dae0944fc5559c059816bf5acca32c48944",
-  "bundle_size": 20586623,
+  "bundle_sha256": "aa846e6f8b2b1f3b9a540a86f65d79058caa72b162eca9e52157b9b013fb88a6",
+  "bundle_size": 20647780,
   "new_members": [
     {
       "name": "list-search",
@@ -627,7 +627,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiPanel.qml",
-      "sha256": "20e552a2de22312f57f10e78c59245340d2b34f349cc0103e2ebe50e046140da"
+      "sha256": "ebf8bff58a7ceb7ae2c166b8be12b07fbad5d6b60991d52c4bd00e3cf6de2a8d"
     },
     {
       "name": "topbar-wifiglyph",
@@ -641,21 +641,21 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "0ca5fe20e1897e72357506174be0855d0d7e0eaad6fa752ef3c1296fbc1184bc"
+      "sha256": "604147e44746d01a54f7047cf80b3e48f9e44103c05da0f0be1aae9134b65bb8"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "a0c309e5448dc320a42ac0daaccd4cf348b7cd160a03e5c093b6444e5066ed24"
+      "sha256": "ae97ce0c241051bbb86bd3d08bdd95db8032e4dec94201f8bb2ab6b45e0ca1b6"
     },
     {
       "name": "net-home",
       "source": "targets/nw-zx300/ui/net/NetHome.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetHome.qml",
-      "sha256": "77960964292185db0000974ad0586813509d3251f3fc76ba0ca88846e3b2ca35"
+      "sha256": "ffe57a54ec44bcf7277ba2fdf65cc5dcdf2c7430fa82d23b986bbb6cd97e7685"
     },
     {
       "name": "net-tiles",
@@ -683,7 +683,7 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "27214ce0db7f941bc6062de59fa908b02e29f67ff19abbeabe0364739eb9d7de"
+      "sha256": "a1320d84241a0818b1b6c31c54c0e2d19b89e528e0c122bbbd090a8623bfe917"
     },
     {
       "name": "net-music",
@@ -781,7 +781,7 @@
       "source": "targets/nw-zx300/bin/libpm_apphook.so",
       "mode": "644",
       "destination": "$PM/libpm_apphook.so",
-      "sha256": "5c34e6dc2052dd2a43957d609df790f4f196a1fcf6bc1902d1ff7804320290ca"
+      "sha256": "10d4f0a551ebc80290c3cfadcbf622b5de545f56bc75fb06d30f2dd6cf50e4da"
     },
     {
       "name": "dsee",
@@ -865,7 +865,7 @@
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "5ca0c820d66b4fa1e1b6dff04a20226b38c9b7f160f90c5db2a73e2ee6c92260"
+      "sha256": "541aeb037172b26e4054a6527d4e8400838a3e8a4739cf778e3cf6f67edce8fd"
     },
     {
       "name": "net-swipe",
@@ -935,7 +935,7 @@
       "source": "targets/nw-zx300/ui/net/PowerMenu.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/PowerMenu.qml",
-      "sha256": "6710f83d423d18b7b604563aadd39994039d801e911c108fbc859afbf2791b08"
+      "sha256": "3a2506e31d4298c788c7f37ebc7228c67fe69be1fb92374a3acf26fa9e1a77f2"
     },
     {
       "name": "net-spectrum",
@@ -1097,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "d2db52b92e00d570149cacd6021a390ef2be785e5d8c7388933cc9bc27ed795d"
+      "sha256": "ba2bcbe39addef9043f5746d4da40c55fc884c0b052fa0e98acfb7d7af7daf17"
     },
     {
       "name": "info-art",
@@ -1182,14 +1182,14 @@
       "source": "targets/nw-zx300/bin/libpm_nfcemu.so",
       "mode": "644",
       "destination": "$ROOT/preload/NfcService.so",
-      "sha256": "35931bce60d57ee206d405f4edef3a4ba6a37dc6c19d7f4b0374e67215f2169e"
+      "sha256": "45b2b3952a5839a5646ed6d0d513684bbd0875b6257abe46c9621240608e9846"
     },
     {
       "name": "pmnfc",
       "source": "targets/nw-zx300/bin/pmnfc",
       "mode": "755",
       "destination": "$PM/pmnfc",
-      "sha256": "2102a76d0006910e96e764c448b53d9abc886f2d31b9dcfb96dd2d15d3c6a6de"
+      "sha256": "298bfdab02adec61246553b87c67d5ef6ae28b4f57423ff5ce7b2af372939744"
     },
     {
       "name": "nfc-panel",
@@ -1203,14 +1203,14 @@
       "source": "targets/nw-zx300/ui/nfc/NfcState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcState.qml",
-      "sha256": "bd692892701e830623b9b44dd1a09e114aadcd55d9724a6e3bc79850d12b274b"
+      "sha256": "1a783c9879cff52bfe99a0702c8c14b8791fb50646561ce13434aacea790dbe3"
     },
     {
       "name": "nfc-text",
       "source": "targets/nw-zx300/ui/nfc/NfcText.js",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcText.js",
-      "sha256": "bd2f9babddf1cd6c0eeac26e2178378c8c9b498cd67ba32e95374c2dd1b57e81"
+      "sha256": "5a4a5c70975e8d99e7cbd79e8205d518f54b5273fa2b6c21035bc80476c94f38"
     },
     {
       "name": "net-img-card",
@@ -1428,6 +1428,20 @@
       "mode": "644",
       "destination": "$ROOT/ui/settings/HoldKeys.qml",
       "sha256": "60f7420a157655a0a9f65dffdd22019e506145e814c633411b43244bec46aeca"
+    },
+    {
+      "name": "nfc-splash",
+      "source": "targets/nw-zx300/ui/nfc/NfcSplash.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/nfc/NfcSplash.qml",
+      "sha256": "e036a2e1fbd09304ecc9d86d88616db3be7ffd282cf87801f24996a73b3df090"
+    },
+    {
+      "name": "net-lyrics",
+      "source": "targets/nw-zx300/ui/net/LyricsView.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/LyricsView.qml",
+      "sha256": "bbaac02097cda6443a5578d28adba91537d30846f974d0d51e7c19d647c54f7c"
     }
   ]
 }

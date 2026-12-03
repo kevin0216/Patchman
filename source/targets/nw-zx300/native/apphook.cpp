@@ -36,7 +36,10 @@
 // as Sony's player does when it plays, and 40 when it gives the player back: the network player
 // keeps the Walkman awake exactly like Sony's own playback, and the app sleeps normally after it.
 // PowerSave lives on the app's main thread; a vote decided on the hook's thread is cast at the next
-// signal the main thread emits.
+// signal the main thread emits. r45: the votes did not cover a sleep that had begun, nor a player
+// still reopening after the hook gave it back (2026-12-03: twice a black screen no press woke); the
+// hook now answers, after 3 s, for an audio source that does not answer the sleep sequence (see
+// "Sony's sleep sequence" below).
 //
 // Functions (r41). Sony's player pauses when the app leaves music playback for another function
 // (USB DAC, the Bluetooth receiver, …); the network player kept playing through Sony's sound service
@@ -197,10 +200,16 @@ void put(const char *path, const char *text, int flags) {
     close(fd);
 }
 
+long now_ms();
+
+// r45: each line with the time since boot as dmesg gives it (CLOCK_MONOTONIC, seconds), so the
+// app's events can be lined up with the kernel's (the screen that would not wake, 2026-12-03); 2000
+// lines at most (about 150 KB of /tmp)
 void log(const char *text) {
-    if (g_logs++ > 300) return;
+    if (g_logs++ > 2000) return;
     char line[256];
-    snprintf(line, sizeof line, "[%lu] %s\n", pthread_self() & 0xffffff, text);
+    long ms = now_ms();
+    snprintf(line, sizeof line, "[%5ld.%03ld %lu] %s\n", ms / 1000, ms % 1000, pthread_self() & 0xffffff, text);
     put(kLog, line, O_APPEND);
 }
 
@@ -415,6 +424,8 @@ void make_room(int facade, int signal) {
     publish();
 }
 
+void answer_resumes_soon();
+
 // true: the request is held back
 bool on_facade_signal(int facade, const void *meta, int index) {
     if (g_ours_thread && g_ours_thread == pthread_self()) return false;
@@ -432,7 +443,11 @@ bool on_facade_signal(int facade, const void *meta, int index) {
         return false;
     }
     if (index == g_sig_resume) {
-        if (facade == 0 && g_suspended) { log("held back the app's resume (the network player has the track)"); return true; }
+        if (facade == 0 && g_suspended) {
+            log("held back the app's resume (the network player has the track)");
+            answer_resumes_soon();  // r45: Sony's wait for it (waking from warm sleep) is answered
+            return true;
+        }
         return false;
     }
     // open, play, play/pause, forward, rewind, seek, next, previous, …
@@ -539,6 +554,209 @@ bool hold_lets(int key) {
     return lets;
 }
 
+// ---- Sony's sleep sequence: answers that never come (r45) -------------------------------------
+// Warm sleep, and waking from it, run Sony's AudioSourceMgr::Suspend / Resume on the function
+// manager's thread: it emits reqSuspend() (reqResume()) of dmpapp::AbstractServiceModelAsync on every
+// audio source and then waits, with no time limit, until each has emitted resSuspend(bool)
+// (resResume(bool)), connected to its onResSuspend(bool) (onResResume(bool)), which counts the answers
+// down (never below 0) and wakes it at 0; the source is looked up (sender()) only to name it in
+// Sony's log. While it waits, the app's AppSystem thread waits too, so no power press reaches it, and
+// PowerService stays in partial wakeup, where ResumeProcess() ignores a press: a black screen no press
+// wakes, until USB or a restart (2026-12-03, twice, after the network player gave Sony's player back:
+// the music player, reopening or still suspended by the hook, never answered). (Found in the app's
+// code: AudioSourceMgr::Suspend 0x206ea4, its wait 0x206d92, onResSuspend 0x208c14; Sony's own answers
+// take about 15 ms.) So the hook notes each request and its answer and, for a source that has not
+// answered within 3 s, answers "true" for it, as the source does: first from the source's own thread
+// (a queued call of its signal, the way the source emits it), then, 2 s later if that never ran,
+// from the hook's thread. A late answer of the source's own is then ignored by Sony's count. The
+// app's resume of Sony's player that the hook holds back (the network player has the track) is
+// answered after 0.5 s. Each sequence is logged (when it began, how long its answers took).
+const long kAnswerAfterMs = 3000, kDirectAfterMs = 2000, kHeldBackAnswerMs = 500;
+const int kQueuedConnection = 2;
+const int kMaxSources = 128;   // (the app has more than 32: every source of every function)
+struct SourceMeta { const void *meta; int req_suspend, req_resume, res_suspend, res_resume; };
+SourceMeta g_srcmeta[8];
+const void *volatile g_sources[kMaxSources];   // senders of resSuspend(bool) to onResSuspend(bool)
+volatile int g_nsources;
+const SourceMeta *volatile g_pend_meta[kMaxSources];
+volatile int g_pend_kind[kMaxSources];         // 0 none waited for, 1 suspend, 2 resume
+volatile long g_pend_since[kMaxSources];
+volatile long g_pend_due[kMaxSources];         // the hook answers for it from then (ms)
+volatile int g_pend_stage[kMaxSources];        // the hook's answers so far: 1 queued, 2 direct
+volatile long g_round_since;                   // the sequence's first request (ms); 0 none waiting
+unsigned g_round_logs;
+typedef const char *(*ClassNameFn)(const void *);
+ClassNameFn g_classname;
+
+int source_index(const void *sender) {
+    for (int i = 0; i < g_nsources; i++) if (g_sources[i] == sender) return i;
+    return -1;
+}
+
+// The class that declares the four signals (dmpapp::AbstractServiceModelAsync): the one the app's
+// signals of theirs pass through activate with, so the sources are looked up only for its signals.
+// Found from a source's own class, going up its superclasses (a QMetaObject begins with its
+// superclass's).
+const void *volatile g_src_meta;
+const void *declaring_meta(const void *obj, const char *signal) {
+    int guard = 0;
+    for (const void *m = meta_of(obj); m && guard < 16; m = *(const void *const *)m, guard++)
+        if (local_signal(m, signal) >= 0) return m;
+    return nullptr;
+}
+
+// The local indexes of the four signals in a class (negative: not that class's own)
+const SourceMeta *source_meta(const void *meta) {
+    for (int i = 0; i < 8; i++) if (g_srcmeta[i].meta == meta) return &g_srcmeta[i];
+    for (int i = 0; i < 8; i++) {
+        if (g_srcmeta[i].meta) continue;
+        g_srcmeta[i].req_suspend = local_signal(meta, "reqSuspend()");
+        g_srcmeta[i].req_resume = local_signal(meta, "reqResume()");
+        g_srcmeta[i].res_suspend = local_signal(meta, "resSuspend(bool)");
+        g_srcmeta[i].res_resume = local_signal(meta, "resResume(bool)");
+        g_srcmeta[i].meta = meta;  // last: another thread reads the indexes once it sees it
+        return &g_srcmeta[i];
+    }
+    return nullptr;
+}
+
+const char *class_name(const void *obj) {
+    if (!g_classname) g_classname = (ClassNameFn)sym("_ZNK11QMetaObject9classNameEv");
+    const void *m = meta_of(obj);
+    const char *n = g_classname && m ? g_classname(m) : nullptr;
+    return n ? n : "?";
+}
+
+// The source's answer came (its own, or the hook's)
+void source_answered(int i, long t) {
+    int stage = g_pend_stage[i];
+    long waited = t - g_pend_since[i];
+    g_pend_kind[i] = 0;
+    char m[160];
+    if ((waited >= 1000 || stage) && g_round_logs < 400) {
+        g_round_logs++;
+        snprintf(m, sizeof m, "sleep sequence: source %d answered after %ld ms%s", i, waited, stage ? " (the hook had answered for it)" : "");
+        log(m);
+    }
+    for (int j = 0; j < g_nsources; j++) if (g_pend_kind[j]) return;
+    long since = g_round_since;
+    g_round_since = 0;
+    if (since && g_round_logs < 400) {
+        g_round_logs++;
+        snprintf(m, sizeof m, "sleep sequence: every source answered in %ld ms", t - since);
+        log(m);
+    }
+}
+
+// A signal of an audio source, before it goes on: a request is noted first (a source may answer
+// within the emission itself)
+void on_source_signal(int i, const void *meta, int index) {
+    const SourceMeta *sm = source_meta(meta);
+    if (!sm) return;
+    long t = now_ms();
+    if (index == sm->req_suspend || index == sm->req_resume) {
+        int kind = index == sm->req_suspend ? 1 : 2;
+        bool first = g_round_since == 0;
+        if (first) g_round_since = t;
+        g_pend_meta[i] = sm;
+        g_pend_since[i] = t;
+        g_pend_due[i] = t + kAnswerAfterMs;
+        g_pend_stage[i] = 0;
+        g_pend_kind[i] = kind;
+        if (first && g_round_logs < 400) {
+            g_round_logs++;
+            log(kind == 1 ? "sleep sequence: the audio sources asked to suspend" : "sleep sequence: the audio sources asked to resume");
+        }
+    } else if ((index == sm->res_suspend || index == sm->res_resume) && g_pend_kind[i]) {
+        source_answered(i, t);
+    }
+}
+
+// On the watchdog's thread: answer "true" for source i
+void answer_for(int i) {
+    const SourceMeta *sm = g_pend_meta[i];
+    int kind = g_pend_kind[i], stage = g_pend_stage[i] + 1;
+    void *src = const_cast<void *>(g_sources[i]);
+    if (!sm || !kind || stage > 2) return;
+    long t = now_ms();
+    char m[200];
+    snprintf(m, sizeof m, "sleep sequence: source %d (%s) has not answered the %s in %ld ms: answered for it %s", i, class_name(src),
+             kind == 1 ? "suspend" : "resume", t - g_pend_since[i], stage == 1 ? "on its thread" : "directly");
+    log(m);
+    g_pend_stage[i] = stage;
+    bool yes = true;
+    if (stage == 1) {
+        g_pend_due[i] = t + kDirectAfterMs;
+        InvokeFn invoke = (InvokeFn)sym("_ZN11QMetaObject12invokeMethodEP7QObjectPKcN2Qt14ConnectionTypeE22QGenericReturnArgument16QGenericArgumentS7_S7_S7_S7_S7_S7_S7_S7_S7_");
+        bool ok = invoke && invoke(src, kind == 1 ? "resSuspend" : "resResume", kQueuedConnection, 0, 0, &yes, (void *)"bool",
+                                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (!ok) { log("sleep sequence: the queued answer was refused by Qt"); g_pend_due[i] = t; }
+        return;
+    }
+    // (the real activate: this wrapper does not see it, so the answer is noted here)
+    source_answered(i, t);
+    void *args[2] = {nullptr, &yes};
+    g_activate(src, sm->meta, kind == 1 ? sm->res_suspend : sm->res_resume, args);
+}
+
+void answer_resumes_soon() {
+    long due = now_ms() + kHeldBackAnswerMs;
+    for (int i = 0; i < g_nsources; i++)
+        if (g_pend_kind[i] == 2 && g_pend_stage[i] == 0 && g_pend_due[i] > due) g_pend_due[i] = due;
+}
+
+void *watch(void *) {
+    for (;;) {
+        bool waiting = false;
+        long t = now_ms();
+        for (int i = 0; i < g_nsources; i++) {
+            if (!g_pend_kind[i]) continue;
+            waiting = true;
+            if (t >= g_pend_due[i] && g_pend_stage[i] < 2) answer_for(i);
+        }
+        usleep(waiting ? 200000 : 1000000);
+    }
+}
+
+// ---- Qt's messages (r45) -----------------------------------------------------------------------
+// The app's stderr is /dev/null, so a QML file of Patchman's that fails to load says nothing (the
+// card emulator's splash, 2026-12-03). Sony's app installs its own message handler; the hook's
+// qInstallMessageHandler (below) puts this one in front of it: the messages that name Patchman's
+// files (/sony-peq/) and those Patchman's QML logs ("patchman: ..."), 300 at most, go to
+// /tmp/patchman-app/qt.log, each with the time; every message then goes on to Sony's handler.
+typedef void (*MsgHandler)(int, const void *, const void *);
+const char *const kQtLog = "/tmp/patchman-app/qt.log";
+MsgHandler volatile g_sony_handler;
+unsigned g_qt_logs;
+
+void qt_message(int type, const void *context, const void *message) {
+    // a QString is a pointer to its QArrayData: ref, size, alloc, offset (32-bit), UTF-16 at d + offset
+    const char *d = message ? *(const char *const *)message : nullptr;
+    if (d && g_qt_logs < 300) {
+        int size = *(const int *)(d + 4);
+        long offset = *(const long *)(d + 12);
+        const unsigned short *u = (const unsigned short *)(d + offset);
+        char text[360];
+        int n = 0;
+        for (int i = 0; i < size && n < (int)sizeof text - 4; i++) {
+            unsigned c = u[i];
+            if (c < 0x80) text[n++] = c == '\n' ? ' ' : (char)c;
+            else if (c < 0x800) { text[n++] = (char)(0xc0 | c >> 6); text[n++] = (char)(0x80 | (c & 0x3f)); }
+            else { text[n++] = (char)(0xe0 | c >> 12); text[n++] = (char)(0x80 | ((c >> 6) & 0x3f)); text[n++] = (char)(0x80 | (c & 0x3f)); }
+        }
+        text[n] = 0;
+        if (strstr(text, "/sony-peq/") || !strncmp(text, "patchman:", 9)) {
+            g_qt_logs++;
+            char line[420];
+            long ms = now_ms();
+            snprintf(line, sizeof line, "[%5ld.%03ld] %s%s\n", ms / 1000, ms % 1000, type == 0 ? "" : type == 1 ? "warning: " : "error: ", text);
+            put(kQtLog, line, O_APPEND);
+        }
+    }
+    MsgHandler sony = g_sony_handler;
+    if (sony) sony(type, context, message);
+}
+
 // ---- commands ---------------------------------------------------------------------------------
 
 void handle(const char *line) {
@@ -642,9 +860,11 @@ __attribute__((constructor)) void init() {
     g_activate = (ActivateFn)dlsym(RTLD_NEXT, "_ZN11QMetaObject8activateEP7QObjectPKS_iPPv");
     mkdir(kDir, 0770);
     unlink(kLog);
+    unlink(kQtLog);  // r45
     log("loaded");
     unsigned long t;
     if (pthread_create(&t, nullptr, serve, nullptr) == 0) pthread_detach(t);
+    if (pthread_create(&t, nullptr, watch, nullptr) == 0) pthread_detach(t);  // r45
 }
 
 }  // namespace
@@ -677,6 +897,18 @@ extern "C" void _ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE(void *res
             char m[64];
             snprintf(m, sizeof m, "player %d found", g_nfacades - 1);
             log(m);
+        } else if (!strcmp(signal, "2resSuspend(bool)") && method && !strcmp(method, "1onResSuspend(bool)") &&
+                   g_nsources < kMaxSources && source_index(sender) < 0) {
+            // r45: an audio source of Sony's sleep sequence (receiver: AudioSourceMgr)
+            if (!g_src_meta) g_src_meta = declaring_meta(sender, "resSuspend(bool)");
+            g_sources[g_nsources] = sender;
+            g_nsources = g_nsources + 1;
+            if (g_nsources <= 2 || g_nsources == kMaxSources) {  // (the first ones, and the last room)
+                char m[96];
+                snprintf(m, sizeof m, "audio source %d found (connection %d)%s", g_nsources - 1, type,
+                         g_src_meta ? "" : ", its signals' class not found");
+                log(m);
+            }
         } else if (!strcmp(signal, "2PowerSaveNotify(PowerSaveTrigger)") && method &&
                    !strcmp(method, "1onPowerSaveNotify(PowerSaveTrigger)")) {
             if (!g_powersave) { g_powersave = receiver; log("PowerSave found"); }
@@ -701,6 +933,10 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
         unmarked[2] = argv[2];
         argv = unmarked;
     }
+    if (sender && g_nsources && (!g_src_meta || meta == g_src_meta)) {  // r45: Sony's sleep sequence
+        int source = source_index(sender);
+        if (source >= 0) on_source_signal(source, meta, index);
+    }
     if (sender && g_nfacades) {
         int facade = facade_index(sender);
         if (facade >= 0 && on_facade_signal(facade, meta, index)) return;  // held back
@@ -714,7 +950,7 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
         sony_vote = *(const int *)argv[1];
         if (sony_vote == kTriggerMusicPlay || sony_vote == kTriggerMusicPause) g_music_votes = g_music_votes + 1;
         if (!g_vote_sender && pthread_self() == g_main) { g_vote_sender = sender; g_vote_meta = meta; g_vote_index = index; }
-        if (g_seen_votes < 40) {
+        if (g_seen_votes < 400) {
             g_seen_votes++;
             char m[80];
             snprintf(m, sizeof m, "PowerSave vote %d%s", sony_vote, pthread_self() == g_main ? "" : " (not the main thread)");
@@ -724,7 +960,11 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
     // r39: the screen's state, as Sony's Display tells it
     if (sender && sender == g_display && argv && argv[1]) {
         if (g_lcd_meta != meta) { g_lcd_index = local_signal(meta, "notifyLcdValidate(bool)"); g_lcd_meta = meta; }
-        if (index == g_lcd_index) g_screen_on = *(const bool *)argv[1] ? 1 : 0;
+        if (index == g_lcd_index) {
+            int on = *(const bool *)argv[1] ? 1 : 0;
+            if (on != g_screen_on) log(on ? "screen: on" : "screen: off");   // (r45)
+            g_screen_on = on;
+        }
     }
     g_activate(sender, meta, index, argv);
     // r39: a volume key with the screen off while the network player has the track: AppSystem's
@@ -740,6 +980,20 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
     }
     if (sony_vote == kTriggerMusicPause && g_vote == kTriggerMusicPlay && g_suspended) g_vote = 0;
     if (pthread_self() == g_main && vote_due()) vote();
+}
+
+// r45: Qt's message handler (see "Qt's messages"): Sony's goes behind the hook's
+extern "C" void *_Z22qInstallMessageHandlerPFv9QtMsgTypeRK18QMessageLogContextRK7QStringE(void *handler) {
+    typedef void *(*Fn)(void *);
+    static Fn real = 0;
+    if (!real) real = (Fn)dlsym(RTLD_NEXT, "_Z22qInstallMessageHandlerPFv9QtMsgTypeRK18QMessageLogContextRK7QStringE");
+    if (!real) return nullptr;
+    if (!g_enabled || handler == (void *)qt_message) return real(handler);
+    void *before = (void *)g_sony_handler;
+    g_sony_handler = (MsgHandler)handler;
+    void *prev = real((void *)qt_message);
+    if (!before) log("Qt's messages: Sony's handler behind the hook's");
+    return prev == (void *)qt_message ? before : prev;
 }
 
 // ---- Sony's audio analyzer (r39) ---------------------------------------------------------------

@@ -1964,6 +1964,27 @@ Item {
             var host = findChild(win, "dialogLayer").item
             var menu = findChild(win, "powerMenuLoader").item
             verify(host !== null && menu !== null)
+            // r45: the card emulator's splash comes with the menu, in Sony's window beside it, and
+            // shows for a read while the menu is hidden
+            var splash = findChild(win, "patchmanNfcSplash")
+            verify(splash !== null, "the splash is loaded with the power menu")
+            verify(!menu.visible)
+            compare(splash.width, 480)
+            compare(splash.height, 800)
+            put("brightness", "120\n")
+            put("splash-state.json", '{"nfc":"emulating","active":"Card","cards":[{"name":"Card","type":"felica"}],"reads":0}')
+            splash.nfcState.stateUrl = dir + "splash-state.json"
+            splash.nfcState.commandUrl = dir + "splash-cmd"
+            splash.nfcState.interval = 50
+            tryCompare(splash, "seen", 0, 3000)
+            put("splash-state.json", '{"nfc":"emulating","active":"Card","cards":[{"name":"Card","type":"felica"}],"reads":1}')
+            tryCompare(splash, "shown", true, 3000)
+            var panel = findChild(splash, "patchmanNfcSplashPanel")
+            tryCompare(panel, "opacity", 1, 1000)
+            verify(panel.visible)
+            var p = panel.mapToItem(win, 0, 0)
+            compare(p.y, 54)
+            splash.dismiss()
             compare(menu.dialog, host)
             compare(menu.width, 480)
             compare(menu.height, 800)
@@ -3004,7 +3025,7 @@ Item {
             tryCompare(np, "y", 0, 2000)
             var names = ["patchmanNetMeter", "patchmanNetSpectrum", "patchmanNetNowJacket", "patchmanNetNowTitle", "patchmanNetNowArtist", "patchmanNetNowAlbum",
                          "patchmanNetNowSeekBar", "patchmanNetPrev", "patchmanNetPlay", "patchmanNetNext", "patchmanNetShuffle",
-                         "patchmanNetRepeat", "patchmanNetNowMessage", "patchmanNetFavoriteNow", "patchmanNetUpNext"]
+                         "patchmanNetRepeat", "patchmanNetNowMessage", "patchmanNetFavoriteNow", "patchmanNetLyricsButton", "patchmanNetUpNext"]
             var shown = function (item) { for (var x = item; x && x !== np; x = x.parent) if (!x.visible) return false; return true }
             var rects = function () {
                 var out = []
@@ -3039,7 +3060,7 @@ Item {
                         verify(!overlap, what + ": " + a.name + " (" + a.y + "+" + a.h + ") overlaps " + b.name + " (" + b.y + "+" + b.h + ")")
                     }
                     // the controls keep their size in every case
-                    if (/Prev|Play$|Next$|Shuffle|Repeat|FavoriteNow|UpNext/.test(a.name)) {
+                    if (/Prev|Play$|Next$|Shuffle|Repeat|FavoriteNow|LyricsButton|UpNext/.test(a.name)) {
                         if (sizes[a.name] === undefined) sizes[a.name] = a.w + "x" + a.h
                         compare(a.w + "x" + a.h, sizes[a.name], what + ": " + a.name)
                     }
@@ -3090,6 +3111,7 @@ Item {
             var dlna = check("DLNA", { st: "playing", src: "url", t: "Love me forever!", a: "Ado", al: "Love me forever!" })
             compare(at(dlna, "patchmanNetNowJacket").w, 330)
             verify(at(dlna, "patchmanNetFavoriteNow") === null)
+            verify(at(dlna, "patchmanNetLyricsButton") === null)   // r45
         }
 
         // r41: Options ▸ Change Playback Screen ▸ Spectrum Analyzer: Sony's SpectrumAnalyzer (here its
@@ -3832,6 +3854,47 @@ Item {
 
         // r42 (owner): the queue's songs are kept without a switch: Up next has Autoplay alone under its
         // title (the first r42 builds had "Keep the queue's songs" under it), and nothing to netplayd
+        // r45 (owner: "If unsupported format supplied, show dialog mentioning that on Walkman
+        // screen"): Sony's OK dialog (kMid0017) once for each song netplayd could not play for its
+        // format, named; not for what was counted before the page first read the state, nor after
+        // netplayd started again with its own count
+        function test_75_unplayable_format_dialog() {
+            put("state.json", stateJson({ st: "stopped", run: "100-1", unplayableSeq: 2, unplayable: "WMA" }))
+            var sony = Qt.createQmlObject('import QtQuick 2.3; QtObject { signal dialogOpen(); signal closed(); signal accepted(); signal rejected(); signal dialogInitialize(); '
+                                          + 'property var opened: []; '
+                                          + 'function open(name, top, bottom, interval) { opened = opened.concat([name + "|" + top + "|" + bottom]); return "OkDialog" } }', root)
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("nfcstub/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: sony })
+            leftovers = [h, sony]
+            h.netState.dir = dir
+            tryCompare(h.netState, "run", "100-1", 3000)
+            wait(300)
+            compare(sony.opened.length, 0, "a count from before the page read it: " + sony.opened)
+            put("state.json", stateJson({ st: "error", src: "url", run: "100-1", unplayableSeq: 3, unplayable: "Dolby Digital Plus (E-AC-3)",
+                                          msg: "Can't play Dolby Digital Plus (E-AC-3) audio" }))
+            tryVerify(function () { return sony.opened.length === 1 }, 3000, "dialogs: " + sony.opened)
+            compare(sony.opened[0], "kMid0017||This song can't be played: Dolby Digital Plus (E-AC-3) audio is not supported.")
+            put("state.json", stateJson({ st: "error", src: "url", run: "100-1", unplayableSeq: 3, unplayable: "Dolby Digital Plus (E-AC-3)", pos: 0 }))
+            wait(300)
+            compare(sony.opened.length, 1, "once for each song")
+            put("state.json", stateJson({ st: "error", src: "url", run: "100-1", unplayableSeq: 4, unplayable: "" }))
+            tryVerify(function () { return sony.opened.length === 2 }, 3000, "dialogs: " + sony.opened)
+            compare(sony.opened[1], "kMid0017||This song can't be played: its format is not supported.")
+            put("state.json", stateJson({ st: "error", src: "url", run: "100-1", unplayableSeq: 5, unplayable: "DRM-protected" }))
+            tryVerify(function () { return sony.opened.length === 3 }, 3000, "dialogs: " + sony.opened)
+            compare(sony.opened[2], "kMid0017||This song can't be played: it is DRM-protected.")
+            // netplayd started again: its count from 0; what it counted before the page saw it is not shown
+            put("state.json", stateJson({ st: "error", src: "url", run: "200-1", unplayableSeq: 1, unplayable: "APE" }))
+            tryCompare(h.netState, "run", "200-1", 3000)
+            wait(300)
+            compare(sony.opened.length, 3)
+            put("state.json", stateJson({ st: "error", src: "url", run: "200-1", unplayableSeq: 2, unplayable: "APE" }))
+            tryVerify(function () { return sony.opened.length === 4 }, 3000, "dialogs: " + sony.opened)
+            compare(sony.opened[3], "kMid0017||This song can't be played: APE audio is not supported.")
+            // and the message under the song, translated as netplayd's text is
+            compare(NetText.tm("Can't play Dolby Digital Plus (E-AC-3) audio"), "Can't play Dolby Digital Plus (E-AC-3) audio")
+        }
+
         function test_71_up_next_no_cache_switch() {
             clearCmds()
             put("state.json", stateJson({ st: "playing", src: "yt", autoplay: true, idx: 0, qlen: 1 }))
@@ -4034,6 +4097,301 @@ Item {
             tryCompare(mark, "visible", true, 3000)
             put("state.json", stateJson({ st: "playing", src: "yt", buffering: false }))
             tryCompare(mark, "visible", false, 3000)
+        }
+
+        // r45 (owner: "adding lyrics function for YouTube Music player UI (add Lyrics button between
+        // add to favorite and Up Next)"): made-up lyrics (never a real song's) in netplayd's
+        // lyrics.json. Netplayd is asked only when Lyrics opens; the answer to that ask (its id) is
+        // shown as plain text with its source; Back closes it first; opened again on the same song,
+        // nothing is asked
+        function test_77_lyrics_between_favorites_and_up_next() {
+            clearCmds()
+            put("lyrics.json", "")
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0 }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net, y: 54 })   // (under the status bar, as NetHome places it)
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var np = findChild(p, "patchmanNetNowPlaying")
+            tryCompare(np, "y", 0, 2000)
+            var fav = findChild(np, "patchmanNetFavoriteNow"), btn = findChild(np, "patchmanNetLyricsButton"), up = findChild(np, "patchmanNetUpNext")
+            verify(fav && btn && up)
+            compare(btn.text, "Lyrics")
+            // in one row, Lyrics between the two, all on the screen and apart
+            var at = function (it) { var g = it.mapToItem(root, 0, 0); return { x: g.x, y: g.y, r: g.x + it.width } }
+            var f = at(fav), l = at(btn), u = at(up)
+            compare(f.y, l.y)
+            compare(l.y, u.y)
+            verify(f.x >= 0 && f.r < l.x && l.r < u.x && u.r <= 480, f.x + "-" + f.r + " " + l.x + "-" + l.r + " " + u.x + "-" + u.r)
+            compare(fav.width, 212)
+            compare(btn.width, 100)
+            compare(up.width, 132)
+            var view = findChild(np, "patchmanNetLyrics")
+            verify(!view.open && !view.visible)
+            wait(400)
+            verify(net.lyricsWait === null)
+            for (var i = 0; i < 8; i++) verify(!cmd(i) || cmd(i).indexOf("lyrics\n") !== 0, "not asked before Lyrics opens")
+            btn.clicked()
+            verify(view.open)
+            var message = findChild(view, "patchmanNetLyricsMessage")
+            compare(message.text, "Loading…")
+            var id = net.lyricsWait.id
+            tryVerify(function () { return sent("lyrics\n" + id + "\n") }, 3000)
+            // netplayd's "loading", then another ask's answer: still loading
+            put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "loading" }))
+            wait(400)
+            put("lyrics.json", JSON.stringify({ id: "l1x0", v: "vidZ", st: "ok", text: "Not this one", source: "" }))
+            wait(400)
+            compare(message.text, "Loading…")
+            verify(!findChild(view, "patchmanNetLyricsList").visible)
+            // the answer: the words as plain text (markup shows as it is), then the source
+            var words = "Paper lanterns on the water\nCounting ferries till the morning\n\n<b>Hum</b> the tune & keep it\n\nPaper lanterns on the water"
+            put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "ok", text: words, source: "Source: Musixmatch" }))
+            tryVerify(function () { return view.found }, 3000)
+            var text = findChild(view, "patchmanNetLyricsText"), source = findChild(view, "patchmanNetLyricsSource")
+            compare(text.text, words)
+            compare(text.textFormat, Text.PlainText)
+            compare(source.text, "Source: Musixmatch")
+            verify(source.visible)
+            compare(findChild(view, "patchmanNetLyricsSong").text, "Song A \u2014 Artist A")
+            verify(findChild(view, "patchmanNetLyricsList").visible)
+            verify(!findChild(view, "patchmanNetLyricsStatus").visible)
+            verify(!view.timed && !findChild(view, "patchmanNetLyricsLines").visible, "untimed: one text")
+            verify(net.lyricsWait === null, "no more reading once answered")
+            compare(findChild(view, "patchmanNetLyricsTitle").titleText, "Lyrics")
+            // (the Column lays out before the next frame)
+            tryCompare(view, "x", 0, 2000)
+            wait(50)
+            verify(source.mapToItem(root, 0, 0).y >= text.mapToItem(root, 0, 0).y + text.height - 1, "the source under the words")
+            // Back: Lyrics closes first, then Now Playing
+            verify(!p.back())
+            verify(!view.open)
+            verify(p.showNow)
+            tryCompare(view, "visible", false, 2000)
+            // opened again on the same song: the words at once, netplayd not asked
+            clearCmds()
+            btn.clicked()
+            verify(view.open && view.found)
+            wait(400)
+            verify(net.lyricsWait === null)
+            for (i = 0; i < 8; i++) verify(!cmd(i) || cmd(i).indexOf("lyrics\n") !== 0, "asked again")
+            verify(!p.back())
+            verify(!view.open)
+            verify(!p.back())
+            verify(!p.showNow)
+        }
+
+        // r45: no lyrics for the song, the song changing while Lyrics is open (asked again), no
+        // answer from YouTube (Try again), and closing while it loads (the page stops reading); in
+        // Japanese, the button and the messages
+        function test_78_lyrics_none_song_change_and_error() {
+            Tr.force("ja")
+            clearCmds()
+            put("lyrics.json", "")
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, net: true }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var btn = findChild(p, "patchmanNetLyricsButton"), view = findChild(p, "patchmanNetLyrics")
+            compare(btn.text, "歌詞")
+            compare(findChild(view, "patchmanNetLyricsTitle").titleText, "歌詞")
+            btn.clicked()
+            var message = findChild(view, "patchmanNetLyricsMessage"), again = findChild(view, "patchmanNetLyricsTryAgain")
+            compare(message.text, "読み込み中…")
+            var id = net.lyricsWait.id
+            put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "none" }))
+            tryCompare(message, "text", "この曲の歌詞はありません。", 3000)
+            verify(!again.visible)
+            verify(!findChild(view, "patchmanNetLyricsList").visible)
+            verify(findChild(view, "patchmanNetLyricsStatus").visible)
+            // the next song while Lyrics is open: its lyrics are asked for
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song B", a: "Artist B", idx: 1, net: true }))
+            tryVerify(function () { return net.lyricsWait && net.lyricsWait.id !== id }, 3000)
+            compare(message.text, "読み込み中…")
+            var id2 = net.lyricsWait.id
+            tryVerify(function () { return sent("lyrics\n" + id2 + "\n") }, 3000)
+            // YouTube did not answer: said, with Try again, which asks again
+            put("lyrics.json", JSON.stringify({ id: id2, v: "vidB", st: "error" }))
+            tryCompare(message, "text", "YouTube Music から応答がありません。", 3000)
+            verify(again.visible)
+            compare(again.text, "再試行")
+            again.clicked()
+            compare(message.text, "読み込み中…")
+            var id3 = net.lyricsWait.id
+            verify(id3 !== id2)
+            put("lyrics.json", JSON.stringify({ id: id3, v: "vidB", st: "ok", text: "歌のない夜に\n灯りをひとつ", source: "出典: Musixmatch" }))
+            tryVerify(function () { return view.found }, 3000)
+            compare(findChild(view, "patchmanNetLyricsText").text, "歌のない夜に\n灯りをひとつ")
+            compare(findChild(view, "patchmanNetLyricsSource").text, "出典: Musixmatch")
+            // closed, then another song: nothing asked until Lyrics opens again; closing while it
+            // loads stops the reading
+            verify(!p.back())
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song C", a: "Artist C", idx: 2, net: true }))
+            tryCompare(net, "title", "Song C", 3000)
+            wait(300)
+            verify(net.lyricsWait === null, "not asked while closed")
+            btn.clicked()
+            verify(net.lyricsWait !== null, "asked for song C on opening")
+            verify(!p.back())
+            verify(net.lyricsWait === null, "closing stops the reading")
+            Tr.force("zh_TW")
+            compare(NetText.t("Lyrics"), "歌詞")
+            compare(NetText.t("No lyrics for this song."), "這首歌曲沒有歌詞。")
+            Tr.force("")
+            compare(NetText.t("Lyrics"), "Lyrics")
+        }
+
+        // r45 (owner: "Try to implement time-synced lyrics"): made-up timed lines, one a second
+        // (some long enough to wrap), as netplayd writes them ("lines": [[ms, "words"], …])
+        function timedLines(n) {
+            var l = []
+            for (var i = 0; i < n; i++)
+                l.push([i * 1000, "Harbour line " + i + (i % 7 === 3 ? ", where the ferries turn and the lanterns keep on burning" : "")])
+            return l
+        }
+        function openTimed(lines, extra) {
+            function putState(o) { var text = stateJson(o); while (text.length < 700) text += " "; put("state.json", text) }
+            // (a page opened before in the same test goes first)
+            for (var j = 0; j < leftovers.length; j++) leftovers[j].destroy()
+            leftovers = []
+            wait(50)
+            clearCmds()
+            put("lyrics.json", "")
+            var o = { st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 0 }
+            for (var k in extra) o[k] = extra[k]
+            putState(o)
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var view = findChild(p, "patchmanNetLyrics")
+            findChild(p, "patchmanNetLyricsButton").clicked()
+            var id = net.lyricsWait.id
+            put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "ok", source: "Source: Musixmatch", lines: lines,
+                                                text: lines.map(function (l) { return l[1] }).join("\n") }))
+            tryVerify(function () { return view.timed }, 3000)
+            tryCompare(view, "x", 0, 2000)
+            var items = findAll(view, "patchmanNetLyricsLine")
+            return { net: net, p: p, view: view, flick: findChild(view, "patchmanNetLyricsList"), putState: putState,
+                     line: function (i) { for (var k = 0; k < items.length; k++) if (items[k].text === lines[i][1]) return items[k]; return null },
+                     count: items.length }
+        }
+        // the line being sung a little above the middle of the words' area
+        function placed(t, i) {
+            var it = t.line(i), c = it.mapToItem(t.flick, 0, it.height / 2).y
+            return Math.abs(c - t.flick.height * 0.4) < 3
+        }
+
+        // r45 (timed): each line a text of its own, the one being sung white and the others Sony's L3;
+        // followed with the clock between netplayd's readings and from each reading; still while
+        // paused; scrolled to keep the line a little above the middle; a finger moving the words
+        // stops that until about 4 s after they stop
+        function test_79_timed_lyrics_follow_the_song() {
+            var lines = timedLines(40)
+            var t = openTimed(lines, {})
+            var view = t.view, flick = t.flick
+            compare(t.count, 40)
+            verify(findChild(view, "patchmanNetLyricsLines").visible)
+            verify(!findChild(view, "patchmanNetLyricsText").visible)
+            compare(findChild(view, "patchmanNetLyricsText").text, "")
+            compare(findChild(view, "patchmanNetLyricsSource").text, "Source: Musixmatch")
+            // at the start: the first line, white; the others grey
+            tryCompare(view, "current", 0, 2000)
+            compare(String(t.line(0).color), "#ffffff")
+            compare(String(t.line(1).color), "#646464")
+            compare(flick.contentY, 0)
+            // no reading for two seconds: the clock runs it on
+            tryCompare(view, "current", 1, 2500)
+            tryCompare(view, "current", 2, 2500)
+            compare(String(t.line(2).color), "#ffffff")
+            compare(String(t.line(1).color), "#646464")
+            compare(String(t.line(0).color), "#646464")
+            // a reading: from it; the line scrolled to a little above the middle
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 20.0 })
+            tryCompare(view, "current", 20, 3000)
+            tryVerify(function () { return placed(t, 20) }, 2000)
+            verify(flick.contentY > 0)
+            // paused: it stays on the paused reading's line
+            t.putState({ st: "paused", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 25.5 })
+            tryCompare(view, "current", 25, 3000)
+            wait(1500)
+            compare(view.current, 25)
+            // playing again; a finger flicks the words: they stay where it left them while the lines
+            // go on, then follow again
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 26.0 })
+            tryCompare(view, "running", true, 3000)
+            tryVerify(function () { return placed(t, view.current) }, 2000)
+            flick.flick(0, 3000)
+            tryVerify(function () { return view.held }, 1000)
+            tryVerify(function () { return !flick.moving }, 5000)
+            var y = flick.contentY
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 30.0 })
+            tryCompare(view, "current", 30, 3000)
+            wait(500)
+            compare(flick.contentY, y, "not followed while held")
+            tryVerify(function () { return !view.held }, 6000)
+            tryVerify(function () { return placed(t, view.current) }, 2000)
+            // before the first line's time (an intro): no line, the top
+            var late = timedLines(10).map(function (l) { return [l[0] + 60000, l[1]] })
+            var u = openTimed(late, { pos: 3 })
+            tryCompare(u.view, "current", -1, 1000)
+            wait(300)
+            compare(u.view.current, -1)
+            compare(String(u.line(0).color), "#646464")
+            compare(u.flick.contentY, 0)
+        }
+
+        // r45 (timed): a tap on a line plays the song from its start (netplayd's seek, to the
+        // hundredth), the line at once; readings from before the seek are not taken; paused too;
+        // a song change asks again; opened mid-song it starts on the line being sung
+        function test_80_timed_lyrics_tap_to_seek() {
+            var lines = timedLines(40)
+            var t = openTimed(lines, { pos: 0 })
+            var view = t.view, flick = t.flick, net = t.net
+            tryCompare(view, "current", 0, 2000)
+            tryVerify(function () { return t.line(5).y > 0 }, 2000)
+            clearCmds()
+            var it = t.line(5), c = it.mapToItem(flick, 220, it.height / 2)
+            mouseClick(flick, c.x, c.y)
+            tryVerify(function () { return sent("seek\n5.00\n") }, 3000)
+            compare(view.current, 5)
+            compare(String(t.line(5).color), "#ffffff")
+            // a reading from before the seek: not taken; the seek's own: taken
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 1.2 })
+            wait(700)
+            compare(view.current, 5)
+            t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 5.4 })
+            tryCompare(view, "current", 6, 2500)
+            // paused: a tap plays from the line too (netplayd seeks the paused song), the line at once
+            t.putState({ st: "paused", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 6.5 })
+            tryCompare(view, "running", false, 3000)
+            tryCompare(view, "current", 6, 2000)
+            clearCmds()
+            it = t.line(8)
+            c = it.mapToItem(flick, 220, it.height / 2)
+            mouseClick(flick, c.x, c.y)
+            tryVerify(function () { return sent("seek\n8.00\n") }, 3000)
+            compare(view.current, 8)
+            wait(1200)
+            compare(view.current, 8)
+            // a tap on the song's name above the lines: nothing
+            clearCmds()
+            mouseClick(flick, 240, 20)
+            wait(400)
+            for (var i = 0; i < 8; i++) verify(!cmd(i) || cmd(i).indexOf("seek") !== 0, "no seek")
+            // the next song: asked again, no line
+            t.putState({ st: "playing", src: "yt", t: "Song B", a: "Artist B", idx: 1, pos: 0 })
+            tryVerify(function () { return !view.timed }, 3000)
+            compare(view.current, -1)
+            compare(findChild(view, "patchmanNetLyricsMessage").text, "Loading…")
+            // opened mid-song: on the line being sung, placed at once
+            var m = openTimed(lines, { pos: 31.5 })
+            tryCompare(m.view, "current", 31, 2000)
+            tryVerify(function () { return placed(m, 31) }, 1000)
         }
     }
 }

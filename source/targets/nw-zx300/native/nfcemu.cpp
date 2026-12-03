@@ -90,6 +90,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #define NFCEMU_RTLD_DEFAULT RTLD_DEFAULT
 #else
@@ -113,6 +114,7 @@ int inotify_init1(int);
 int inotify_add_watch(int, const char *, unsigned);
 struct pollfd { int fd; short events, revents; };
 int poll(struct pollfd *, unsigned long, int);
+int clock_gettime(int, void *);   // r45 (the reads' count)
 }
 #define NFCEMU_RTLD_DEFAULT ((void *)0)    // glibc's RTLD_DEFAULT
 #define RTLD_NOW 2
@@ -217,6 +219,17 @@ const char kWakeName[] = "patchman-nfc";
 const char kReadReq[] = NFCEMU_UI_DIR "/read";          // r43: "seq=N": read the next card held to the N mark
 const char kReadOut[] = NFCEMU_SHIM_DIR "/read";        // what was read (seq, state, idm, pmm, system, spad0, idblock)
 const char kReadTmp[] = NFCEMU_SHIM_DIR "/.read.tmp";
+// r45 (owner: a splash on the Walkman when another reader reads the card): how many times a reader
+// has read the emulated card since NfcService started, for the helper (state.json "reads"): a read
+// is a run of answered commands, a new one after kReadGapMs without any
+const char kReads[] = NFCEMU_SHIM_DIR "/reads";
+const char kReadsTmp[] = NFCEMU_SHIM_DIR "/.reads.tmp";
+#ifndef NFCEMU_READ_GAP_MS
+#define NFCEMU_READ_GAP_MS 2000
+#endif
+const long kReadGapMs = NFCEMU_READ_GAP_MS;
+long g_last_answer_ms = -1;        // NFA thread only
+int g_reads = 0;                   // NFA thread only
 const int kMaxAnswer = 251;        // bytes, the length byte included (the longest seen to arrive)
 
 // glibc's PTHREAD_MUTEX_INITIALIZER is all zeros; 40 bytes covers its 24-byte pthread_mutex_t.
@@ -306,6 +319,40 @@ void set_status(bool nfc_on, const char *card_idm, const char *error) {
 
 }  // namespace
 
+namespace {
+long mono_ms() {
+#ifdef NFCEMU_HOST_TEST
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#else
+    long ts[2] = {0, 0};  // struct timespec on 32-bit Android: tv_sec, tv_nsec
+    clock_gettime(1 /* CLOCK_MONOTONIC */, ts);
+    return ts[0] * 1000 + ts[1] / 1000000;
+#endif
+}
+// r45: an answer sent: a new read when the last answer was kReadGapMs or more ago (the count's file
+// rewritten then, through a rename; nothing written for the answers within a read)
+void answered() {
+    long now = mono_ms();
+    bool fresh = g_last_answer_ms < 0 || now - g_last_answer_ms >= kReadGapMs;
+    g_last_answer_ms = now;
+    if (!fresh) return;
+    g_reads++;
+    char b[16], d[12];
+    int k = 0, v = g_reads;
+    do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 11);
+    int n = 0;
+    while (k) b[n++] = d[--k];
+    b[n++] = '\n';
+    int fd = open(kReadsTmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    bool ok = n > 0 && write(fd, b, (size_t)n) == n;
+    close(fd);
+    if (ok) rename(kReadsTmp, kReads);
+}
+}  // namespace
+
 // The NFA connection callback for our entry, on the NFA thread.
 extern "C" void nfcemu_cback(uint8_t event, void *data) {
     if (!data) return;
@@ -352,6 +399,7 @@ extern "C" void nfcemu_cback(uint8_t event, void *data) {
     if (answer && p_send_raw) {
         tNFA_STATUS st = p_send_raw(resp, (uint16_t)rl, 0);
         if (big || st != 0) note("answered %s%d bytes", st != 0 ? "(NOT SENT) " : "", rl);
+        if (st == 0) answered();
     } else if (big) {
         note("big frame: no answer%s", "", 0);
     }

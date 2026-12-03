@@ -23,6 +23,9 @@ def fixture(text):
                      # r43: Add a card's radio dots and Sony's keyboard popup (not in the fixture: the test
                      # sets the fields as the popup's OK does)
                      ('"qrc:/btn_radio_"', '"images/btn_radio_"'),
+                     # r45: the splash's pressed Back image (Sony's)
+                     ('"qrc:/btn_navi_back_pressed.png"', '"../images/list_pressed.png"'),
+                     ('"file:///sys/class/leds/lcd-backlight/brightness"', 'Qt.resolvedUrl("../state/brightness")'),
                      ('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
                      # the helper's files: the fixture's state/ folder from the start (the panel sends
                      # `refresh` as it loads, before the test could point it anywhere)

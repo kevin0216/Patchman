@@ -1,7 +1,7 @@
 // Patchman NW-ZX300 port (r43): the card emulator's helper. The emulation itself runs inside Sony's
 // NfcService (nfcemu.cpp, preload/NfcService.so); this program is everything around it.
 //
-//     pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR [RUNTIME-DIR]]]]   the bridge, started by the launcher (one per boot)
+//     pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR [RUNTIME-DIR [BACKLIGHT [KEY-DEVICE [MASS-STORAGE [APP-DIR]]]]]]]]   the bridge, started by the launcher (one per boot)
 //     pmnfc card <CARD-FILE>                        check a card file: the card it describes
 //     pmnfc felica <CARD-FILE> <FRAME-HEX>...       answer FeliCa frames in turn as that card would
 //     pmnfc selftest                                a quick proof the engine works on this build
@@ -24,6 +24,22 @@
 // RUNTIME-DIR/nfcemu-screen-off (/data/sony-peq/runtime by default: kept across restarts), which the
 // shim looks at when Sony's service stops NFC as the screen goes off, `screen-off off` deletes it;
 // state.json "screenOff" says whether it is there.
+//
+// A read with the screen off (r45, owner: "card emulator scanned screen, when screen is off, wake it
+// up and show that screen", "only when keep emulating while screen is off is enabled"): when the
+// shim's count of reads by other readers (SHIM-DIR/reads) goes up while RUNTIME-DIR/nfcemu-screen-off
+// is there and the backlight (BACKLIGHT, /sys/class/leds/lcd-backlight/brightness) is 0, serve
+// presses the power button once (a press and its release written to its input device, KEY-DEVICE: by
+// default the one named mtk-kpd, MediaTek's keypad driver, event0 on the ZX300, as its driver reports one), which wakes the screen as the button does; the
+// card emulator's splash (ui/nfc/NfcSplash.qml) waits for the screen and shows the read. Never with
+// the screen on, where the press would turn it off; a count from before serve started wakes nothing.
+//
+// USB mass storage (r45, owner: "stop NFC Emulation when Mass Storage is on"): while the kernel's USB
+// gadget shares a disk with a computer (MASS-STORAGE: by default the Walkman's LUN files, LUN 0 its
+// storage, 1 its SD card), the emulated card stops (state.json's message "Stopped for USB mass
+// storage") and `emulate` starts none. What wakes serve for it is the app hook's state in APP-DIR
+// (/tmp/patchman-app/state, renamed into place as the app changes Sony's function: "func 6" is its
+// mass storage mode); while a card is on in that mode the LUNs are looked at once a second.
 //
 // Reading a card (r43, owner's request: Add a card's Read from a card): `read` asks the shim to read
 // the next card held to the N mark (UI-DIR/read, "seq=N"); the shim answers in SHIM-DIR/read (state,
@@ -62,6 +78,7 @@ int unlink(const char *);
 int mkdir(const char *, unsigned);
 int chmod(const char *, unsigned);
 int dprintf(int, const char *, ...);
+int usleep(unsigned);                   // r45 (the power button's press and release)
 size_t strlen(const char *);
 int strcmp(const char *, const char *);
 int strncmp(const char *, const char *, size_t);
@@ -93,6 +110,7 @@ extern "C" __attribute__((naked, noreturn)) void _start() {
 #define O_WRONLY 01
 #define O_CREAT 0100
 #define O_TRUNC 01000
+#define O_APPEND 02000
 #define O_NONBLOCK 04000
 #define O_CLOEXEC 02000000
 #define POLLIN 1
@@ -296,6 +314,13 @@ struct Serve {
     const char *card_dir, *ui_dir, *shim_dir, *runtime_dir;
     char state_path[200], active_path[200], status_path[200];
     char screen_off_path[200];           // r45: emulation with the screen off (the shim reads it)
+    char reads_path[200];                // r45: the shim's count of reads by other readers
+    const char *backlight, *key_device;  // r45: the screen's backlight, the power button's input device
+    int last_reads;                      // r45: the count serve last saw (-1 before the first)
+    const char *mass_storage;            // r45: a file the kernel fills while USB mass storage is on ("": the Walkman's)
+    const char *app_dir;                 // r45: the hook's folder (its state's "func 6": Sony's mass storage)
+    char app_state[200];
+    bool in_mass_storage;
     Card cards[MAX_CARDS];
     int ncards;
     char active[MAX_NAME + 1];           // the chosen card's name, "" for none
@@ -383,6 +408,7 @@ void stop_card(Serve *sv) {
 }
 
 void emulate(Serve *sv, const char *name) {
+    if (sv->in_mass_storage) { copy_str(sv->message, "Stopped for USB mass storage", sizeof sv->message); return; }   // r45
     scan_cards(sv);
     const Card *c = 0;
     for (int i = 0; i < sv->ncards; i++)
@@ -647,6 +673,82 @@ void read_commands(Serve *sv) {
     }
 }
 
+// r45: the shim's count of reads by other readers (0 before the first)
+int reads_count(const Serve *sv) {
+    char r[16];
+    int v = 0;
+    if (read_text(sv->reads_path, r, sizeof r) > 0)
+        for (int i = 0; i < 9 && r[i] >= '0' && r[i] <= '9'; i++) v = v * 10 + (r[i] - '0');
+    return v;
+}
+
+// r45: a new read: with the screen off and emulation with the screen off on, the power button's
+// press and release (struct input_event: the time, which the kernel sets itself, then type, code,
+// value; EV_KEY 1, KEY_POWER 116, EV_SYN 0)
+struct KeyEvent { long sec, usec; unsigned short type, code; int value; };
+void wake_for_read(const Serve *sv) {
+    char b[8];
+    if (read_text(sv->screen_off_path, b, sizeof b) < 0) return;            // the option is off
+    int n = read_text(sv->backlight, b, sizeof b);
+    if (n <= 0 || b[0] != '0' || (b[1] >= '0' && b[1] <= '9')) return;     // lit (or not known)
+    int fd = open(sv->key_device, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (fd < 0) { dprintf(1, "pmnfc: a read with the screen off: cannot open %s\n", sv->key_device); return; }
+    KeyEvent e[2];
+    for (int k = 0; k < 2; k++) { e[k].sec = 0; e[k].usec = 0; }
+    e[0].type = 1; e[0].code = 116; e[0].value = 1;
+    e[1].type = 0; e[1].code = 0; e[1].value = 0;
+    bool ok = write(fd, e, sizeof e) == (int)sizeof e;
+    usleep(60000);
+    e[0].value = 0;
+    ok = write(fd, e, sizeof e) == (int)sizeof e && ok;
+    close(fd);
+    dprintf(1, "pmnfc: a read with the screen off: %s\n", ok ? "the screen woken" : "the press was refused");
+}
+
+// r45 (owner: "stop NFC Emulation when Mass Storage is on"): Sony's USB mass storage is on when the
+// kernel's USB gadget shares a disk with the computer (a LUN's file names it; the Walkman's storage
+// and its SD card are LUNs 0 and 1). The app's own mode for it (FuncMode 6, Initial: the hook's state
+// says "func 6") is what wakes serve (its folder is watched); the LUN files say whether it is on.
+bool mass_storage_on(const Serve *sv) {
+    static const char *const luns[] = {"/sys/class/android_usb/android0/f_mass_storage/lun/file",
+                                       "/sys/class/android_usb/android0/f_mass_storage/lun1/file"};
+    char b[8];
+    if (sv->mass_storage[0]) return read_text(sv->mass_storage, b, sizeof b) > 0 && b[0] != '\n';
+    for (int i = 0; i < 2; i++)
+        if (read_text(luns[i], b, sizeof b) > 0 && b[0] != '\n') return true;
+    return false;
+}
+
+#ifndef PM_HOST
+// the hook's FuncMode (its state's "func N"), -1 when not known (the host build looks every tick)
+int app_func(const Serve *sv) {
+    char s[160];
+    int n = read_text(sv->app_state, s, sizeof s);
+    for (int i = 0; i + 5 < n; i++) {
+        if (s[i] != 'f' || s[i + 1] != 'u' || s[i + 2] != 'n' || s[i + 3] != 'c' || s[i + 4] != ' ') continue;
+        int v = 0, k = i + 5;
+        if (s[k] < '0' || s[k] > '9') return -1;
+        while (k < n && s[k] >= '0' && s[k] <= '9') v = v * 10 + (s[k++] - '0');
+        return v;
+    }
+    return -1;
+}
+#endif
+
+// mass storage on: the emulated card stops (with a message for the page), and none starts meanwhile
+void check_mass_storage(Serve *sv) {
+    bool on = mass_storage_on(sv);
+    if (on != sv->in_mass_storage) {
+        sv->in_mass_storage = on;
+        dprintf(1, "pmnfc: USB mass storage %s\n", on ? "on" : "off");
+    }
+    if (on && sv->active[0]) {
+        stop_card(sv);
+        copy_str(sv->message, "Stopped for USB mass storage", sizeof sv->message);
+        dprintf(1, "pmnfc: USB mass storage is on: the card stopped\n");
+    }
+}
+
 void write_state(Serve *sv) {
     char status[256], nfc[8], card[24], error[32];
     bool have_shim = read_text(sv->status_path, status, sizeof status) >= 0;
@@ -722,6 +824,18 @@ void write_state(Serve *sv) {
         char none[2];
         j.raw(read_text(sv->screen_off_path, none, sizeof none) >= 0 ? ",\"screenOff\":true" : ",\"screenOff\":false");   // r45
     }
+    {
+        // r45 (owner: a splash on the Walkman when another reader reads the card): how many times a
+        // reader has read the emulated card (the shim's count, SHIM-DIR/reads; 0 before the first)
+        int v = reads_count(sv);
+        char d[12], s[12];
+        int k = 0, n = 0;
+        do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 11);
+        while (k) s[n++] = d[--k];
+        s[n] = 0;
+        j.raw(",\"reads\":");
+        j.raw(s);
+    }
 #ifdef PMNFC_PERSONAL
     personal_state_json(j);
 #endif
@@ -761,6 +875,30 @@ int cmd_serve(int argc, char **argv) {
     sv.ui_dir = argc > 3 ? argv[3] : "/tmp/patchman-nfc/ui";
     sv.shim_dir = argc > 4 ? argv[4] : "/tmp/patchman-nfc/shim";
     sv.runtime_dir = argc > 5 ? argv[5] : "/data/sony-peq/runtime";
+    sv.backlight = argc > 6 ? argv[6] : "/sys/class/leds/lcd-backlight/brightness";   // r45
+    sv.mass_storage = argc > 8 ? argv[8] : "";                                       // r45
+    sv.app_dir = argc > 9 ? argv[9] : "/tmp/patchman-app";
+    static char key_device[32] = "/dev/input/event0";
+    if (argc > 7) {
+        sv.key_device = argv[7];
+    } else {
+        // the power button's: the input device MediaTek's keypad driver made (event0 on the ZX300)
+        for (int i = 0; i < 16; i++) {
+            char ev[12] = "event", dir[48], path[64], name[24];
+            int n = 5;
+            if (i >= 10) ev[n++] = '1';
+            ev[n++] = (char)('0' + i % 10);
+            ev[n] = 0;
+            path_join(dir, sizeof dir, "/sys/class/input", ev);
+            path_join(path, sizeof path, dir, "device/name");
+            n = read_text(path, name, sizeof name);
+            if (n >= 7 && !strncmp(name, "mtk-kpd", 7) && (n == 7 || name[7] == '\n')) {
+                path_join(key_device, sizeof key_device, "/dev/input", ev);
+                break;
+            }
+        }
+        sv.key_device = key_device;
+    }
 #ifndef PM_HOST
     if (!first_instance()) { dprintf(1, "pmnfc: serve is already running\n"); return 0; }
 #endif
@@ -769,9 +907,11 @@ int cmd_serve(int argc, char **argv) {
     path_join(sv.state_path, sizeof sv.state_path, sv.ui_dir, "state.json");
     path_join(sv.active_path, sizeof sv.active_path, sv.ui_dir, "active");
     path_join(sv.status_path, sizeof sv.status_path, sv.shim_dir, "status");
+    path_join(sv.reads_path, sizeof sv.reads_path, sv.shim_dir, "reads");
     path_join(sv.read_path, sizeof sv.read_path, sv.ui_dir, "read");
     path_join(sv.read_out_path, sizeof sv.read_out_path, sv.shim_dir, "read");
     path_join(sv.screen_off_path, sizeof sv.screen_off_path, sv.runtime_dir, "nfcemu-screen-off");
+    path_join(sv.app_state, sizeof sv.app_state, sv.app_dir, "state");
     unlink(sv.read_path);                        // (a request left from before is not acted on)
     for (int i = 0; i < 8; i++) {                // commands left from before are not acted on
         char path[220], name[8] = "cmd.0";
@@ -798,7 +938,9 @@ int cmd_serve(int argc, char **argv) {
         }
     }
     dprintf(1, "pmnfc: serving cards from %s (%d), state in %s\n", sv.card_dir, sv.ncards, sv.state_path);
+    check_mass_storage(&sv);
     write_state(&sv);
+    sv.last_reads = reads_count(&sv);
 
 #ifndef PM_HOST
     int in = inotify_init1(O_NONBLOCK | O_CLOEXEC);
@@ -806,22 +948,32 @@ int cmd_serve(int argc, char **argv) {
         inotify_add_watch(in, sv.ui_dir, IN_CLOSE_WRITE | IN_MOVED_TO);
         inotify_add_watch(in, sv.shim_dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE);
     }
+    // r45: the hook's state, renamed into place when the app changes FuncMode (mass storage); its
+    // folder may come after serve (the app makes it), so it is watched once there
+    int app_watch = in >= 0 ? inotify_add_watch(in, sv.app_dir, IN_MOVED_TO) : -1;
 #endif
     for (;;) {
 #ifdef PM_HOST
         usleep(PMNFC_HOST_POLL_MS * 1000);
 #else
         if (in >= 0) {
+            if (app_watch < 0) app_watch = inotify_add_watch(in, sv.app_dir, IN_MOVED_TO);
+            // r45: a card on while the app is in Sony's mass storage mode: the LUNs looked at once a
+            // second (the kernel's files say nothing to inotify) until the card stops
             struct pollfd p = {in, POLLIN, 0};
-            poll(&p, 1, -1);
+            poll(&p, 1, sv.active[0] && app_func(&sv) == 6 ? 1000 : -1);
             char drain[1024];
             while (read(in, drain, sizeof drain) > 0) {}
         } else {
             poll(0, 0, 1000);                    // no inotify: look once a second
         }
 #endif
+        check_mass_storage(&sv);                     // r45
         read_commands(&sv);
         write_state(&sv);
+        int reads = reads_count(&sv);                // r45: a read with the screen off wakes it
+        if (reads > sv.last_reads) wake_for_read(&sv);
+        sv.last_reads = reads;
     }
 }
 
@@ -842,7 +994,7 @@ extern "C" int main(int argc, char **argv, char **)
     else if (personal_main(argc, argv, &rc)) {}
 #endif
     else {
-        dprintf(2, "usage: pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR]]] | card FILE | felica FILE FRAME... | selftest\n");
+        dprintf(2, "usage: pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR [RUNTIME-DIR [BACKLIGHT [KEY-DEVICE [MASS-STORAGE [APP-DIR]]]]]]]] | card FILE | felica FILE FRAME... | selftest\n");
         rc = 1;
     }
 #ifdef PM_HOST

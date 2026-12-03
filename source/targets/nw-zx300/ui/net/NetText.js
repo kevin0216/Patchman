@@ -54,6 +54,9 @@ var T = {
     // r39: Sony's setting rows do not wrap; each language breaks the line itself
     "Similar songs play when\nthe queue ends": ["播放佇列結束後\n播放類似的歌曲", "キューの最後まで再生すると\n似た曲を再生します"],
     "Nothing queued.": ["播放佇列中沒有歌曲。", "キューに曲がありません。"],
+    // r45 (owner: Now Playing's Lyrics, LyricsView.qml; YouTube Music's own word for its tab, 歌詞)
+    "Lyrics": ["歌詞", "歌詞"],
+    "No lyrics for this song.": ["這首歌曲沒有歌詞。", "この曲の歌詞はありません。"],
     // r42: Up next's switch for netplayd's cache of the queue's songs (cache.rs)
     "No favorites yet.": ["我的最愛中還沒有項目。", "お気に入りはまだありません。"],
     // r39: the player options (Sony's Options button on Now Playing); Sony's wording where its own
@@ -131,7 +134,14 @@ var T = {
     "Turn the receiver on to play from a phone or computer over Wi-Fi.": ["開啟接收器後，即可透過 Wi-Fi 從手機或電腦播放。", "レシーバーをオンにすると、Wi-Fi 経由でスマートフォンやパソコンから再生できます。"],
     "Connect to Wi-Fi in Settings ▸ Wi-Fi.": ["請在「設定 ▸ Wi-Fi」中連接 Wi-Fi。", "「設定 ▸ Wi-Fi」で Wi-Fi に接続してください。"],
     "In a DLNA or UPnP app on your phone or computer, choose “%1” as the player. FLAC, ALAC, WAV, MP3, AAC and Ogg Vorbis play; above 48 kHz is converted to 44.1 or 48 kHz.": ["在手機或電腦的 DLNA 或 UPnP 應用程式中，選擇「%1」作為播放器。可播放 FLAC、ALAC、WAV、MP3、AAC 及 Ogg Vorbis；高於 48 kHz 的音訊會轉換為 44.1 或 48 kHz。", "スマートフォンまたはパソコンの DLNA/UPnP アプリで、プレーヤーとして「%1」を選んでください。FLAC、ALAC、WAV、MP3、AAC、Ogg Vorbis を再生できます。48 kHz を超えるものは 44.1 kHz または 48 kHz に変換されます。"],
-    "Now playing": ["正在播放", "再生中"]
+    "Now playing": ["正在播放", "再生中"],
+    // r45 (owner: a song in a format the player does not play shows a dialog): Sony's OK dialog's text
+    // (NetHome checkUnplayable), and netplayd's message under the song
+    "This song can't be played: %1 audio is not supported.": ["無法播放這首歌曲：不支援 %1 音訊。", "この曲は再生できません：%1 の音声には対応していません。"],
+    "This song can't be played: its format is not supported.": ["無法播放這首歌曲：不支援此音訊格式。", "この曲は再生できません：この形式には対応していません。"],
+    "This song can't be played: it is DRM-protected.": ["無法播放這首歌曲：此歌曲受 DRM 保護。", "この曲は再生できません：DRM で保護されています。"],
+    "Can't play DRM-protected audio": ["無法播放受 DRM 保護的音訊", "DRM で保護された音声は再生できません"],
+    "Can't play %1 audio": ["無法播放 %1 音訊", "%1 の音声は再生できません"]
 }
 
 // t("English", args...): the player's own text

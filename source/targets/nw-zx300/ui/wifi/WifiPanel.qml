@@ -101,11 +101,21 @@ Rectangle {
     Component.onDestruction: closeKeyboard()
 
     WifiState { id: wifi; interval: 2000; stateUrl: page.wifiDir + "wifi.json"; commandUrl: page.wifiDir + "cmd" }
-    Component.onCompleted: if (wifi.radioEnabled) wifi.scan()
+    // r45 (owner: "start scan WiFi when going to Wi-Fi settings"): every time the page opens, a scan,
+    // once wifid's state says Wi-Fi is on (at once if it does; when it is turned on here otherwise),
+    // the last scan's list shown meanwhile. (Before, the page scanned only when wifid had no list,
+    // and wifid keeps the last one: opening the page showed the networks of the last scan.)
+    property bool scannedOnOpen: false
+    function scanOnOpen() {
+        if (scannedOnOpen || !wifi.installed || !wifi.radioOn) return
+        scannedOnOpen = true
+        if (!wifi.scanning) wifi.scan()
+    }
+    Component.onCompleted: scanOnOpen()
     Connections {
         target: wifi
-        // Opening the page with Wi-Fi already on lists the networks at once.
-        onInstalledChanged: if (wifi.installed && wifi.radioOn && wifi.networks.length === 0) wifi.scan()
+        onInstalledChanged: page.scanOnOpen()
+        onRadioOnChanged: page.scanOnOpen()
     }
 
     MouseArea { anchors.fill: parent }   // taps never reach Settings underneath

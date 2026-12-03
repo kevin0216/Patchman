@@ -247,6 +247,14 @@ int main(int argc, char **argv) {
     ok(read_spad0(other) == -1, "a command for another IDm gets no answer");
     uint8_t cut[] = {12, 0x06, 0x01, 0x01, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x01, 0x0B};
     ok(reader(cut, sizeof cut) == -1, "a cut-short frame gets no answer");
+    {
+        // r45 (owner: a splash when another reader reads the card): the answered Read was a read by
+        // another reader (shim/reads, for state.json "reads"); the commands right after it, the same read
+        char r[16];
+        read_text(kReads, r, sizeof r);
+        ok(str_eq(r, "1\n"), "a reader's answered command counts one read (shim/reads)");
+        ok(read_spad0(idm) == 29 && read_text(kReads, r, sizeof r) > 0 && str_eq(r, "1\n"), "another command at once: the same read");
+    }
 
     // Only the system code changes, at the end of a file longer than 64 bytes.
     const char *lite2 = "# the owner's card\nname=Lite\ntype=felica\nidm=0101112233445566\nck=00112233445566778899AABBCCDDEEFF\nsystem=0003\n";

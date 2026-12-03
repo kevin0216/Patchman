@@ -614,6 +614,10 @@ fn prefetch_loop(yt: Arc<crate::yt::Client>, sh: Arc<crate::player::Shared>) {
         if signed && !crate::jsc::prefetch_memory_ok() {
             continue;
         }
+        // r45: nothing fetched ahead while YouTube refuses the sign-in (yt.rs set_refused)
+        if signed && yt.refused.load(std::sync::atomic::Ordering::SeqCst) {
+            continue;
+        }
         let stream = if signed { yt.stream_tv(&key) } else { yt.stream(&key) };
         let s = match stream {
             Ok(s) if s.length > 0 => s,

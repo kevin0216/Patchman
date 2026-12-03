@@ -291,7 +291,8 @@ r14 switches it on, built from Sony's own NW-ZX300 source code (see
 The Wi-Fi page is laid out like Sony's Bluetooth page and uses Sony's own parts:
 the title bar, a Wi-Fi switch row, the network you are on and its address,
 the **Search networks** button with Sony's searching animation, and the list of
-networks with Sony's list rows and Sony's Wi-Fi signal icon.
+networks with Sony's list rows and Sony's Wi-Fi signal icon. Opening the page searches for
+networks right away (r45), showing the last search's list until the new one is in.
 
 - **Join a network:** tap it. A secured network asks for its password on Sony's
   keyboard (English layout); an open one joins at once. Each network shows its
@@ -424,6 +425,10 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   r38 the hook tells Sony's app "music is playing" while the network player has the track, as
   Sony's own player does, so the Walkman stays awake while it plays and goes to sleep as usual
   after it stops.
+  r45 closes the cases that remained (seen twice on 2026-12-03, after DLNA or YouTube stopped with
+  the screen off): a sleep that had already begun, or Sony's player still reopening when it did.
+  If one of Sony's audio sources doesn't answer the sleep (or the wake-up) within 3 seconds,
+  Patchman answers for it, so the Walkman goes to sleep and the power button wakes it.
 - **Side buttons (r28).** While something plays or is paused in the network player, the side
   buttons control it: play/pause, next, previous; hold next or previous to seek (5 s steps).
   Volume and HOLD stay Sony's. From r39 the volume keys also work with the screen off while the
@@ -446,6 +451,14 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   - **Hold a song** still for half a second to pick it up (it lifts, the others dim), drag it up or
     down (the list scrolls near its ends) and let go to put it there. A quick tap still plays it.
 - **Favorites** beside Now Playing: tap a song to play it, an album or playlist to open it.
+- **Lyrics** (r45), the button between **Add to favorites** and **Up next**, shows the song's
+  lyrics as YouTube Music has them, with where they come from (such as Musixmatch). It comes in
+  from the left; Back or a swipe to the left closes it.
+  - **Timed lyrics**: when YouTube has the song's lines timed, the line being sung is white and the
+    words scroll with the song. Tap a line to play from it. Scroll the words yourself and they
+    follow the song again about 4 seconds after you stop.
+  - YouTube is asked only when Lyrics opens (the timed lyrics always signed out), and the last
+    song's lyrics are kept, so opening them again asks nothing.
 - **Three dots** at the right of each row (Sony's context button) in YouTube Music's lists and in
   Favorites open **Play next**, **Add to queue** and **Add to** / **Remove from favorites**;
   pressing and holding a row still works.
@@ -547,8 +560,10 @@ again and tap the button with the cookies left empty.
   deletes them, and so does the remover.
 - Your account's name is shown on the Walkman once YouTube confirms the sign-in.
 - YouTube can still refuse the Walkman or flag the account; a second Google account
-  is the safer choice. If YouTube refuses the sign-in later (expired cookies),
-  playback stops and says so: sign in again.
+  is the safer choice. If YouTube refuses the sign-in later (expired cookies, or its
+  "confirm you're not a bot" check), playback stops and says so: sign in again. Until
+  you do, the Walkman asks YouTube for no more songs with that sign-in (no other
+  client, no signed-out try), even after a restart.
 - Why the browser: preparing YouTube's player takes about 220 MB, more than the
   Walkman has free (the first attempt on the player ran it out of memory and it
   restarted). With the prepared player, each song needs 56 MB for about 5 seconds.
@@ -941,6 +956,14 @@ code and card key.
   card emulator's mark (a card with a small N) in place of the NFC mark. **While a card is emulated the
   Walkman's own NFC receiver is off** (so its reader doesn't compete for the field); tap the card again
   to stop it and the receiver comes back.
+- **When a reader reads the card** (from r45), the Walkman shows it for 3 seconds whatever screen is
+  up: the NFC mark with a check mark that pops in at its lower right, "Card read", and the card's
+  name and type, between the status bar and the
+  navigation bar. Back closes it sooner. A phone or reader only checking for cards nearby doesn't
+  count; a reader actually reading the card does. With **Emulate with screen off** on, a read with
+  the screen off wakes the screen (as a press of the power button does) and the splash shows once
+  it is lit. No splash while Sony's USB-connected page is up. Turning on **USB mass storage** stops
+  the emulated card (start it again afterwards).
 - **What a reader sees.** The card answers as a FeliCa Lite-S does, with the system blocks and read
   rules of a real one (felica-tool scans compared on 2026-12-01) and the real chip's PMm. The Walkman
   answers through its NFC chip in a few milliseconds, more slowly than a card's own chip: a reader that
@@ -1073,6 +1096,9 @@ same fade instead of sliding in from the side.
   Premium, every song broke off after its first seconds and was tried again for half a minute
   before being skipped; the many songs asked for ran the Walkman short of memory. Now the song goes
   on at once through the TV client (128 kbps), from where it broke off.
+- **Songs the player can't play say why.** A song in a format the network player doesn't play
+  (Dolby Digital Plus or other Dolby audio, DTS, DRM-protected, WMA, APE, DSD, …), sent from a DLNA
+  app such as BubbleUPnP, opens a dialog on the Walkman naming the format, instead of failing silently.
 - **Less memory for pictures.** Video thumbnails are fetched at the size they are shown, the page's
   cover is decoded at its size, and the cassette's pictures are loaded only while it shows.
 - **Favourites at a glance.** On Now Playing, the favourites button turns white with black text

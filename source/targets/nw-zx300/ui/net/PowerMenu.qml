@@ -24,6 +24,17 @@ Item {
     // the dialog's text in Sony's language, as Sony's app gives it (QObject::tr("010096"))
     // (r42: made at start, perhaps before Sony's translation is loaded, so it follows the language)
     property string powerText: qsTranslate("QObject", "010096") + viewstyle.empty_string   // (tests set it)
+    // r45 (owner's request): the card emulator's splash when another reader reads the card
+    // (ui/nfc/NfcSplash.qml), over every screen as this menu is: drawn in Sony's main window beside
+    // the menu, under it
+    Loader {
+        id: nfcSplash
+        objectName: "patchmanNfcSplashLoader"
+        parent: menu.parent
+        anchors.fill: parent
+        z: 90
+        source: "../nfc/NfcSplash.qml"
+    }
     readonly property bool shown: !!dialog && dialog.state === "OkCancelDialog"
                                   && powerText !== "010096" && powerText.length > 0
                                   && (dialog.top_message === powerText || dialog.bottom_message === powerText)

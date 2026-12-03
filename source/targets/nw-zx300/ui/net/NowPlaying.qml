@@ -17,6 +17,8 @@ import "../common/OptionMarks.js" as Marks
 // r41: Options ▸ Change Playback Screen, as on Sony's player: Standard (the artwork), Spectrum
 // Analyzer (Sony's own, in the artwork's place: SpectrumView.qml) or Digital Peak Meter (above a
 // smaller artwork: DigitalMeter.qml); netplayd keeps the choice.
+// r45 (owner: "adding lyrics function for YouTube Music player UI (add Lyrics button between add to
+// favorite and Up Next)"): Lyrics between them (LyricsView.qml, in from the left as Up next).
 Rectangle {
     id: np
     objectName: "patchmanNetNowPlaying"
@@ -61,6 +63,7 @@ Rectangle {
     function refreshLists() {
         if (queue.open) queue.refresh()
         if (favorites.open) favorites.refresh()
+        lyrics.retry()   // r45: asked again if YouTube had not answered
     }
     MouseArea {
         id: dragArea
@@ -135,11 +138,12 @@ Rectangle {
         }
     }
     readonly property bool youtube: !!net && net.src === "yt"
-    // Back: the player options, Up next or Favorites first, then Now Playing (false while something
-    // of its own was closed)
+    // Back: the player options, Up next, Lyrics (r45) or Favorites first, then Now Playing (false
+    // while something of its own was closed)
     function back() {
         if (playerOptions.open) { playerOptions.close(); return false }
         if (queue.open) { queue.open = false; return false }
+        if (lyrics.open) { lyrics.open = false; return false }
         if (favorites.open) { favorites.open = false; return false }
         return true
     }
@@ -205,11 +209,11 @@ Rectangle {
         visible: !!np.net && np.spectrumShown
         frozen: np.moving
     }
-    // r41: something here moving or over the spectrum: Up next or Favorites (coming, over it, going),
-    // a finger dragging Now Playing (down, up or sideways) and its slide back or away, Now Playing
+    // r41: something here moving or over the spectrum: Up next or Favorites (coming, over it, going;
+    // r45: Lyrics too), a finger dragging Now Playing (down, up or sideways) and its slide back or away, Now Playing
     // sliding in or out, the page disabled (its picture in Sony's grid, its fade to Sony's player).
     // The spectrum stays still meanwhile (drawn on every frame of a slide it made the slides stutter).
-    readonly property bool moving: queue.visible || favorites.visible || dragArea.axis !== 0 || pull !== 0
+    readonly property bool moving: queue.visible || favorites.visible || lyrics.visible || dragArea.axis !== 0 || pull !== 0
                                    || pullBack.running || pullAway.running || y !== 0 || !enabled
     // r39: the title in Sony's largest size, the artist and the album on lines of their own (as
     // Sony's player screen has them)
@@ -417,12 +421,18 @@ Rectangle {
         font.pixelSize: viewstyle.textsize.S
         font.weight: Font.Light
     }
+    // r45: Add to favorites, Lyrics and Up next, each as wide as its longest text needs in English,
+    // Chinese and Japanese with Sony's fonts at Sony's small size (22 px: Add to favorites up to 198,
+    // お気に入り登録済み; Up next up to 110, 接下來播放; Lyrics up to 54) and Sony's button frame
+    // around it: 212 (as before), 100 and 132, 8 apart (16 before), 460 of the 480. Sony's
+    // GeneralSimpleButton is a button of variable length (its text decides, between its minimum and
+    // maximum width); three of one width do not fit, and Add to favorites does not fit narrower.
     Row {
         id: actions
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 16
+        spacing: 8
         visible: np.youtube
         GeneralSimpleButton {
             id: favButton
@@ -450,9 +460,12 @@ Rectangle {
                 visible: favButton.fav
                 color: favButton.down ? viewstyle.textcolor.L2 : "white"
                 Text {
+                    // r45: 6 from each side (10 before cut お気に入り登録済み, 198 of Sony's 22 px, to
+                    // お気に入り登録… in the 192 left)
+                    objectName: "patchmanNetFavoriteOnText"
                     anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: favButton.text
@@ -466,10 +479,20 @@ Rectangle {
             }
         }
         GeneralSimpleButton {
+            objectName: "patchmanNetLyricsButton"
+            height: 58
+            minimum_width: 100
+            maximum_width: 100
+            text: Tn.t("Lyrics") + viewstyle.empty_string
+            text_size: viewstyle.textsize.S
+            text_weight: Font.Light
+            onClicked: lyrics.open = true
+        }
+        GeneralSimpleButton {
             objectName: "patchmanNetUpNext"
             height: 58
-            minimum_width: 212
-            maximum_width: 212
+            minimum_width: 132
+            maximum_width: 132
             text: Tn.t("Up next") + viewstyle.empty_string
             text_size: viewstyle.textsize.S
             text_weight: Font.Light
@@ -483,6 +506,14 @@ Rectangle {
         z: 5
         net: np.net
         onRowOptions: np.showQueueOptions(i, item)
+    }
+    // r45: the song's lyrics (Lyrics; Back or a swipe to the left closes them)
+    LyricsView {
+        id: lyrics
+        width: parent.width
+        height: parent.height
+        z: 5
+        net: np.net
     }
     // r39: an Up next row's options, in the same menu
     property int queueRow: -1

@@ -234,7 +234,7 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
                         return reply(req, 500, json!({ "error": format!("The Walkman could not save the sign-in: {e}") }));
                     }
                     *yt.account.lock().unwrap() = name.clone();
-                    yt.refused.store(false, Ordering::SeqCst);
+                    yt.set_refused(false);
                     yt.reset_web();      // r45: YouTube Music's web client afresh for this sign-in
                     yt.ensure_ids();
                     signed_in();
