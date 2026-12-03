@@ -14,7 +14,8 @@ UI = HERE.parent.parent / 'targets/nw-zx300/ui'
 
 
 def fixture(text):
-    for old, new in (('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
+    for old, new in (('"qrc:/ic_list_full_end_mask_', '"../images/list_end_mask_'),   # r45: Sony's edge glow images
+                     ('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
                      ('"qrc:/components"', '"../framework"'), ('"qrc:/parts"', '"../framework"'),
                      ('"qrc:/framework"', '"../framework"'), ('import "qrc:/"', 'import "../framework"')):
         text = text.replace(old, new)
@@ -31,7 +32,7 @@ def main():
         for f in (HERE / d).iterdir():
             shutil.copy(f, fw / f.name)
     shutil.copy(HERE / 'StubImePopup.qml', fw / 'ImePanelPopup.qml')
-    for sub in ('wifi', 'i18n'):   # r36: the tables import ../i18n/Tr.js
+    for sub in ('wifi', 'i18n', 'common'):   # r36: the tables import ../i18n/Tr.js
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():
             (out / sub / f.name).write_text(fixture(f.read_text()))

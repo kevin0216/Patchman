@@ -4,6 +4,8 @@ import "qrc:/parts"
 import "qrc:/framework"
 import "qrc:/"
 import "NetText.js" as Tn
+import "../common"
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port r16: YouTube Music, in Sony's list style (r19: optionally signed in, see SignInView). netplayd reads YouTube
 // Music's own page layout (home, search, albums, playlists, artists) and this page shows it as
@@ -15,6 +17,7 @@ import "NetText.js" as Tn
 // sign-in view, then the page before, then this page.
 // r24: Recently played, Favorites and search history (netplayd's library.rs) on Home; press and
 // hold a row for Play next, Add to queue and favorites; pages slide in, Now Playing slides up.
+// r45 (owner's request): from page to page with Sony's own transition, as between Sony's lists (level).
 // r42: a search's results under "Search Result", the search pinned over them (searchField); Home at
 // once from netplayd's cache, then its fresh versions in its place (arrived); the sign-in view made
 // when it first opens.
@@ -67,13 +70,16 @@ Rectangle {
         else if (reloadOnShow) refreshAll()
     }
     function back() {
+        if (levelMoving) levelStop()         // r45: a change still fading in is made first
         if (ime) { closeKeyboard(); return false }
         if (options.open) { options.close(); return false }
         if (showNow) { if (nowPlaying.back()) showNow = false; return false }
         if (showSignIn) { showSignIn = false; return false }
         if (pages.length > 1) {
-            var p = pages.slice(0, pages.length - 1); slide(-1); pages = p
-            if (page.netStale) refreshTop()      // r43: read again since the network changed
+            level(function () {
+                panel.pages = panel.pages.slice(0, panel.pages.length - 1)
+                if (panel.page && panel.page.netStale) panel.refreshTop()   // r43: read again since the network changed
+            })
             return false
         }
         return true
@@ -107,30 +113,82 @@ Rectangle {
         if (!kind) return
         if (pg.loading || pg.error) {
             pages = pages.slice(0, pages.length - 1)
-            load(kind, arg, title)
+            push(kind, arg, title)           // (in its place: no transition)
             return
         }
         var slot = pg.slot
         net.requestPage(kind, arg, function (result) { if (panel) panel.arrived(slot, result, kind, arg, title, false) })
     }
-    // ---- page motion: a new page comes in from the right, Back brings the one before from the left
-    property int slideFrom: 0
-    function slide(dir) { slideFrom = dir; slideIn.restart() }
-    ParallelAnimation {
-        id: slideIn
-        NumberAnimation { target: list; property: "x"; from: panel.slideFrom * 72; to: 0; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { target: list; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
+    // ---- page motion (r45, owner's request): from one page to another as Sony goes from one of its
+    // library lists to the next (screens of one window: Sony's default effect, "fade"), with Sony's own
+    // component (TransitFaderAnimation's faderScreenAnim, driven as FrameWork drives it): the page
+    // leaving fades out over 100 ms (OutCirc), and the next one is shown whole at the end. The page's
+    // parts (title, search field, list, scroll indicator, status) follow `levelHeld`, which Sony's
+    // component fades out in the leaving page's place, and the change itself (`level(change)`) is made
+    // at the end, so what fades is the page leaving. Touches wait meanwhile, as on Sony's. Without
+    // Sony's component, or with nothing of the page on screen, the change is made at once. A page's
+    // rows arriving show at once, as Sony's do. Before (r16): a new page came in from the right, Back
+    // brought the one before from the left (x ±72 and a fade in, 200 ms), arriving rows faded in.
+    property string faderUrl: "qrc:/framework/TransitFaderAnimation.qml"   // (tests: a stand-in)
+    property var fader: null              // Sony's TransitFaderAnimation (false: not loadable)
+    property var levelChange: null        // { run }: made when the page leaving has faded out
+    readonly property bool levelMoving: levelChange !== null
+    Item { id: levelHeld; objectName: "patchmanNetLevelHeld" }
+    Item { id: levelNext }                // (Sony's screen arriving: the page's parts follow levelHeld)
+    function levelFader() {
+        if (fader !== null) return fader || null
+        var c = Qt.createComponent(faderUrl)
+        fader = c.status === Component.Ready ? c.createObject(panel) : null
+        if (!fader) { fader = false; return null }
+        fader.effect = "fade"
+        fader.isSameWindow = true
+        fader.runningChanged.connect(function () { if (!panel.fader.running) panel.levelEnded() })
+        return fader
     }
+    function level(change) {
+        if (levelMoving) levelStop()
+        var f = visible && opacity > 0 && page && !nowAlone && !showSignIn ? levelFader() : null
+        if (!f || f.running) { change(); return }
+        levelChange = { run: change }
+        f.beforeScreen = levelHeld
+        f.afterScreen = levelNext
+        f.start()
+        if (!f.running && levelChange) levelEnded()
+    }
+    // as FrameWork when Sony's transition ends: the next page, then both whole again
+    function levelEnded() {
+        var change = levelChange
+        levelChange = null
+        if (fader) { fader.beforeScreen = null; fader.afterScreen = null }
+        if (change) change.run()
+        levelHeld.opacity = 1
+        levelNext.opacity = 1
+    }
+    // a change asked for meanwhile (Back again, another row): this one made at once first. Sony's
+    // component has no stop of its own: its running animation is completed.
+    function levelStop() {
+        if (fader) {
+            var r = fader.resources
+            for (var i = 0; i < r.length; i++)
+                if (r[i].running === true && typeof r[i].complete === "function") r[i].complete()
+        }
+        if (levelMoving) levelEnded()
+    }
+    MouseArea { objectName: "patchmanNetLevelMask"; anchors.fill: parent; z: 100; visible: panel.levelMoving }
     // r42: each page loaded has its own slot number, which the versions netplayd sends of it keep
     // (a row changed in place copies the page, slot and all: replaceItem)
     property int slots: 0
     // r42: NetHome writes these to its diagnostics (Home's versions and their times)
     signal note(string text)
+    // a new page in front: by Sony's transition from the one shown (r45), at once when it is the first
     function load(kind, arg, title, keyboardIfEmpty) {
+        if (!pages.length) { push(kind, arg, title, keyboardIfEmpty); return }
+        level(function () { panel.push(kind, arg, title, keyboardIfEmpty) })
+    }
+    function push(kind, arg, title, keyboardIfEmpty) {
         var stub = { loading: true, title: title, kind: kind, arg: arg, sections: [], slot: ++slots, asked: Date.now() }
         var p = pages.slice(0)
         p.push(stub)
-        if (p.length > 1) slide(1)
         pages = p
         net.requestPage(kind, arg, function (result) { if (panel) panel.arrived(stub.slot, result, kind, arg, title, keyboardIfEmpty) })
     }
@@ -163,7 +221,6 @@ Rectangle {
         if (later) keepY = list.contentY
         pages = q
         keepY = -1
-        if (i === q.length - 1 && !later) slide(0)
         if (result.follow && typeof net.awaitPage === "function")
             net.awaitPage(result.follow, function (next) { if (panel) panel.arrived(slot, next, kind, arg, title, false) })
         // the search history is empty: straight to the keyboard
@@ -190,7 +247,7 @@ Rectangle {
         var failed = page
         if (!failed || failed.loading) return
         pages = pages.slice(0, pages.length - 1)
-        load(failed.kind, failed.arg, failed.title)
+        push(failed.kind, failed.arg, failed.title)     // (in its place: no transition)
     }
     function openItem(si, ii) {
         var it = page.sections[si].items[ii]
@@ -309,11 +366,12 @@ Rectangle {
     ScreenTitleArea {
         id: titleArea
         objectName: "patchmanNetMusicTitle"
+        opacity: levelHeld.opacity           // r45: the page leaving (level)
         z: 11
         // netplayd's page titles ("Home", "Recently played"…) are English: tm() translates them
         // (r42: a search's results are "Search Result", the search itself in the field under it;
         // Sony's translation has no such title, so it is the table's)
-        titleText: (panel.showSignIn ? Tn.t("YouTube Sign-in") : panel.page ? (panel.page.kind === "search" ? Tn.t("Search Result") : Tn.tm(panel.page.title) || Tn.t("YouTube Music")) : Tn.t("YouTube Music")) + viewstyle.empty_string
+        titleText: (panel.showSignIn ? Tn.t(panel.signIn && panel.signIn.settled ? "YouTube account" : "YouTube Sign-in") : panel.page ? (panel.page.kind === "search" ? Tn.t("Search Result") : Tn.tm(panel.page.title) || Tn.t("YouTube Music")) : Tn.t("YouTube Music")) + viewstyle.empty_string
         // r39: no back button in the title (Sony's own Back, at the bottom, goes back)
         visibleMusicLibraryTopicon: false
         fontWeight: Font.Light
@@ -328,6 +386,7 @@ Rectangle {
     Item {
         id: searchField
         objectName: "patchmanNetSearchField"
+        opacity: levelHeld.opacity
         anchors.top: titleArea.bottom
         width: 480
         height: visible ? 85 : 0
@@ -381,6 +440,7 @@ Rectangle {
     ListView {
         id: list
         objectName: "patchmanNetMusicList"
+        opacity: levelHeld.opacity
         anchors.top: searchField.bottom
         anchors.bottom: nowBar.visible ? nowBar.top : parent.bottom
         width: 480
@@ -476,7 +536,7 @@ Rectangle {
                 font.weight: Font.Light
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
-            MouseArea { id: libArea; objectName: "patchmanNetLib_" + row.key; anchors.fill: parent; onClicked: panel.openLibrary(row.key, row.title) }
+            MouseArea { id: libArea; objectName: "patchmanNetLib_" + row.key; anchors.fill: parent; onClicked: panel.openLibrary(row.key, row.title); onPressed: Edges.press(libArea, mouse.y); onPositionChanged: Edges.move(libArea, mouse.y); onReleased: Edges.release(libArea); onCanceled: Edges.release(libArea) }
         }
     }
     Component {
@@ -494,7 +554,7 @@ Rectangle {
                 font.pixelSize: viewstyle.textsize.M
                 font.weight: Font.Light
             }
-            MouseArea { id: clearArea; objectName: "patchmanNetClearSearches"; anchors.fill: parent; onClicked: panel.clearSearchHistory() }
+            MouseArea { id: clearArea; objectName: "patchmanNetClearSearches"; anchors.fill: parent; onClicked: panel.clearSearchHistory(); onPressed: Edges.press(clearArea, mouse.y); onPositionChanged: Edges.move(clearArea, mouse.y); onReleased: Edges.release(clearArea); onCanceled: Edges.release(clearArea) }
         }
     }
     // r41: Show all, after an artist shelf's rows (as Clear search history after the searches): its
@@ -515,7 +575,7 @@ Rectangle {
                 font.weight: Font.Light
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
-            MouseArea { id: moreArea; objectName: "patchmanNetShowAll_" + row.si; anchors.fill: parent; onClicked: panel.showAll(row.si) }
+            MouseArea { id: moreArea; objectName: "patchmanNetShowAll_" + row.si; anchors.fill: parent; onClicked: panel.showAll(row.si); onPressed: Edges.press(moreArea, mouse.y); onPositionChanged: Edges.move(moreArea, mouse.y); onReleased: Edges.release(moreArea); onCanceled: Edges.release(moreArea) }
         }
     }
     Component {
@@ -552,6 +612,11 @@ Rectangle {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
             MouseArea {
                 id: searchArea
+                // the finger, for the list's edge glow (ui/common)
+                onPressed: Edges.press(searchArea, mouse.y)
+                onPositionChanged: Edges.move(searchArea, mouse.y)
+                onReleased: Edges.release(searchArea)
+                onCanceled: Edges.release(searchArea)
                 objectName: row.type === "newsearch" ? "patchmanNetNewSearch" : "patchmanNetSearch"
                 anchors.fill: parent
                 onClicked: if (row.type === "newsearch") panel.openKeyboard(); else panel.openSearch()
@@ -563,7 +628,7 @@ Rectangle {
         Item {
             width: 480
             height: 85
-            readonly property bool attention: !!panel.net && panel.net.signedIn && (panel.net.needPrepare || panel.net.message.indexOf("updated its player") >= 0)
+            readonly property bool attention: !!panel.net && panel.net.signedIn && (panel.net.needPrepare || panel.net.signInRefused || panel.net.message.indexOf("updated its player") >= 0)
             Image { anchors.fill: parent; visible: accountArea.pressed; source: "qrc:/list_full_pressed.png" }
             Canvas {
                 // a person: head and shoulders, in the search row's stroke
@@ -602,13 +667,14 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: Tn.t(!panel.net || !panel.net.signedIn ? "From your phone or computer"
+                    : panel.net.signInRefused ? "YouTube refused the sign-in: sign in again"
                     : parent.attention ? "YouTube updated its player: refresh" : "Signed in to YouTube") + viewstyle.empty_string
                 color: parent.attention ? "#ff8a80" : viewstyle.textcolor.L2
                 font.pixelSize: viewstyle.textsize.S
                 font.weight: Font.Light
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
-            MouseArea { id: accountArea; objectName: "patchmanNetAccount"; anchors.fill: parent; onClicked: panel.showSignIn = true }
+            MouseArea { id: accountArea; objectName: "patchmanNetAccount"; anchors.fill: parent; onClicked: panel.showSignIn = true; onPressed: Edges.press(accountArea, mouse.y); onPositionChanged: Edges.move(accountArea, mouse.y); onReleased: Edges.release(accountArea); onCanceled: Edges.release(accountArea) }
         }
     }
     Component {
@@ -623,7 +689,9 @@ Rectangle {
                 height: 128
                 clip: true
                 Image { anchors.fill: parent; source: "qrc:/ic_music_library_list_substitute_jacket_picture.png"; visible: topCover.status !== Image.Ready }
-                Image { id: topCover; anchors.fill: parent; source: panel.page.art || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+                // (r45: decoded at the tile's height: a video's thumbnail was decoded whole, up to
+                // 1280x720, 3.5 MB, for this 128-pixel tile)
+                Image { id: topCover; anchors.fill: parent; source: panel.page.art || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; sourceSize.height: 128 }
             }
             Column {
                 x: 166
@@ -653,16 +721,21 @@ Rectangle {
             Image { anchors.bottom: parent.bottom; source: "qrc:/assets/images/separator_sub.png" }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: list }
     SCmnScrollIndicator {
         anchors { top: list.top; bottom: list.bottom; right: list.right; rightMargin: 4 }
         z: 10
         flickable: list
         visible: list.visible && list.height < list.contentHeight
+        opacity: levelHeld.opacity
     }
 
     // loading, empty and error states
     Column {
+        objectName: "patchmanNetMusicStatus"
         anchors.centerIn: list
+        opacity: levelHeld.opacity
         spacing: 24
         visible: !panel.nowAlone && panel.page !== null && (panel.page.loading || !!panel.page.error || panel.rows.length === 0)
         SCmnLabel {
@@ -785,8 +858,11 @@ Rectangle {
     function search(text, replace) {
         var q = String(text).replace(/^\s+|\s+$/g, "")
         if (!q.length) return
-        if (replace && page && page.kind === "search") pages = pages.slice(0, pages.length - 1)
-        load("search", q, q)
+        var edited = replace && page && page.kind === "search"
+        level(function () {
+            if (edited) panel.pages = panel.pages.slice(0, panel.pages.length - 1)
+            panel.push("search", q, q)
+        })
     }
     // r41: the keyboard's OK, either keyboard (whether it edits a search is read before it closes)
     function accept(value) {

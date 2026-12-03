@@ -61,6 +61,26 @@
 //       stopped first.
 // Seen on the player (2026-12-01, felica-tool on the owner's phone): the controller presents the
 // registered IDm, and the frames arrive with their length byte (as on Android's HostNfcFService).
+//
+// r45 (owner's request): emulation with the screen off. When the screen goes off, Sony's player puts
+// NFC in power save (its log: "Nfc SetPowerSave:1" at OnEarlySuspend) and NfcService calls the stack's
+// NF_end2() (logcat: "calling NF_end2()..."), which is nfcManager_disableDiscovery(): RF discovery
+// stops, and with it every card-emulation entry, this shim's card too. At screen on, NF_start2()
+// (configureLocalTag, nfcManager_enableDiscovery with Sony's poll mask 0xE7) starts it again. Both are
+// imported by Sony's libNfcService.so (with NF_initialize and NF_terminate, its Open and Close) from
+// libnfc-nci.so, and this library is preloaded (LD_PRELOAD, before both in the lookup), so NF_end2,
+// NF_start2 and NF_terminate below are the ones NfcService's calls reach; each calls the stack's own
+// (looked up in libnfc-nci.so itself, so never this one). With NFCEMU_RUNTIME/nfcemu-screen-off
+// (pmnfc's `screen-off on`, the card emulator's Options menu) and a card registered, NF_end2 is held
+// back: discovery stays on, listening only (the receiver is off while a card is emulated), and the
+// kernel wake lock "patchman-nfc" keeps the Walkman from sleeping (Sony's own sleep after the screen
+// went off would stop this shim's answers), so a reader is answered with the screen off. The stop
+// held back is made after all:
+//   - at NF_start2 (the screen on again), just before Sony's start, so the stack sees Sony's order;
+//   - from the watcher, once no card is registered or the setting is off (Sony asked for it off).
+// NF_terminate (NFC turned off, Sony's recovery) stops discovery itself: the stop held back is gone.
+// The wake lock is held exactly while a stop is held back. Sony's NF_start2 also turns its reader
+// (polling) on again, so after it the watcher turns it off again while a card is emulated.
 #include "pmnfc_core.h"
 
 #ifdef NFCEMU_HOST_TEST
@@ -125,6 +145,12 @@ int poll(struct pollfd *, unsigned long, int);
 #ifndef NFCEMU_RUNTIME
 #define NFCEMU_RUNTIME "/data/sony-peq/runtime"
 #endif
+#ifndef NFCEMU_WAKE_LOCK
+#define NFCEMU_WAKE_LOCK "/sys/power/wake_lock"
+#endif
+#ifndef NFCEMU_WAKE_UNLOCK
+#define NFCEMU_WAKE_UNLOCK "/sys/power/wake_unlock"
+#endif
 
 using namespace pmnfc;
 
@@ -184,6 +210,10 @@ const char kStatusTmp[] = NFCEMU_SHIM_DIR "/.status.tmp";
 const char kOff[] = NFCEMU_RUNTIME "/nfcemu-off";
 const char kKeepDiscovery[] = NFCEMU_RUNTIME "/nfcemu-keep-discovery";
 const char kKeepReceiver[] = NFCEMU_RUNTIME "/nfcemu-keep-receiver";   // r43: don't turn the reader off while emulating
+const char kScreenOff[] = NFCEMU_RUNTIME "/nfcemu-screen-off";         // r45: emulate with the screen off (pmnfc)
+const char kWakeLock[] = NFCEMU_WAKE_LOCK;
+const char kWakeUnlock[] = NFCEMU_WAKE_UNLOCK;
+const char kWakeName[] = "patchman-nfc";
 const char kReadReq[] = NFCEMU_UI_DIR "/read";          // r43: "seq=N": read the next card held to the N mark
 const char kReadOut[] = NFCEMU_SHIM_DIR "/read";        // what was read (seq, state, idm, pmm, system, spad0, idblock)
 const char kReadTmp[] = NFCEMU_SHIM_DIR "/.read.tmp";
@@ -193,9 +223,13 @@ const int kMaxAnswer = 251;        // bytes, the length byte included (the longe
 #ifdef NFCEMU_HOST_TEST
 pthread_mutex_t g_lock_obj = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t *const g_lock = &g_lock_obj;
+pthread_mutex_t g_sony_lock_obj = PTHREAD_MUTEX_INITIALIZER;   // r45: Sony's NF_ calls and the watcher's
+pthread_mutex_t *const g_sony_lock = &g_sony_lock_obj;
 #else
 long long g_lock_obj[5];
 void *const g_lock = g_lock_obj;
+long long g_sony_lock_obj[5];
+void *const g_sony_lock = g_sony_lock_obj;
 #endif
 FelicaCard g_card;                 // guarded by g_lock
 bool g_have_card = false;          // guarded by g_lock
@@ -207,6 +241,10 @@ int g_log_lines = 0;
 int g_frames_logged = 0;           // atomic; the first frames after each registration
 int g_big_logged = 0;              // atomic; frames of 200 bytes or more, and what became of them
 int g_events_logged = 0;           // atomic; the stack's other events (activation, deactivation)
+int g_shim_on = 0;                 // r45 (atomic): the watcher runs (this is NfcService, not switched off)
+int g_held = 0;                    // r45 (atomic, changed under g_sony_lock): Sony's NF_end2 held back
+int g_receiver_again = 0;          // r45 (atomic): Sony's NF_start2 ran: the receiver off again if a card is emulated
+int g_screen_notes = 0;            // r45: notes about it, the first few only
 
 void note(const char *fmt, const char *a = "", int n = 0) {
     if (g_log_lines >= 200) return;
@@ -516,6 +554,71 @@ void apply(const char *want) {
     }
 }
 
+// ---- r45: emulation with the screen off (see the top) --------------------------------------------
+typedef int (*NfVoid)(void);
+typedef int (*NfStart2)(void *, unsigned, unsigned, unsigned);
+// The stack's own NF_ function (never this library's). The host test's stand-ins are "stack_<name>".
+void *stack_fn(const char *name) {
+#ifdef NFCEMU_HOST_TEST
+    char full[64] = "stack_";
+    int n = 6;
+    for (int i = 0; name[i] && n < 63; i++) full[n++] = name[i];
+    full[n] = 0;
+    return dlsym(NFCEMU_RTLD_DEFAULT, full);
+#else
+    void *lib = dlopen("libnfc-nci.so", RTLD_NOW | RTLD_NOLOAD);
+    return lib ? dlsym(lib, name) : 0;
+#endif
+}
+NfVoid g_real_end2, g_real_terminate;
+NfStart2 g_real_start2;
+void wake_lock(bool on) {
+    int fd = open(on ? kWakeLock : kWakeUnlock, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    (void)!write(fd, kWakeName, sizeof kWakeName - 1);
+    close(fd);
+}
+void screen_note(const char *what) {
+    if (__atomic_add_fetch(&g_screen_notes, 1, __ATOMIC_SEQ_CST) <= 20) note("%s", what);
+}
+// A card registered and answered for (the handles stay while NFC is off, for the next registration).
+bool card_registered() {
+    if (__atomic_load_n(&g_handles[0], __ATOMIC_SEQ_CST) < 0) return false;
+    pthread_mutex_lock(g_lock);
+    bool have = g_have_card;
+    pthread_mutex_unlock(g_lock);
+    return have;
+}
+// Whether Sony's stop is held back now: the shim running, the setting on, a card registered.
+bool hold_wanted() {
+    return __atomic_load_n(&g_shim_on, __ATOMIC_SEQ_CST) && card_registered() && access(kScreenOff, F_OK) == 0;
+}
+// The stop held back, made now (under g_sony_lock): `stop` false when the stack stopped on its own.
+void unhold(bool stop, const char *why) {
+    if (!__atomic_load_n(&g_held, __ATOMIC_SEQ_CST)) return;
+    __atomic_store_n(&g_held, 0, __ATOMIC_SEQ_CST);
+    if (stop && g_real_end2) g_real_end2();
+    wake_lock(false);
+    screen_note(why);
+}
+// The watcher's turn: the stop held back, once no card is registered or the setting is off (the
+// stack off: nothing to stop). Then the receiver off again after Sony's start, if a card is emulated.
+void screen_watch(bool active) {
+    if (__atomic_load_n(&g_held, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_lock(g_sony_lock);
+        if (!active) unhold(false, "screen-off hold: NFC went off");
+        else if (!card_registered() || access(kScreenOff, F_OK) != 0) unhold(true, "screen-off hold: stopped as Sony asked (no card, or the setting off)");
+        pthread_mutex_unlock(g_sony_lock);
+    }
+    if (__atomic_exchange_n(&g_receiver_again, 0, __ATOMIC_SEQ_CST) && active && card_registered()) {
+        pthread_mutex_lock(g_sony_lock);      // (not while Sony stops or starts discovery)
+        bool stopped = false;
+        if (!__atomic_load_n(&g_held, __ATOMIC_SEQ_CST)) set_receiver(false, &stopped);
+        if (stopped) p_start_discovery();
+        pthread_mutex_unlock(g_sony_lock);
+    }
+}
+
 // The read's result for pmnfc, through a rename: seq, state (waiting, done, cancelled, nfc-off, busy,
 // timeout, unavailable), and when done the IDm, PMm, system code, S_PAD0 and the ID block (if read).
 void read_result(const char *seq, const char *state) {
@@ -741,6 +844,7 @@ void *watcher(void *) {
             applied_active = active;
             have_applied = true;
         }
+        screen_watch(active);                  // r45
         // r43: a card to read (Add a card's Read from a card)
         char seq[24];
         read_seq(seq, sizeof seq);
@@ -771,10 +875,52 @@ void *watcher(void *) {
 
 }  // namespace
 
+// r45: NfcService's calls into the stack, through here (see the top). Any process, the shim on or not:
+// without the setting, a card or the stack's own function, each is the stack's call as it was.
+extern "C" __attribute__((visibility("default"))) int NF_end2(void) {
+    if (!g_real_end2) g_real_end2 = (NfVoid)stack_fn("NF_end2");
+    if (!g_real_end2) return -2;              // (the stack's own answer when it cannot stop)
+    pthread_mutex_lock(g_sony_lock);
+    int r = 0;
+    if (__atomic_load_n(&g_held, __ATOMIC_SEQ_CST)) {
+        // (held already: Sony stopping again without a start between)
+    } else if (hold_wanted()) {
+        __atomic_store_n(&g_held, 1, __ATOMIC_SEQ_CST);
+        wake_lock(true);
+        screen_note("screen-off hold: Sony's stop held back, the card stays");
+    } else {
+        r = g_real_end2();
+    }
+    pthread_mutex_unlock(g_sony_lock);
+    return r;
+}
+extern "C" __attribute__((visibility("default"))) int NF_start2(void *data, unsigned len, unsigned mode, unsigned r3) {
+    if (!g_real_start2) g_real_start2 = (NfStart2)stack_fn("NF_start2");
+    if (!g_real_end2) g_real_end2 = (NfVoid)stack_fn("NF_end2");
+    if (!g_real_start2) return -2;
+    pthread_mutex_lock(g_sony_lock);
+    unhold(true, "screen-off hold: Sony's start, its stop made first");
+    int r = g_real_start2(data, len, mode, r3);
+    pthread_mutex_unlock(g_sony_lock);
+    __atomic_store_n(&g_poll_off, 0, __ATOMIC_SEQ_CST);        // Sony's start turned its reader on
+    __atomic_store_n(&g_receiver_again, 1, __ATOMIC_SEQ_CST);
+    return r;
+}
+extern "C" __attribute__((visibility("default"))) int NF_terminate(void) {
+    if (!g_real_terminate) g_real_terminate = (NfVoid)stack_fn("NF_terminate");
+    if (!g_real_terminate) return -2;
+    pthread_mutex_lock(g_sony_lock);
+    unhold(false, "screen-off hold: NFC closed");
+    int r = g_real_terminate();
+    pthread_mutex_unlock(g_sony_lock);
+    return r;
+}
+
 // Loaded into NfcService by the preload wrapper. The watcher thread does all the work.
 __attribute__((constructor)) static void nfcemu_init() {
     if (!is_nfc_service()) return;
     if (access(kOff, F_OK) == 0) return;
+    __atomic_store_n(&g_shim_on, 1, __ATOMIC_SEQ_CST);
 #ifdef NFCEMU_HOST_TEST
     pthread_t th;
     if (pthread_create(&th, 0, watcher, 0) == 0) pthread_detach(th);

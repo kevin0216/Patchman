@@ -117,6 +117,35 @@ FAKE tNFA_STATUS NFA_EnablePolling(uint8_t mask) {
     return 0;
 }
 
+// r45: Sony's own NF_ calls, as libnfc-nci.so has them (the shim's NF_end2, NF_start2 and
+// NF_terminate are what NfcService calls; each calls these)
+static int end2_calls = 0, start2_calls = 0, terminate_calls = 0, nf_seq = 0, end2_seq = 0, start2_seq = 0;
+static void *start2_data = 0;
+static unsigned start2_len = 0, start2_mode = 0;
+FAKE int stack_NF_end2(void) {
+    pthread_mutex_lock(&fake_mu);
+    end2_calls++;
+    end2_seq = ++nf_seq;
+    pthread_mutex_unlock(&fake_mu);
+    return 0;
+}
+FAKE int stack_NF_start2(void *data, unsigned len, unsigned mode, unsigned) {
+    pthread_mutex_lock(&fake_mu);
+    start2_calls++;
+    start2_seq = ++nf_seq;
+    start2_data = data;
+    start2_len = len;
+    start2_mode = mode;
+    pthread_mutex_unlock(&fake_mu);
+    return 0;
+}
+FAKE int stack_NF_terminate(void) {
+    pthread_mutex_lock(&fake_mu);
+    terminate_calls++;
+    pthread_mutex_unlock(&fake_mu);
+    return 0;
+}
+
 static int fails = 0;
 static void ok(bool c, const char *what) {
     printf("%s  %s\n", c ? "ok   " : "FAIL ", what);
@@ -180,6 +209,13 @@ int main(int argc, char **argv) {
         usleep(300 * 1000);
         ok(!p_is_active && !p_register, "with nfcemu-off the shim resolves nothing");
         ok(access(kStatus, F_OK) != 0, "with nfcemu-off no status is written");
+        // r45: Sony's calls still reach the stack, the screen-off setting or not
+        put(kScreenOff, "");
+        ok(NF_end2() == 0 && get(&end2_calls) == 1, "with nfcemu-off Sony's stop is the stack's");
+        uint8_t cfg[4] = {1, 2, 3, 4};
+        ok(NF_start2(cfg, 4, 1, 0) == 0 && get(&start2_calls) == 1 && start2_data == cfg, "and Sony's start");
+        ok(NF_terminate() == 0 && get(&terminate_calls) == 1, "and Sony's close");
+        unlink(kScreenOff);
         printf(fails ? "\nFAILED (%d)\n" : "\nPASS\n", fails);
         return fails ? 1 : 0;
     }
@@ -376,10 +412,86 @@ int main(int argc, char **argv) {
            "and that one taken back");
     }
 
+    // r45 (owner's request): emulation with the screen off. NfcService's NF_end2 (the screen going
+    // off), NF_start2 (on again) and NF_terminate (NFC off) reach the shim, which calls the stack's.
+    {
+        auto wake = [](const char *path) -> bool {   // the wake lock file was written; emptied again
+            char b[64];
+            read_text(path, b, sizeof b);
+            bool w = str_eq(b, "patchman-nfc");
+            put(path, "");
+            return w;
+        };
+        unlink(NFCEMU_RUNTIME "/nfcemu-keep-discovery");
+        unlink(kScreenOff);
+        put(kActive, "idm=0102030405060A0D\n");
+        ok(wait_for([] { return status_is("nfc=on\ncard=0102030405060A0D\nerror=\n"); }), "screen off: a card emulated");
+        const uint8_t sid[8] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0A, 0x0D};
+        put(kWakeLock, "");
+        put(kWakeUnlock, "");
+        // without the setting: Sony's stop and start are the stack's, as before
+        int e = get(&end2_calls), s = get(&start2_calls);
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 1, "no setting: Sony's stop is the stack's");
+        int dis = get(&disable_poll_calls);
+        uint8_t cfg[4] = {9, 8, 7, 6};
+        ok(NF_start2(cfg, 4, 2, 0) == 0 && get(&start2_calls) == s + 1 && start2_data == cfg && start2_len == 4 && start2_mode == 2,
+           "Sony's start is the stack's, with Sony's arguments");
+        ok(wait_for([&] { return get(&disable_poll_calls) == dis + 1; }),
+           "after Sony's start (its reader on again) the receiver is turned off again for the card");
+        ok(!wake(kWakeLock), "no setting: no wake lock");
+        // the setting on: Sony's stop held back, the card answers, the Walkman kept awake
+        put(kScreenOff, "");
+        e = get(&end2_calls);
+        ok(NF_end2() == 0 && get(&end2_calls) == e, "the setting on: Sony's stop held back");
+        ok(wake(kWakeLock), "the wake lock taken");
+        ok(read_spad0(sid) == 29, "the card still answers a reader");
+        ok(NF_end2() == 0 && get(&end2_calls) == e && !wake(kWakeLock), "a second stop: still held, nothing more");
+        usleep(50 * 1000);
+        ok(get(&end2_calls) == e, "held while the card and the setting stay");
+        // the screen on: Sony's start: its stop made first, then the start; the wake lock given back
+        s = get(&start2_calls);
+        ok(NF_start2(cfg, 4, 1, 0) == 0 && get(&end2_calls) == e + 1 && get(&start2_calls) == s + 1 && end2_seq < start2_seq,
+           "Sony's start: the stop held back made first, then the start");
+        ok(wake(kWakeUnlock), "the wake lock given back");
+        // held, then the card stopped: the watcher makes the stop (Sony asked for it)
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 1 && wake(kWakeLock), "held again");
+        unlink(kActive);
+        ok(wait_for([] { return status_is("nfc=on\ncard=\nerror=\n"); }), "the card stopped");
+        ok(wait_for([&] { return get(&end2_calls) == e + 2; }) && wake(kWakeUnlock), "no card: the stop made, the wake lock given back");
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 3, "no card: Sony's stop is the stack's");
+        // held, then the setting off: likewise
+        put(kActive, "idm=0102030405060A0D\n");
+        ok(wait_for([] { return status_is("nfc=on\ncard=0102030405060A0D\nerror=\n"); }), "a card again");
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 3, "held");
+        unlink(kScreenOff);
+        ok(wait_for([&] { return get(&end2_calls) == e + 4; }) && wait_for([&] { return wake(kWakeUnlock); }),
+           "the setting off: the stop made, the wake lock given back");
+        // held, then NFC closed (Sony's switch, its recovery): the stack stops on its own
+        put(kScreenOff, "");
+        put(kWakeLock, "");
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 4 && wake(kWakeLock), "held");
+        int t = get(&terminate_calls);
+        ok(NF_terminate() == 0 && get(&terminate_calls) == t + 1 && get(&end2_calls) == e + 4 && wake(kWakeUnlock),
+           "Sony's close: no stop of the shim's, the close is the stack's, the wake lock given back");
+        // held, then the stack off: let go without a stop
+        ok(NF_end2() == 0 && get(&end2_calls) == e + 4 && wake(kWakeLock), "held");
+        set(&fake_active, 0);
+        ok(wait_for([] { return status_is("nfc=off\ncard=\nerror=\n"); }) && wait_for([&] { return wake(kWakeUnlock); }) &&
+               get(&end2_calls) == e + 4,
+           "NFC off while held: let go, no stop");
+        set(&fake_active, 1);
+        ok(wait_for([] { return status_is("nfc=on\ncard=0102030405060A0D\nerror=\n"); }), "NFC on: the card again");
+        unlink(kScreenOff);
+        unlink(kActive);
+        ok(wait_for([] { return status_is("nfc=on\ncard=\nerror=\n"); }), "stop");
+    }
+
     char log[4096];
     read_text(NFCEMU_LOG, log, sizeof log);
     ok(strstr(log, "registered 0101112233445566") && strstr(log, "frame "), "the log records registrations and the first frames");
     ok(strstr(log, "PMm 00F1000000014300"), "the log records the PMm");
+    ok(strstr(log, "screen-off hold: Sony's stop held back") && strstr(log, "screen-off hold: Sony's start, its stop made first"),
+       "r45: the log records the screen-off hold");
 
     printf(fails ? "\nFAILED (%d)\n" : "\nPASS\n", fails);
     return fails ? 1 : 0;

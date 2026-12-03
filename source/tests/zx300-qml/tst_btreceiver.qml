@@ -25,9 +25,8 @@ Rectangle {
         anchors.top: titleArea.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         source: "stub-btreceiver.png"
-        // Stands in for Sony's connection picture (300 px; Sony sets no size,
-        // the panel restores the height to the implicit one).
-        width: 300
+        // Stands in for Sony's connection picture (300 px). Sony sets no size;
+        // the panel gives it back the picture's own size.
     }
     Text {
         id: codec
@@ -53,6 +52,14 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         width: 440
         height: 62
+    }
+    Item {
+        // an Image as Qt 5.3 leaves it after PreserveAspectFit (test_sony_picture_own_size_after)
+        id: qt53Image
+        visible: false
+        property int fillMode: Image.Stretch
+        property url source: "stub-stand-in.png"
+        property size sourceSize: Qt.size(300, 300)
     }
     Loader {
         id: hook
@@ -152,6 +159,45 @@ Rectangle {
             verify(!picture.visible)
             mainButton.visible = true
             mainImage.source = Qt.resolvedUrl("stub-btreceiver.png")
+            screen.state_type = 3
+        }
+        function test_sony_picture_own_size_after() {
+            // Qt 5.3 (the player) keeps the implicit width PreserveAspectFit gave the fixed height
+            // after the fill mode goes back; Sony's stand-by picture came while the panel still had
+            // the image and was drawn squeezed sideways after the phone left (2026-12-03).
+            mainImage.source = Qt.resolvedUrl("stub-btreceiver-378.png")
+            tryCompare(mainImage, "status", Image.Ready)
+            p.applyState(state({}))
+            verify(p.shown)
+            compare(mainImage.fillMode, Image.PreserveAspectFit)
+            mainImage.source = Qt.resolvedUrl("stub-btreceiver.png")   // Sony's stand-by picture
+            tryCompare(mainImage, "status", Image.Ready)
+            screen.state_type = 1
+            verify(!p.shown)
+            compare(mainImage.fillMode, Image.Stretch)
+            compare(mainImage.width, 300)
+            compare(mainImage.height, 300)
+            mainImage.source = Qt.resolvedUrl("stub-btreceiver-378.png")   // and the next picture is its size
+            tryCompare(mainImage, "status", Image.Ready)
+            compare(mainImage.width, 480)
+            compare(mainImage.height, 378)
+            mainImage.source = Qt.resolvedUrl("stub-btreceiver.png")
+            tryCompare(mainImage, "status", Image.Ready)
+            screen.state_type = 3
+            // An Image's implicit size cannot be set here, and Qt 5.15 resets it: a stand-in with the
+            // implicit size Qt 5.3 leaves behind
+            p.mainImage = qt53Image
+            p.applyState(state({}))
+            verify(p.shown)
+            compare(qt53Image.fillMode, Image.PreserveAspectFit)
+            screen.state_type = 1
+            verify(!p.shown)
+            qt53Image.implicitWidth = 123
+            qt53Image.implicitHeight = 45
+            compare(qt53Image.fillMode, Image.Stretch)
+            compare(qt53Image.width, 300)
+            compare(qt53Image.height, 300)
+            p.mainImage = mainImage
             screen.state_type = 3
         }
         function test_not_provided_title() {

@@ -13,6 +13,7 @@ mod logq;
 mod net;
 mod output;
 mod pair;
+mod renew;
 mod player;
 mod resample;
 mod serve;
@@ -166,6 +167,8 @@ fn main() {
             }
             Ok(())
         }
+        // r45: one renewal of the saved sign-in, as renew.rs does it (cookie names only, no values)
+        "yt-renew" => c.renew_session().map(|(next, names)| println!("renewed: {} cookies changed ({}); next in {next} s", names.len(), names.join(", "))),
         "yt-player" => c.player_id().map(|id| println!("player {id}; prepared {}", jsc::has_prepared(&id))),
         "yt-next" if a.len() > 2 => c.up_next(&a[2]).map(|q| {
             for i in q.iter().take(8) {

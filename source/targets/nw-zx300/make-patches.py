@@ -24,8 +24,9 @@ SEARCH_URL = 'file:///system/vendor/sony-peq/ui/search/ListSearch.qml'
 HOOK = 'Loader{anchors.fill:parent;source:"%s";onLoaded:item.attach(screen,listView,title_text)}\n' % SEARCH_URL
 BTRX_HOOK = 'Loader{anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/btrx/BtReceiverPanel.qml";onLoaded:item.attach(parent)}\n'
 WIFI_ROWS_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/wifi/WifiRows.qml";onLoaded:item.attach(rootSetting)}\n'
-NFC_ROW_HOOK = 'Loader{visible:is_not_setting_for_bt_receiver;source:"file:///system/vendor/sony-peq/ui/nfc/NfcRow.qml";onLoaded:item.attach(rootSetting)}\n'   # r43
-NFC_PANEL_HOOK = 'Loader{\nid:nfcPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/nfc/NfcPanel.qml"\nonLoaded:item.closed.connect(function(){pmClose(nfcPanelLoader)})\n}\n'   # r43
+# r45: Settings > Cassette Screen opens a page (ui/cassette) where v1.5.1 had an On/Off checkbox
+CASSETTE_ROW_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/cassette/CassetteRow.qml";onLoaded:item.attach(rootSetting)}\n'
+CASSETTE_PANEL_HOOK = 'Loader{\nid:cassettePanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/cassette/CassettePanel.qml"\nonLoaded:item.closed.connect(function(){pmClose(cassettePanelLoader)})\n}\n'
 WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
 NET_TILES_HOOK = 'Loader{id:pmTiles;z:-1;source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'   # r42: id, under the lifted tile
 POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
@@ -238,8 +239,29 @@ def text_input_row(t):
              'description: pmKbNames.item&&pmKbNames.item.names?pmKbNames.item.names:selectedIMEName\n')
     t = once(t, 'onClicked: imeSettingClicked()\n',
              'onClicked: if(isAvailableIME||!pmKbNames.item)imeSettingClicked();else pmKbNames.item.open()\n')
+    t = hold_keys_row(t)
     return with_line(t, 'Loader{id:pmKbNames;source:"%sKeyboardNames.qml"}\n'
-                        'function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())}\n' % KEYBOARDS_UI)
+                        'function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())||!!(pmHold.item&&pmHold.item.close())}\n'
+                        % KEYBOARDS_UI)
+
+
+HOLD_KEYS_ROW_DESC = (' r45: under Sony\'s HOLD row, Patchman\'s "Buttons Locked by HOLD" row (ui/settings/HoldKeys.qml, '
+                      'shown where Sony shows its HOLD row), whose page Back closes.')
+
+
+def hold_keys_row(t):
+    """Device Settings (0x65ad72), r45 (owner's request): what HOLD locks. Under Sony's checkbox row
+    "Disable touch screen during HOLD" (010027, shown only where the Walkman has a HOLD switch), a
+    Loader with ui/settings/HoldKeys.qml: the row "Buttons Locked by HOLD" and its page, which Sony's
+    Back closes through closePeqPanel."""
+    lines = t.splitlines(keepends=True)
+    at = [i for i, l in enumerate(lines) if l.strip() == 'onClicked: disableScreenTouchDuringHoldOnOffToggled()']
+    assert len(at) == 1, at
+    end = next(i for i in range(at[0], len(lines)) if lines[i].strip() == '}')
+    indent = lines[end][:len(lines[end]) - len(lines[end].lstrip())]
+    row = indent + ('Loader{id:pmHold;visible:is_available_hw_hold_sw;'
+                    'source:"file:///system/vendor/sony-peq/ui/settings/HoldKeys.qml"}\n')
+    return ''.join(lines[:end + 1]) + row + ''.join(lines[end + 1:])
 
 
 def keyboards(sony):
@@ -417,7 +439,7 @@ def main():
         t = fit_settings_list(before)
         desc = 'NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612).'
         if off == 0x65ad72:          # r42: and the Text Input row names the keyboards checked
-            t, desc = text_input_row(t), desc + KEYBOARDS_ROW_DESC
+            t, desc = text_input_row(t), desc + KEYBOARDS_ROW_DESC + HOLD_KEYS_ROW_DESC
         write('%x-%s.json' % (off, name), before, t, desc)
     keyboards(sony)                  # r42: the keyboards of Sony's text popup, and their Settings screen
     # r40: Language Settings (0x658e32): a fixed 501 px list from y 88 of the screen, then the
@@ -704,14 +726,21 @@ def main():
     t = ''.join(lines[:-1]) + WIFI_PANEL_HOOK + lines[-1]
     # r36: Sound gets a DSEE Ultimate checkbox row after Sound Settings (ui/dsee/DseeRow.qml).
     t = once(t, 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n', DSEE_ROW_HOOK + BT_ROW_HOOK + 'SettingItemNormal{\nvisible:hasFeatureUserPreset\n')
-    # r36: v1.5.1's Settings rows (Sorting Options, Cassette Screen, Parametric EQ) in Sony's language;
+    # r45 (owner's request): v1.5.1's Cassette Screen checkbox becomes a row that opens the cassette's
+    # page (ui/cassette/CassetteRow.qml: the switch and the tape for each format), in its place.
+    t = once(t, 'SettingItemCheckbox{\ntitle:"Cassette Screen"\n'
+                'description:rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:"Show cassette while HOLD is on"):"Loading..."\n'
+                'checked:!!(rootSetting.modCassettePreferences&&rootSetting.modCassettePreferences.cassetteEnabled)\n'
+                'enabled:!!(rootSetting.modCassettePreferences&&rootSetting.modCassettePreferences.ready&&!rootSetting.modCassettePreferences.saving)\n'
+                'onClicked:rootSetting.modCassettePreferences.saveCassetteEnabled(!rootSetting.modCassettePreferences.cassetteEnabled)\n'
+                'onEdgeReleased:rootSetting.onReleased()\nonEdgeCanceled:rootSetting.onReleased()\n'
+                'onPressedYPosition:rootSetting.pressedYPosition(posY)\nonMovedYPosition:rootSetting.movingYPosition(posY)\n}\n',
+             CASSETTE_ROW_HOOK)
+    # r36: v1.5.1's Settings rows (Sorting Options, Parametric EQ) in Sony's language;
     # r37: with Sony's "+viewstyle.empty_string", as Settings is made before Sony's translation loads.
     t = translated(t, PM_TEXT, [
         ('title:"Sorting Options"', 'title:PmText.t("Sorting Options")+viewstyle.empty_string'),
         ('description:"Album order inside an artist"', 'description:PmText.t("Album order inside an artist")+viewstyle.empty_string'),
-        ('title:"Cassette Screen"', 'title:PmText.t("Cassette Screen")+viewstyle.empty_string'),
-        ('description:rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:"Show cassette while HOLD is on"):"Loading..."',
-         'description:PmText.t(rootSetting.modCassettePreferences?(rootSetting.modCassettePreferences.error.length?rootSetting.modCassettePreferences.error:"Show cassette while HOLD is on"):"Loading...")+viewstyle.empty_string'),
         ('title:"Parametric EQ"', 'title:PmText.t("Parametric EQ")+viewstyle.empty_string'),
         ('description:"On / Off and .txt profiles"', 'description:PmText.t("On / Off and .txt profiles")+viewstyle.empty_string')])
     # r40: llusbdac: while USB DAC mode plays through llusbdac (Direct on, on the USB DAC screen), the
@@ -740,19 +769,18 @@ def main():
     for close in ('peqPanelLoader.active = false', 'sortPanelLoader.active=false', 'wifiPanelLoader.active=false'):
         t = once(t, 'item.closed.connect(function(){%s})' % close, 'item.closed.connect(function(){pmClose(%s)})' % close.split('.')[0])
     t = with_line(t, 'Loader{id:pmFade;source:"file:///system/vendor/sony-peq/ui/settings/PanelFade.qml";onLoaded:item.attach(rootSetting,blindState,controller)}\n')
-    # r43: Settings > Card emulator (ui/nfc/NfcRow.qml), one of Sony's rows right under Sony's own NFC
-    # checkbox at the end of the Bluetooth category (hidden with it in the Bluetooth receiver's
-    # settings), and its page (ui/nfc/NfcPanel.qml) as a panel, opened and closed as the Wi-Fi page.
-    t = once(t, 'onMovedYPosition:rootSetting.movingYPosition(posY)\n}\n}\n' + WIFI_ROWS_HOOK,
-             'onMovedYPosition:rootSetting.movingYPosition(posY)\n}\n' + NFC_ROW_HOOK + '}\n' + WIFI_ROWS_HOOK)
+    # r43 put Settings > Card emulator (ui/nfc/NfcRow.qml) under Sony's NFC checkbox, with its page as a
+    # panel. r45 (owner's request): no longer in Settings; the card emulator is the Home screen's tile
+    # (ui/net/NfcHomePage.qml), which opens the same page.
+    # r45: the cassette's page (ui/cassette/CassettePanel.qml), opened and closed as the Wi-Fi page
     t = once(t, 'function openWifiPanel(){pmOpen(wifiPanelLoader)}\n',
-             'function openWifiPanel(){pmOpen(wifiPanelLoader)}\nfunction openNfcPanel(){pmOpen(nfcPanelLoader)}\n')
+             'function openWifiPanel(){pmOpen(wifiPanelLoader)}\nfunction openCassettePanel(){pmOpen(cassettePanelLoader)}\n')
     t = once(t, 'function closePeqPanel(){\n',
-             'function closePeqPanel(){\nif(nfcPanelLoader.active){\nif(!nfcPanelLoader.item||nfcPanelLoader.item.close())pmClose(nfcPanelLoader)\nreturn true\n}\n')
+             'function closePeqPanel(){\nif(cassettePanelLoader.active){\nif(!cassettePanelLoader.item||cassettePanelLoader.item.close())pmClose(cassettePanelLoader)\nreturn true\n}\n')
     lines = t.splitlines(keepends=True)
-    t = ''.join(lines[:-1]) + NFC_PANEL_HOOK + lines[-1]
+    t = ''.join(lines[:-1]) + CASSETTE_PANEL_HOOK + lines[-1]
     write('649c14-wifi-settings.json', before, t,
-          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back). r43: Settings > Card emulator under Sony\'s NFC checkbox (ui/nfc/NfcRow.qml) and its page as a panel (ui/nfc/NfcPanel.qml).')
+          'NW-ZX300: Settings gets a Wi-Fi category after Bluetooth (ui/wifi/WifiRows.qml) and the Wi-Fi page as a panel (ui/wifi/WifiPanel.qml) that Sony\'s back key closes; Sound gets a DSEE Ultimate row after Sound Settings (ui/dsee/DseeRow.qml, r36); v1.5.1\'s rows follow Sony\'s language (ui/i18n, r36); Direct Source shows on and locked while USB DAC mode plays through llusbdac (ui/usbdac/UsbDacDirect.qml, r40). r41: the Wi-Fi, Sorting Options and Parametric EQ pages open and close with Sony\'s transition between its Settings screens (ui/settings/PanelFade.qml drives Sony\'s TransitFaderAnimation; Settings\' blind on Back). r45: v1.5.1\'s Cassette Screen checkbox is a row (ui/cassette/CassetteRow.qml) that opens the cassette\'s page (ui/cassette/CassettePanel.qml: the switch and the tape for each format) as a panel; no Card emulator row (r43 had one under Sony\'s NFC checkbox): the card emulator is the Home screen\'s tile.')
 
     # r14: the top bar's wireless group shows Sony's Wi-Fi strength icon while Wi-Fi is connected
     # (ui/topbar/WifiGlyph.qml), beside Sony's Bluetooth and NFC icons.
@@ -1015,27 +1043,9 @@ def main():
     write('AudioPathLabels-i18n.json', before, t, 'NW-ZX300: AudioPathLabels.js names the Audio Path menu item in Sony\'s language and gives its importers tr() (ui/i18n/PatchmanText.js, r36).')
     # r37: each binding also reads pmLang (Sony's viewstyle.empty_string, when there is one), so it
     # is evaluated again when Sony's translation is loaded or changed, like Sony's own text.
+    # (r45: the PEQ and sorting pages are the port's own, ui/PeqPanel.qml and ui/SortingOptions.qml.)
     LANG = '    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""\n'
     for src, name, pairs in (
-            ('src/ui/PeqPanel.qml', 'PeqPanel-i18n.json', [
-                ('    id: panel\n', '    id: panel\n' + LANG),
-                ('text: "Parametric EQ"', 'text: PmText.t("Parametric EQ") + pmLang'),
-                ('text: "Back"', 'text: PmText.t("Back") + pmLang'),
-                ('text: panel.eqEnabled ? "PEQ On" : "PEQ Off"', 'text: (panel.eqEnabled ? PmText.t("PEQ On") : PmText.t("PEQ Off")) + pmLang'),
-                ('text: panel.selected.length ? panel.selected : "No profile selected"', 'text: (panel.selected.length ? panel.selected : PmText.t("No profile selected")) + pmLang'),
-                ('text: "Load profile (.txt)"', 'text: PmText.t("Load profile (.txt)") + pmLang'),
-                ('text: "Refresh"', 'text: PmText.t("Refresh") + pmLang'),
-                ('text: "No .txt profiles in PEQ"', 'text: PmText.t("No .txt profiles in PEQ") + pmLang'),
-                ('text: panel.message.length ? panel.message : "Tap a profile to load and enable it."',
-                 'text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Tap a profile to load and enable it.")) + pmLang')]),
-            ('src/ui/SortingOptions.qml', 'SortingOptions-i18n.json', [
-                ('    id: panel\n', '    id: panel\n' + LANG),
-                ('text: "Sorting Options"', 'text: PmText.t("Sorting Options") + pmLang'),
-                ('text: "Albums inside an artist"', 'text: PmText.t("Albums inside an artist") + pmLang'),
-                ('                    text: modelData\n', '                    text: PmText.t(modelData) + pmLang\n'),
-                ('text: panel.message.length ? panel.message : "Albums without a year stay at the end of year order."',
-                 'text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Albums without a year stay at the end of year order.")) + pmLang'),
-                ('text: "Back"', 'text: PmText.t("Back") + pmLang')]),
             ('src/ui/AudioPath.qml', 'AudioPath-i18n.json', [
                 ('    id: panel\n', '    id: panel\n' + LANG),
                 ('liveTitle || "No track information"', '(liveTitle || PmText.t("No track information")) + pmLang'),

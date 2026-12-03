@@ -731,9 +731,20 @@ Item {
             tryCompare(net, "installed", true, 3000)
             net.sent = 0
             p.showNow = true
-            findChild(p, "patchmanNetFavoriteNow").clicked()
+            var fav = findChild(p, "patchmanNetFavoriteNow"), on = findChild(p, "patchmanNetFavoriteOn")
+            verify(!on.visible, "not in favorites: Sony's button as it is")
+            fav.clicked()
             tryVerify(function () { return cmd(0) === "fav-now\n" }, 3000)
             verify(net.favNow)
+            // r45 (owner): in favorites, the button is white with black text
+            verify(on.visible)
+            compare(String(on.color), "#ffffff")
+            compare(on.children[0].text, fav.text)
+            compare(String(on.children[0].color), "#000000")
+            fav.pressed()
+            compare(String(on.color), "#b4b4b4")                           // pressed: Sony's L2 grey
+            fav.released()
+            compare(String(on.color), "#ffffff")
             findChild(p, "patchmanNetUpNext").clicked()
             var q = findChild(p, "patchmanNetQueue")
             verify(q.open)
@@ -1236,6 +1247,37 @@ Item {
         // half a second after it comes), so Sound settings (Options) is Sony's slide at once: the
         // page's picture in Sony's player screen (in Sony's grid); back on the player screen it is the
         // page again, and when Now Playing goes Sony goes back to where it was under the page
+        // r45 (owner's request): on the card emulator's page (from Home), Sony's Options button opens the
+        // page's options; the page has Sony's dialog manager for Sony's option menu
+        function test_23b_options_button_card_emulator() {
+            put("state.json", stateJson({ st: "stopped" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var grid = makeGrid()
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("nfcstub/"), diagUrl: dir + "net-diag.txt",
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            h.netState.dir = dir
+            h.openPanel("nfc")
+            verify(h.isOpen)
+            compare(h.panel.objectName, "patchmanNfcHomePage")
+            verify(h.panel.dialogs === fakeDialogs)
+            verify(h.nfcShown)
+            tryVerify(function () { return h.optionCatcher !== null && h.optionCatcher.visible }, 2000)
+            compare(h.optionCatcher.x, 360)
+            mouseClick(h.optionCatcher)
+            compare(h.panel.optionsShown, 1)
+            // Sony's dialog open over the page: the catcher stands aside for Sony's own buttons
+            fakeDialogs.dialogOpen()
+            tryVerify(function () { return !h.optionCatcher.visible }, 2000)
+            fakeDialogs.closed()
+            tryVerify(function () { return h.optionCatcher.visible }, 2000)
+            verify(h.back())
+            verify(!h.isOpen)
+            tryVerify(function () { return !h.optionCatcher.visible }, 2000)
+            h.optionTapped()                         // (the page gone: nothing of its)
+            compare(fakeScreens.screenID, "MusicPlayerTop")
+        }
+
         function test_23_options_button_sound_settings() {
             put("state.json", stateJson({ st: "playing", src: "yt" }))
             fakeScreens.screenID = "MusicPlayerTop"
@@ -1888,10 +1930,22 @@ Item {
             put("hook-cmd", "")
             findChild(menu, "patchmanPowerMenu_restart").clicked(null)
             verify(menu.restarting)
+            // r45: Sony's power-off screen, saying "Restarting", over the whole window first
+            var screen = findChild(root, "patchmanRestartScreen") || findChild(menu.topItem(), "patchmanRestartScreen")
+            verify(screen !== null)
+            verify(screen.visible)
+            compare(screen.parent, menu.topItem())
+            compare(screen.width, menu.topItem().width)
+            compare(findChild(screen, "patchmanRestartLogo").source.toString(), "qrc:/sys_shutdown_logo.png")
+            var label = findChild(screen, "patchmanRestartText")
+            compare(label.text, "Restarting")
+            compare(Math.round(label.mapToItem(screen, 0, label.baselineOffset).y), 556 + Math.round((screen.height - 800) / 2))
             tryVerify(function () { fetch("hook-cmd"); return files["hook-cmd"] === "reboot\n" }, 3000)
             compare(spy.count, 1)
             host.state = "NoneDialog"                // Sony's Back
             verify(!menu.visible)
+            verify(screen.visible)                   // (still restarting)
+            screen.destroy()
         }
 
         // r42 (owner: "Power Menu should be system wide"): Sony's main window (0x611889) loads the menu
@@ -3514,6 +3568,243 @@ Item {
         // r42: Qt 5.3 keeps every XMLHttpRequest whose read fails for good (its error path never
         // lets go of the object): state.json, a page and the meter's and the spectrum's files are
         // read with one request object each, opened again for every read, not a new one a poll
+        // r45 (owner's request): a page (YouTube Music, DLNA, Card emulator) opens and closes with Sony's
+        // own transition between its screens of one window (its component, "fade", as FrameWork runs it),
+        // not r16's slide from the right: Home fades out (the black curtain over it follows `homeHeld`),
+        // the page held at 0 and shown whole at the end; Back: the page fades out over black, then Home
+        function test_76_account_while_the_sign_in_works() {
+            // r45 (owner's request): while the sign-in works and the player is prepared, the account
+            // row shows the account and Sign out only: netplayd is not asked for the sign-in page
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped", signedIn: true, signInValid: true, account: "Test Account", needPrepare: false,
+                                          pair: { active: false, url: "", code: "", step: "done", status: "Ready. YouTube Music plays signed in as Test Account." } }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "signInValid", true, 3000)
+            net.sent = 0
+            p.shown()
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            findChild(p, "patchmanNetAccount").clicked(null)
+            verify(p.showSignIn)
+            var v = findChild(p, "patchmanNetSignIn")
+            tryVerify(function () { return v !== null && v.visible }, 3000)
+            verify(v.settled)
+            compare(findChild(p, "patchmanNetMusicTitle").titleText, "YouTube account")
+            verify(findChild(p, "patchmanNetSignInSettled").visible)
+            verify(!findChild(p, "patchmanNetSignInStatus").visible)
+            verify(!findChild(p, "patchmanNetSignInCode").parent.visible)
+            verify(!findChild(p, "patchmanNetSignInAgain").visible)
+            verify(findChild(p, "patchmanNetSignOut").visible)
+            wait(400)
+            verify(!cmd(1))
+            // YouTube updated its player: the page is offered again, for the player only
+            put("state.json", stateJson({ st: "stopped", signedIn: true, signInValid: true, account: "Test Account", needPrepare: true,
+                                          pair: { active: false, url: "", code: "", step: "", status: "" } }))
+            tryCompare(v, "settled", false, 3000)
+            compare(findChild(p, "patchmanNetMusicTitle").titleText, "YouTube Sign-in")
+            var again = findChild(p, "patchmanNetSignInAgain")
+            verify(again.visible)
+            compare(again.text, "Open the sign-in page")
+            again.clicked()
+            tryVerify(function () { return cmd(1) === "signin\n" }, 3000)
+            verify(!p.back())
+            tryVerify(function () { return cmd(2) === "signin-stop\n" }, 3000)
+            // YouTube refused the session: the account row says so, and the page opens with the view
+            put("state.json", stateJson({ st: "stopped", signedIn: true, signInValid: false, signInRefused: true, account: "Test Account",
+                                          needPrepare: false, pair: { active: false, url: "", code: "", step: "", status: "" } }))
+            tryCompare(net, "signInRefused", true, 3000)
+            var rows = findAll(p, "patchmanNetAccount")
+            verify(rows.length > 0 && rows[0].parent.attention)
+            p.showSignIn = true
+            tryVerify(function () { return cmd(3) === "signin\n" }, 3000)
+            verify(!v.settled)
+            // Sign out: nothing is asked of netplayd until the owner opens the page
+            findChild(p, "patchmanNetSignOut").clicked()
+            tryVerify(function () { return cmd(4) === "signout\n" }, 3000)
+            put("state.json", stateJson({ st: "stopped", signedIn: false, signInValid: false, signInRefused: false, account: "",
+                                          needPrepare: false, pair: { active: false, url: "", code: "", step: "", status: "" } }))
+            tryVerify(function () { return !net.signedIn && !net.signInValid && !net.signInRefused }, 3000)
+            verify(!v.settled)
+            compare(findChild(p, "patchmanNetSignInAgain").text, "Open the page again")
+        }
+
+        function test_74_pages_open_with_sony_transition() {
+            put("state.json", stateJson({ st: "stopped" }))
+            fakeScreens.screenID = "MusicPlayerTop"
+            var grid = makeGrid(), cell = grid.cache["MusicPlayerTop"]
+            var fader = Qt.resolvedUrl("framework/TransitFaderAnimation.qml")
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt", faderUrl: fader,
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers = [h, grid.parent]
+            h.netState.dir = dir
+            var curtain = findChild(h, "patchmanNetCurtain"), held = findChild(h, "patchmanNetHomeHeld")
+            // open
+            var t0 = Date.now(), dark = false, slid = false
+            h.openPanel("dlna")
+            verify(h.isOpen)
+            var p = h.panel
+            verify(h.fader && h.fader.running, "Sony's component")
+            compare(h.fader.effect, "fade")
+            verify(h.fader.isSameWindow)
+            compare(h.fader.durationOfFade, 100)
+            verify(h.fader.beforeScreen === held && h.fader.afterScreen === p)
+            compare(p.opacity, 0, "the page held at 0")
+            compare(p.x, 0)
+            verify(curtain.visible && curtain.parent === p.parent && curtain.z < p.z)
+            compare(curtain.y, p.y)
+            compare(curtain.height, p.height)
+            tryVerify(function () {
+                if (curtain.opacity > 0 && curtain.opacity < 1) dark = true
+                if (p.x !== 0) slid = true
+                return !h.fader.running }, 1000)
+            var took = Date.now() - t0
+            verify(dark, "Home fades out")
+            verify(!slid, "the page does not slide")
+            verify(took >= 60 && took < 600, "the page after " + took + " ms")
+            compare(p.opacity, 1)
+            compare(held.opacity, 1)
+            verify(!curtain.visible)
+            compare(cell.opacity, 1, "Sony's Home screen left alone")
+            compare(h.move, "")
+            // Back on its first level: the page fades out by Sony's component over black, then Home
+            t0 = Date.now()
+            var faded = false
+            verify(h.back())
+            verify(h.leaving && curtain.visible)
+            compare(curtain.opacity, 1)
+            verify(h.fader.running && h.fader.beforeScreen === p && h.fader.afterScreen === held)
+            tryVerify(function () { if (p.visible && p.opacity > 0 && p.opacity < 1) faded = true; return !p.visible }, 1000)
+            verify(faded, "the page fades out")
+            verify(curtain.visible && h.leaving, "black for a while")
+            tryVerify(function () { return !h.leaving }, 1000)
+            took = Date.now() - t0
+            verify(took >= 200 && took < 700, "Home after " + took + " ms")
+            verify(!curtain.visible)
+            compare(p.opacity, 1)
+            verify(p.enabled)
+            compare(cell.opacity, 1)
+            // Back as it comes in: whole at once, then out
+            h.openPanel("dlna")
+            compare(h.move, "open")
+            verify(h.back())
+            compare(h.move, "close")
+            verify(!curtain.visible || curtain.opacity === 1)
+            tryVerify(function () { return !h.leaving }, 1000)
+            verify(!p.visible && !curtain.visible)
+            compare(p.opacity, 1)
+            compare(held.opacity, 1)
+            // opened again as it goes: whole at once
+            h.openPanel("dlna")
+            tryVerify(function () { return !h.fader.running }, 1000)
+            verify(h.back())
+            verify(h.leaving)
+            h.openPanel("dlna")
+            verify(h.isOpen && !h.leaving)
+            compare(h.move, "")
+            compare(p.opacity, 1)
+            verify(!curtain.visible)
+            // Sony leaving Home as the page comes in: whole, then closed with Home's screen
+            verify(h.back())
+            tryVerify(function () { return !h.leaving }, 1000)
+            h.openPanel("dlna")
+            compare(h.move, "open")
+            h.closePanel()
+            compare(h.move, "")
+            verify(!p.visible && !curtain.visible)
+            compare(p.opacity, 1)
+            compare(held.opacity, 1)
+            // the card emulator's page: the same
+            var n = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("nfcstub/"), diagUrl: dir + "net-diag.txt", faderUrl: fader,
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers.push(n)
+            n.netState.dir = dir
+            n.openPanel("nfc")
+            compare(n.panel.objectName, "patchmanNfcHomePage")
+            verify(n.fader.running && n.fader.afterScreen === n.panel)
+            compare(n.panel.opacity, 0)
+            tryVerify(function () { return !n.fader.running }, 1000)
+            compare(n.panel.opacity, 1)
+            // without Sony's component: whole at once
+            var w = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt",
+                                                        faderUrl: Qt.resolvedUrl("framework/NoSuchFader.qml"),
+                                                        screenControllerOverride: fakeScreens, dialogManagerOverride: fakeDialogs })
+            leftovers.push(w)
+            w.netState.dir = dir
+            w.openPanel("dlna")
+            verify(w.isOpen)
+            compare(w.panel.opacity, 1)
+            compare(w.panel.x, 0)
+            verify(!findChild(w, "patchmanNetCurtain").visible)
+        }
+
+        // r45: from page to page in YouTube Music as between Sony's lists: the page leaving fades out by
+        // Sony's component (its parts follow `levelHeld`), the next one shown whole at the end; touches
+        // wait meanwhile; Back again meanwhile makes the first change at once; rows arriving show at once
+        function test_75_music_pages_with_sony_transition() {
+            clearCmds()
+            put("state.json", stateJson({ st: "stopped" }))
+            var p = musicComponent.createObject(root, { net: stateComponent.createObject(root, { dir: dir }),
+                                                        faderUrl: Qt.resolvedUrl("framework/TransitFaderAnimation.qml") })
+            leftovers = [p]
+            p.net.sent = 0
+            p.shown()
+            verify(!p.levelMoving, "the first page at once")
+            tryVerify(function () { var c = cmd(0); return c !== undefined && c.indexOf("page\n") === 0 }, 3000)
+            var id = files["cmd.0"].split("\n")[1]
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            var list = findChild(p, "patchmanNetMusicList"), title = findChild(p, "patchmanNetMusicTitle")
+            var held = findChild(p, "patchmanNetLevelHeld"), mask = findChild(p, "patchmanNetLevelMask")
+            compare(list.opacity, 1)
+            // an album: Home fades out, then the album's page
+            var t0 = Date.now(), mid = false, slid = false
+            p.openItem(1, 0)
+            verify(p.levelMoving)
+            compare(p.pages.length, 1, "Home still, fading out")
+            verify(p.fader.running && p.fader.beforeScreen === held)
+            compare(p.fader.effect, "fade")
+            verify(p.fader.isSameWindow)
+            verify(mask.visible, "touches wait")
+            tryVerify(function () {
+                if (list.opacity > 0 && list.opacity < 1 && title.opacity === list.opacity) mid = true
+                if (list.x !== 0) slid = true
+                return !p.levelMoving }, 1000)
+            var took = Date.now() - t0
+            verify(mid, "Home's list and title fade out")
+            verify(!slid)
+            verify(took >= 60 && took < 600, "the album's page after " + took + " ms")
+            compare(p.pages.length, 2)
+            verify(p.page.loading)
+            compare(list.opacity, 1)
+            compare(title.opacity, 1)
+            verify(!mask.visible)
+            tryVerify(function () { var c = cmd(1); return c !== undefined && c.indexOf("\nbrowse\nMPREb_C\n") > 0 }, 3000)
+            // its answer: in its place at once
+            var id2 = files["cmd.1"].split("\n")[1]
+            put("page-" + id2 + ".json", JSON.stringify({ id: id2, kind: "browse", error: "timed out" }))
+            tryVerify(function () { return !!p.page.error }, 4000)
+            verify(!p.levelMoving)
+            compare(findChild(p, "patchmanNetMusicStatus").opacity, 1)
+            // Back: Sony's fade back to Home; Back again meanwhile: Home at once, then the page closes
+            verify(!p.back())
+            verify(p.levelMoving)
+            compare(p.pages.length, 2)
+            verify(p.back(), "Back again: Home was made at once, and the page closes")
+            compare(p.pages.length, 1)
+            verify(!p.levelMoving)
+            compare(list.opacity, 1)
+            compare(held.opacity, 1)
+            // with the page hidden: at once
+            p.visible = false
+            p.openLibrary("recent", "Recently played")
+            verify(!p.levelMoving)
+            compare(p.pages.length, 2)
+        }
+
         function test_70_one_request_object_per_reader() {
             var missing = Qt.resolvedUrl("no-such-folder/")
             var net = stateComponent.createObject(root, { dir: missing })   // (polls every 150 ms)

@@ -14,7 +14,8 @@ UI = HERE.parent.parent / 'targets/nw-zx300/ui'
 
 
 def fixture(text):
-    for old, new in (('"qrc:/components"', '"../framework"'), ('"qrc:/parts"', '"../framework"'),
+    for old, new in (('"qrc:/ic_list_full_end_mask_', '"../images/list_end_mask_'),   # r45: Sony's edge glow images
+                     ('"qrc:/components"', '"../framework"'), ('"qrc:/parts"', '"../framework"'),
                      ('"qrc:/framework"', '"../framework"'), ('import "qrc:/"', 'import "../framework"'),
                      ('"qrc:/list_full_pressed.png"', '"images/list_pressed.png"'),
                      ('"qrc:/assets/images/separator_sub.png"', '"images/sep_sub.png"'),
@@ -41,7 +42,7 @@ def main():
         for f in (HERE / d).iterdir():
             if f.is_file():
                 shutil.copy(f, fw / f.name)
-    for sub in ('nfc', 'i18n'):
+    for sub in ('nfc', 'i18n', 'common'):   # r45: common, Sony's list edge glow
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():
             if f.is_dir():                  # ui/nfc/images (r43: the NFC-off mark): as it is

@@ -1,6 +1,6 @@
 """Build the NW-ZX300 package (Nextman_NW-ZX300.zip, target.json package_name) from the official Patchman_NW-A55.zip release.
 
-    python3 source/tools/build-zx300.py Patchman_NW-A55.zip OUTPUT_DIR --zx500-dsee DIR [--zx300-player HgrmMediaPlayerApp_n]
+    python3 source/tools/build-zx300.py Patchman_NW-A55.zip OUTPUT_DIR --zx500-dsee DIR --cassette-art DIR [--zx300-player HgrmMediaPlayerApp_n]
 
 Walkman One for ZX300 ships the exact player, audio daemon, boot script and
 media client that Patchman v1.5.1 was built against (targets/nw-zx300/target.json).
@@ -66,15 +66,19 @@ def write_bundle(infos, members):
     return b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff' + body + struct.pack('<II', zlib.crc32(tar), len(tar) & 0xffffffff)
 
 
-def source_bytes(source, zx500):
-    """A new member's bytes: a file of this tree, or $ZX500/NAME from the --zx500-dsee folder."""
+def source_bytes(source, zx500, cassette=None):
+    """A new member's bytes: a file of this tree, $ZX500/NAME from the --zx500-dsee folder, or (r45)
+    $CASSETTE/NAME from the --cassette-art folder (tools/cassette-art.py: Wampy's tapes and reels)."""
     if source.startswith('$ZX500/'):
         check(zx500, f'{source}: needs --zx500-dsee DIR (python3 source/tools/zx500-dsee.py, from your NW-ZX500 firmware)')
         return (pathlib.Path(zx500) / source[len('$ZX500/'):]).read_bytes()
+    if source.startswith('$CASSETTE/'):
+        check(cassette, f'{source}: needs --cassette-art DIR (python3 source/tools/cassette-art.py, from your Wampy installer)')
+        return (pathlib.Path(cassette) / source[len('$CASSETTE/'):]).read_bytes()
     return (HERE / source).read_bytes()
 
 
-def apply_overlay(members, overlay, zx500=None, verify=True):
+def apply_overlay(members, overlay, zx500=None, verify=True, cassette=None):
     """Return the payload members with the ZX300 edits applied; every step is hash-checked.
 
     verify=False skips only the output pins: tools/pin-zx300.py computes them here and rewrites them."""
@@ -102,7 +106,7 @@ def apply_overlay(members, overlay, zx500=None, verify=True):
         check(not verify or SHA(out[name]) == m['output_sha256'], f'overlay: {name} output')
     for n in overlay.get('new_members', []):
         check(n['name'] not in members, f'overlay: new member {n["name"]} already exists')
-        out[n['name']] = source_bytes(n['source'], zx500)
+        out[n['name']] = source_bytes(n['source'], zx500, cassette)
         check(not verify or SHA(out[n['name']]) == n['sha256'], f'overlay: new member {n["name"]}')
     return out
 
@@ -146,6 +150,7 @@ def main():
     ap.add_argument('output_dir')
     ap.add_argument('--zx300-player', help='Walkman One for ZX300 HgrmMediaPlayerApp_n, for an extra rebuild proof')
     ap.add_argument('--zx500-dsee', help='folder written by tools/zx500-dsee.py (DSEE Ultimate engine and model)')
+    ap.add_argument('--cassette-art', help='folder written by tools/cassette-art.py (r45: Wampy\'s tapes and reels)')
     a = ap.parse_args()
 
     target = json.loads((HERE / 'targets/nw-zx300/target.json').read_text())
@@ -210,8 +215,9 @@ def main():
     # r41: every file under ui/ and bin/ ships, staged and pinned as overlay.json says (prints its own PASS).
     members_check = [sys.executable, '-I', str(HERE / 'tools/check-zx300-members.py')]
     members_check += ['--zx500-dsee', a.zx500_dsee] if a.zx500_dsee else []
+    members_check += ['--cassette-art', a.cassette_art] if a.cassette_art else []
     check(subprocess.run(members_check).returncode == 0, 'tools/check-zx300-members.py')
-    zx_members = apply_overlay(members, overlay, a.zx500_dsee)
+    zx_members = apply_overlay(members, overlay, a.zx500_dsee, cassette=a.cassette_art)
     changed = sorted(n for n in members if zx_members[n] != members[n])
     check(changed == sorted(['player', *overlay['members']]), f'unexpected changed payloads: {changed}')
     added = [n['name'] for n in overlay.get('new_members', [])]

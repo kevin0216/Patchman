@@ -3,6 +3,7 @@ import "qrc:/components"
 import "qrc:/parts"
 import "qrc:/framework"
 import "NetText.js" as Tn
+import "../common"
 
 // NW-ZX300 port r24: Up next — the network player's queue (netplayd's queue.json); tap a song to
 // play it; the Autoplay switch (YouTube Music's suggestions follow when the queue ends). Slides
@@ -364,6 +365,8 @@ Rectangle {
         }
         onCountChanged: if (view.open) positionViewAtIndex(Math.max(0, view.queue.idx), ListView.Beginning)
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: list }
     // r39: no scroll bar: Sony's (SCmnScrollBarForContentsList) is its index bar, made for lists
     // with initial letters to drag through; without them it showed a bar that did not follow.
     SCmnLabel {

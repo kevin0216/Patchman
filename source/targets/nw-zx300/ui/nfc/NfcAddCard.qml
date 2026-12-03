@@ -3,6 +3,7 @@ import "qrc:/components"
 import "qrc:/parts"
 import "qrc:/framework"
 import "NfcText.js" as Tn
+import "../common"
 
 // NW-ZX300 port r43 (owner's request): Card emulator > Add a card, a card made on the Walkman itself:
 // a FeliCa (Lite-S) card's ID, its card key (optional) and a name, each typed with Sony's keyboard
@@ -299,6 +300,8 @@ Rectangle {
             }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: flick }
     SCmnScrollIndicator {
         anchors { top: flick.top; bottom: flick.bottom; right: flick.right; rightMargin: 4 }
         z: 10

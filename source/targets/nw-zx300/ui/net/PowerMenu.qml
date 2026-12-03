@@ -12,6 +12,8 @@ import "NetText.js" as Tn
 // r42 (owner: system wide): Sony's main window (0x611889) loads it over its dialog layer
 // (qrc:/framework/Dialog.qml, its `dialog`) once at start, so it works on every screen and in every mode
 // (USB DAC, Bluetooth receiver); NetHome made it before, only once Home had been laid out.
+// r45 (owner: Restart only takes a while): while Sony's power manager restarts the Walkman, Sony's
+// power-off screen says "Restarting" (restartScreen).
 Item {
     id: menu
     objectName: "patchmanPowerMenu"
@@ -51,9 +53,70 @@ Item {
     function restart() {
         if (restarting) return
         restarting = true
-        var x = new XMLHttpRequest()
-        x.open("PUT", hookCmd)
-        x.send("reboot\n")
+        restartScreen.parent = topItem()
+        restartScreen.visible = true
+        rebootSoon.start()                  // (once the screen is drawn)
+    }
+    function topItem() {
+        var p = menu
+        while (p.parent) p = p.parent
+        return p
+    }
+    Timer {
+        id: rebootSoon
+        interval: 150
+        onTriggered: {
+            var x = new XMLHttpRequest()
+            x.open("PUT", menu.hookCmd)
+            x.send("reboot\n")
+            notRestarted.start()
+        }
+    }
+    // the Walkman still running after 2 minutes: the restart did not happen (no hook): back
+    Timer {
+        id: notRestarted
+        interval: 120000
+        onTriggered: { restartScreen.visible = false; menu.restarting = false }
+    }
+
+    // r45 (owner's request: "it takes time to restart"): Sony's power manager stops its services
+    // before the restart, and nothing showed meanwhile. Sony's power-off screen (qml-dump 0x605e94,
+    // ShutdownLogo.qml: black, qrc:/sys_shutdown_logo.png centred: the WALKMAN logo over
+    // "Power Off" in #999999) with "Restarting" in place of "Power Off" (English only, the owner's
+    // choice). The picture is Sony's own, from the app; its "Power Off" (x 156-327, y 527-556, cap
+    // height 28 px, baseline 556) is covered. Over the whole window (its top item), taking every touch.
+    Rectangle {
+        id: restartScreen
+        objectName: "patchmanRestartScreen"
+        visible: false
+        z: 100000
+        width: parent ? parent.width : 480
+        height: parent ? parent.height : 800
+        color: "black"
+        Item {
+            width: 480
+            height: 800
+            anchors.centerIn: parent
+            Image {
+                objectName: "patchmanRestartLogo"
+                anchors.centerIn: parent
+                fillMode: Image.Pad
+                source: restartScreen.visible ? "qrc:/sys_shutdown_logo.png" : ""
+            }
+            Rectangle { x: 0; y: 512; width: 480; height: 60; color: "black" }
+            SCmnLabel {
+                id: restartText
+                objectName: "patchmanRestartText"
+                width: 480
+                y: 556 - baselineOffset
+                horizontalAlignment: Text.AlignHCenter
+                text: "Restarting"
+                color: "#999999"
+                font.pixelSize: 38
+                font.weight: Font.Light
+            }
+        }
+        MouseArea { anchors.fill: parent; preventStealing: true }
     }
 
     Item {

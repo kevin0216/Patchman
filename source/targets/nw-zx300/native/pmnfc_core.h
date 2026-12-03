@@ -245,8 +245,12 @@ struct FelicaCard {
     uint8_t block[FELICA_MAX_BLOCKS][16];   // Lite-S: block[0] = SPAD0 .. block[13] = SPAD13, block[14] = REG
     uint8_t mc[16];                         // Lite-S: the MC block (0x88)
     uint8_t dfc[2];                         // Lite-S: the ID block's data format code (zeros: none)
+    uint8_t id_data[6];                     // Lite-S: the ID block's last 6 bytes, after the IDm and DFC (zeros
+                                            // unless the card type sets them)
     uint8_t rc[16];                         // Lite-S: the RC block (0x80) as the reader wrote it (r43)
     uint8_t ck[16];                         // Lite-S: the card key as in block 0x87 (card file ck=; else zeros)
+    uint8_t wcnt[3];                        // Lite-S: the WCNT block's write count (0x90), little-endian; zeros
+                                            // unless the card type sets it
 #ifdef PMNFC_PERSONAL
 #include "pmnfc_personal_card.h"
 #endif
@@ -361,17 +365,20 @@ inline void lite_mac_block(const FelicaCard *c, const int *blk, int nb, uint8_t 
     memset(out, 0, 16);
     lite_mac(buf, n, sk, iv, out);
 }
-// Block b's 16 bytes (b readable). RC, MAC, SER_C, CK, WCNT, STATE and CRC_CHECK read as zeros, as
-// on the owner's card (CK and RC cannot be read back; MAC without a challenge is zero).
+// Block b's 16 bytes (b readable). RC, MAC, SER_C, CK, STATE and CRC_CHECK read as zeros, as on the
+// owner's card (CK and RC cannot be read back; MAC without a challenge is zero); WCNT is the card's
+// write count in its first 3 bytes (zero unless the card type sets one).
 inline void lite_block(const FelicaCard *c, int b, uint8_t out[16]) {
     memset(out, 0, 16);
     if (b < c->nblocks || b == FELICA_LITE_S_REG) { memcpy(out, c->block[b], 16); return; }
     switch (b) {
-    case 0x82: memcpy(out, c->idm, 8); out[8] = c->dfc[0]; out[9] = c->dfc[1]; break;   // ID
+    case 0x82: memcpy(out, c->idm, 8); out[8] = c->dfc[0]; out[9] = c->dfc[1];          // ID
+               memcpy(out + 10, c->id_data, 6); break;
     case 0x83: memcpy(out, c->idm, 8); memcpy(out + 8, c->pmm, 8); break;               // D_ID
     case 0x85: out[0] = (uint8_t)(c->system_code >> 8); out[1] = (uint8_t)c->system_code; break;   // SYS_C
     case 0x86: out[1] = 0x01; break;                                                    // CKV 0001
     case 0x88: memcpy(out, c->mc, 16); break;                                           // MC
+    case 0x90: memcpy(out, c->wcnt, 3); break;                                          // WCNT
     }
 }
 

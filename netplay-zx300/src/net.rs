@@ -117,6 +117,23 @@ impl Reading {
     }
 }
 
+/// r45: a host's IPv4 addresses before its IPv6 ones (each family in the resolver's order), for every
+/// agent that goes out to the internet (YouTube's API, streams, artwork). On the owner's Wi-Fi the
+/// Walkman gets an IPv6 address and default route from the router (SLAAC) and reaches the router
+/// over IPv6, but nothing past it (ping6 and TCP to Google's hosts time out; a computer on the same
+/// router reaches them), while the resolver gives Google's hosts' IPv6 addresses first (musl orders
+/// them so once there is a global IPv6 address). ureq gives a host's addresses one connect deadline
+/// (10 s), each half of what is left: after eight IPv6 addresses IPv4 had about 40 ms, and an
+/// artwork request (10 s in all) was over by then ("0 artwork in 20 s"); a new connection to
+/// YouTube's API reached IPv4 about 10 s late. IPv6 is still tried after IPv4, and alone when
+/// there is no IPv4 address.
+pub fn v4_first(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+    use std::net::ToSocketAddrs;
+    let mut v: Vec<SocketAddr> = netloc.to_socket_addrs()?.collect();
+    v.sort_by_key(|a| a.is_ipv6());
+    Ok(v)
+}
+
 /// The address the kernel would send from to the internet (a UDP "connect" sends nothing).
 pub fn own_ip() -> Option<Ipv4Addr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -542,6 +559,17 @@ pub(crate) fn set_up_for_test(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r45: IPv4 addresses before IPv6 ones (the Walkman's IPv6 may not reach past the router)
+    #[test]
+    fn v4_first_orders_ipv4_first() {
+        let v = v4_first("localhost:80").unwrap();
+        assert!(!v.is_empty());
+        assert!(v.windows(2).all(|w| !(w[0].is_ipv6() && w[1].is_ipv4())), "{v:?}");
+        let v = v4_first("[::1]:80").unwrap();
+        assert!(v[0].is_ipv6());
+        assert!(v4_first("127.0.0.1:80").unwrap()[0].is_ipv4());
+    }
 
     fn id(ip: &str, gw: &str, ssid: &str) -> Option<String> {
         Reading { ip: ip.parse().ok(), gw: gw.parse().ok(), wifi: Some(ssid.into()) }.identity()

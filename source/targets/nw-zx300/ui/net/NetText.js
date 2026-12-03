@@ -90,6 +90,12 @@ var T = {
     "Opening…": ["正在開啟…", "開いています…"],
     "Keep this screen open until the page says it is done.": ["請保持此畫面開啟，直到網頁顯示完成為止。", "ページに完了と表示されるまで、この画面を開いたままにしてください。"],
     "Open the page again": ["再次開啟網頁", "ページをもう一度開く"],
+    // r45: the account while the sign-in works (no sign-in page then)
+    "YouTube account": ["YouTube 帳號", "YouTube アカウント"],
+    "To sign in with another account, sign out first.": ["要改用其他帳號登入，請先登出。", "別のアカウントでログインするには、先にログアウトしてください。"],
+    "Open the sign-in page": ["開啟登入網頁", "ログインページを開く"],
+    "YouTube refused this sign-in (it may have expired). Sign in again on the page below.": ["YouTube 拒絕了這個登入（可能已過期）。請在下方的網頁重新登入。", "YouTube がこのログインを拒否しました（期限切れの可能性があります）。下のページでもう一度ログインしてください。"],
+    "YouTube refused the sign-in: sign in again": ["YouTube 拒絕了登入：請重新登入", "YouTube がログインを拒否しました：もう一度ログインしてください"],
     // the sign-in page's progress (netplayd pair.rs)
     "Waiting for your phone or computer…": ["正在等待手機或電腦…", "スマートフォンまたはパソコンを待っています…"],
     "The sign-in page closed after 15 minutes.": ["登入網頁已在 15 分鐘後關閉。", "ログインページは 15 分後に閉じられました。"],

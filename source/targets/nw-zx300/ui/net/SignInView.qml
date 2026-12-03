@@ -8,6 +8,8 @@ import "NetText.js" as Tn
 // the owner opens it on a device on the same Wi-Fi, types the code shown here and pastes their
 // YouTube cookies, and that browser prepares YouTube's player code for the Walkman. Leaving the
 // view closes the page. Signed in, the view also offers Sign out.
+// r45 (owner's request): while the sign-in works and YouTube's player is prepared, the page is not
+// opened (netplayd refuses it too, and closes it once done): the view shows the account and Sign out.
 Rectangle {
     id: view
     objectName: "patchmanNetSignIn"
@@ -20,10 +22,19 @@ Rectangle {
     readonly property string step: pair.step || ""
     property bool wasSignedIn: false
     property bool changed: false
+    // r45: the account only (no page): the sign-in works and the player is prepared
+    readonly property bool settled: !!net && net.signInValid && !net.needPrepare && !open
+    // the page was asked for since the view was shown
+    property bool asked: false
 
     function shown() {
         wasSignedIn = net.signedIn
         changed = false
+        asked = false
+        if (!settled) ask()
+    }
+    function ask() {
+        asked = true
         net.signIn()
     }
     function hidden() {
@@ -40,12 +51,25 @@ Rectangle {
         SCmnLabel {
             width: parent.width
             wrapMode: Text.WordWrap
-            text: (!view.net ? "" : view.net.signedIn
+            text: (!view.net ? "" : view.net.signedIn && view.net.signInRefused && !view.open
+                ? Tn.t("YouTube refused this sign-in (it may have expired). Sign in again on the page below.")
+                : view.net.signedIn
                 ? (view.net.account ? Tn.t("Signed in as %1.", view.net.account) : Tn.t("Signed in."))
                   + (view.net.needPrepare ? " " + Tn.t("YouTube updated its player: open the page below again to refresh it.") : "")
                 : Tn.t("Sign in to YouTube so the Walkman can play when YouTube asks it to prove it is not a bot.")) + viewstyle.empty_string
             color: viewstyle.textcolor.L1
             font.pixelSize: viewstyle.textsize.M
+            font.weight: Font.Light
+        }
+
+        SCmnLabel {
+            objectName: "patchmanNetSignInSettled"
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: view.settled
+            text: Tn.t("To sign in with another account, sign out first.") + viewstyle.empty_string
+            color: viewstyle.textcolor.L2
+            font.pixelSize: viewstyle.textsize.S
             font.weight: Font.Light
         }
 
@@ -96,10 +120,10 @@ Rectangle {
             wrapMode: Text.WordWrap
             maximumLineCount: 4
             elide: Text.ElideRight
-            visible: text.length > 0
+            visible: !view.settled && text.length > 0
             // netplayd's progress text (pair.rs) is English: tm() translates it
             text: (view.net && !view.net.online ? Tn.t("Connect to Wi-Fi to sign in.")
-                : Tn.tm(view.pair.status) || (view.open ? "" : Tn.t("Opening…"))) + viewstyle.empty_string
+                : Tn.tm(view.pair.status) || (view.open || !view.asked ? "" : Tn.t("Opening…"))) + viewstyle.empty_string
             color: view.step === "error" ? "#ff8a80" : view.step === "done" ? viewstyle.textcolor.L1 : viewstyle.textcolor.L2
             font.pixelSize: viewstyle.textsize.S
             font.weight: Font.Light
@@ -124,14 +148,14 @@ Rectangle {
         GeneralSimpleButton {
             objectName: "patchmanNetSignInAgain"
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: !view.open && view.net && view.net.online
+            visible: !view.open && !view.settled && !!view.net && view.net.online
             height: 58
             minimum_width: 300
             maximum_width: 300
-            text: Tn.t("Open the page again") + viewstyle.empty_string
+            text: Tn.t(view.asked ? "Open the page again" : "Open the sign-in page") + viewstyle.empty_string
             text_size: viewstyle.textsize.M
             text_weight: Font.Light
-            onClicked: view.net.signIn()
+            onClicked: view.ask()
         }
         GeneralSimpleButton {
             objectName: "patchmanNetSignOut"

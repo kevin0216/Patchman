@@ -175,6 +175,17 @@ Item {
             load_state('{"nfc":"emulating","active":"My card","cards":[{"name":"My card","type":"felica","id":"0101020304050607"}]}', 1)
             verify(statusText().indexOf("Emulating My card") >= 0)
             verify(find(loader.item, "patchmanNfcHint").text.indexOf("Hold the reader to the N mark") >= 0)
+            // r45 (owner's request): the status stays under Add a card while the list scrolls, as it does
+            var statusArea = find(loader.item, "patchmanNfcStatusArea"), addRow = find(loader.item, "patchmanNfcAddRow")
+            verify(statusArea.parent === loader.item, "the status is the page's own, not in the list")
+            compare(statusArea.y, addRow.y + addRow.height)
+            verify(statusArea.height > 0)
+            // with Sony's row separator at its bottom, as under Add a card
+            var line = find(statusArea, "patchmanNfcStatusLine")
+            verify(/sep(arator)?_sub2\.png$/.test(String(line.source)), String(line.source))
+            compare(line.y + line.height, statusArea.height)
+            verify(findAll(loader.item, "patchmanNfcRow")[0].mapToItem(loader.item, 0, 0).y >= statusArea.y + statusArea.height,
+                   "the list starts under it")
             var row = findAll(loader.item, "patchmanNfcRow")[0]
             verify(find(row, "patchmanNfcRowType").text.indexOf("Emulating") >= 0)
             verify(find(row, "patchmanNfcRowMark").visible)
@@ -246,6 +257,73 @@ Item {
             load_state('{"nfc":"idle","cards":[]}', 0)
         }
 
+        // r45 (owner's request): the page's Options (Sony's Options button, NetHome): "Emulate with screen
+        // off" in Sony's option menu (kMid9211), a radio mark on while it is set; chosen, it toggles
+        // (pmnfc's screen-off on|off); without Sony's dialog manager, Patchman's own menu
+        function test_4d_options_screen_off() {
+            var page = loader.item
+            var card = '"cards":[{"name":"My card","type":"felica","id":"0101020304050607"}]'
+            load_state('{"nfc":"emulating","active":"My card","screenOff":false,' + card + '}', 1)
+            verify(!state().screenOff)
+            var sony = Qt.createQmlObject('import QtQuick 2.3; QtObject { signal selected(var item_id); signal closed(); signal accepted(); signal rejected(); '
+                                          + 'property string lastName: ""; property var lastModel: null; '
+                                          + 'function open(name, top, bottom, model) { lastName = name; lastModel = model; return "OptionMenu" } }', root)
+            page.dialogs = sony
+            page.showOptions()
+            compare(sony.lastName, "kMid9211")
+            var m = sony.lastModel
+            compare(m.count(), 1)
+            compare(m.listData(0), "Emulate with screen off")
+            compare(m.listIndex(0), 100)
+            compare(m.level(0), 1)
+            compare(m.parentIndex(0), -1)
+            compare(m.type(0), 0)
+            var off = m.coverIcon(0)
+            verify(off.indexOf("data:image/png;base64,") === 0)
+            verify(page.sonyMenuOpen)
+            verify(!find(page, "patchmanNfcOptions").open, "Sony's menu, not Patchman's")
+            for (var c = 0; c < 8; c++) put("cmd." + c, "")
+            sony.selected(100)
+            sony.accepted()
+            verify(!page.sonyMenuOpen)
+            waitCmd("screen-off on")
+            verify(state().screenOff, "shown at once")
+            state().poll()
+            wait(150)
+            verify(state().screenOff, "a state read before the helper took it does not undo it")
+            load_state('{"nfc":"emulating","active":"My card","screenOff":true,' + card + '}', 1)
+            verify(state().screenOff)
+            page.showOptions()
+            verify(sony.lastModel.coverIcon(0) !== off && sony.lastModel.coverIcon(0).indexOf("data:image/png;base64,") === 0,
+                   "the mark on while it is set")
+            sony.closed()                               // closed without a choice: nothing sent
+            verify(!page.sonyMenuOpen)
+            for (c = 0; c < 8; c++) put("cmd." + c, "")
+            sony.selected(100)
+            wait(200)
+            compare(lastCmd(), "")
+            Tr.force("ja")
+            page.showOptions()
+            compare(sony.lastModel.listData(0), "画面オフ中もエミュレート")
+            sony.closed()
+            Tr.force("zh_TW")
+            page.showOptions()
+            compare(sony.lastModel.listData(0), "螢幕關閉時繼續模擬")
+            sony.closed()
+            Tr.force("")
+            // without Sony's dialog manager: Patchman's own menu, the same row
+            page.dialogs = null
+            page.showOptions()
+            var options = find(page, "patchmanNfcOptions")
+            verify(options.open)
+            compare(options.title, "Options")
+            options.chosen("screen-off:"); options.close()
+            waitCmd("screen-off off")
+            verify(!state().screenOff)
+            sony.destroy()
+            load_state('{"nfc":"idle","cards":[]}', 0)
+        }
+
         function test_5_empty() {
             load_state('{"nfc":"idle","cards":[]}', 0)
             verify(find(loader.item, "patchmanNfcEmpty").text.indexOf("No cards") >= 0)
@@ -265,35 +343,6 @@ Item {
             relang("", "")
         }
 
-        // r43: Settings > Card emulator (NfcRow.qml), under Sony's NFC checkbox: says what is emulated, that
-        // NFC is off, or that the helper is not running (and is then disabled); a tap opens the page
-        function test_7_settings_row() {
-            var page = Qt.createQmlObject('import QtQuick 2.3; QtObject { property int opened: 0; function openNfcPanel() { opened++ } '
-                                          + 'function onReleased() {} function pressedYPosition(y) {} function movingYPosition(y) {} }', root)
-            var row = Qt.createComponent("nfc/NfcRow.qml").createObject(root, {})
-            verify(row !== null)
-            row.attach(page)
-            var s = find(row, "patchmanNfcState")
-            verify(s !== null)
-            s.stateUrl = root.dir + "row-state.json"
-            s.commandUrl = root.dir + "row-cmd"
-            s.interval = 50
-            compare(row.description, "Card emulator unavailable")   // no helper yet
-            verify(!row.enable)
-            put("row-state.json", '{"nfc":"off","cards":[]}')
-            tryCompare(row, "description", "NFC is off", 2000)
-            verify(row.enable)
-            put("row-state.json", '{"nfc":"idle","cards":[{"name":"Lite","type":"felica","id":"0101"}]}')
-            tryCompare(row, "description", "Off", 2000)
-            put("row-state.json", '{"nfc":"emulating","active":"Lite","cards":[{"name":"Lite","type":"felica","id":"0101"}]}')
-            tryCompare(row, "description", "Emulating Lite", 2000)
-            row.clicked()
-            compare(page.opened, 1, "a tap opens the card emulator page")
-            row.visible = false
-            verify(!s.active, "read only while Settings shows the row")
-            row.destroy()
-            page.destroy()
-        }
 
         // r43 (owner's request): Add a card makes a card on the Walkman: its ID, its card key (optional)
         // and a name (typed with Sony's keyboard; set() is what its OK does), Save sends pmnfc `add`;

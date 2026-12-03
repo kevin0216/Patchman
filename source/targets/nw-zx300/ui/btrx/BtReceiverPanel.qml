@@ -124,7 +124,12 @@ Item {
             image.fillMode = s.fillMode
             image.opacity = s.opacity
             image.anchors.topMargin = s.imageMargin
-            image.height = Qt.binding(function () { return image.implicitHeight })   // Sony sets no height
+            // Sony sets no size: the picture's own. Not its implicit size: Qt 5.3 (the player) keeps
+            // the implicit width PreserveAspectFit gave the fixed height after the fill mode goes back
+            // (Qt 5.15 reloads the image then), so Sony's stand-by picture, arriving while the panel
+            // still had the image, came out squeezed sideways after a phone left (2026-12-03).
+            image.width = Qt.binding(function () { return image.sourceSize.width })
+            image.height = Qt.binding(function () { return image.sourceSize.height })
         }
         if (deviceLabel) deviceLabel.anchors.topMargin = s.deviceMargin
         if (mainButton) mainButton.anchors.bottomMargin = s.buttonMargin

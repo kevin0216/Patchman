@@ -11,5 +11,7 @@ Item {
     signal clicked
     signal pressed
     signal released
+    signal edgeReleased
+    signal edgeCanceled
     width: minimum_width
 }

@@ -122,6 +122,14 @@ pub fn start(yt: Arc<yt::Client>, signed_in: Arc<dyn Fn() + Send + Sync>) -> Res
     Ok(p)
 }
 
+/// r45: the page in the Walkman's language (yt.hl: en, ja or zh-TW; pair.html holds the
+/// translations), in "refresh" mode while the sign-in works (only YouTube's player is prepared then:
+/// the page is opened for nothing else, serve.rs)
+pub fn page(lang: &str, refresh: bool) -> String {
+    let lang = match lang { "ja" | "zh-TW" => lang, _ => "en" };
+    PAGE.replacen("__LANG__", lang, 1).replacen("__MODE__", if refresh { "refresh" } else { "signin" }, 1)
+}
+
 fn ctype(v: &str) -> Header {
     Header::from_bytes("Content-Type", v).unwrap()
 }
@@ -165,7 +173,8 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
     let method = req.method().clone();
     match (method, path.as_str()) {
         (Method::Get, "/") => {
-            let _ = req.respond(Response::from_string(PAGE).with_header(ctype("text/html; charset=utf-8")).with_header(Header::from_bytes("Cache-Control", "no-store").unwrap()));
+            let html = page(&yt.hl(), yt.sign_in_valid());
+            let _ = req.respond(Response::from_string(html).with_header(ctype("text/html; charset=utf-8")).with_header(Header::from_bytes("Cache-Control", "no-store").unwrap()));
         }
         (Method::Get, "/worker.js") => match jsc::solver_script() {
             Ok(s) => {
@@ -206,6 +215,10 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
             if !code_ok(p, v["code"].as_str().unwrap_or("")) {
                 return reply(req, 403, json!({ "error": "That code is not the one on the Walkman." }));
             }
+            // r45: no other sign-in while this one works (Sign out on the Walkman first)
+            if yt.sign_in_valid() {
+                return reply(req, 409, json!({ "error": "The Walkman is already signed in." }));
+            }
             let session = auth::parse(v["cookies"].as_str().unwrap_or(""));
             if session.sapisid().0.is_none() {
                 return reply(req, 400, json!({ "error": "No SAPISID cookie in what you pasted. Paste all of youtube.com's cookies (the whole cookies.txt)." }));
@@ -221,6 +234,8 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
                         return reply(req, 500, json!({ "error": format!("The Walkman could not save the sign-in: {e}") }));
                     }
                     *yt.account.lock().unwrap() = name.clone();
+                    yt.refused.store(false, Ordering::SeqCst);
+                    yt.reset_web();      // r45: YouTube Music's web client afresh for this sign-in
                     yt.ensure_ids();
                     signed_in();
                     eprintln!("[netplayd] signed in");
@@ -272,7 +287,11 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
                     } else {
                         format!("Ready. YouTube Music plays signed in as {name}.")
                     });
-                    reply(req, 200, json!({ "ok": true, "signedIn": signed }))
+                    reply(req, 200, json!({ "ok": true, "signedIn": signed }));
+                    // r45: done, and the sign-in works: the page closes (no page while it works)
+                    if yt.sign_in_valid() {
+                        p.stop();
+                    }
                 }
                 Ok(_) => {
                     let _ = std::fs::remove_file(jsc::prepared_path(&id));
@@ -289,5 +308,72 @@ fn handle(p: &Pairing, yt: &yt::Client, signed_in: &(dyn Fn() + Send + Sync), mu
         _ => {
             let _ = req.respond(Response::from_string("not found").with_status_code(404));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_in_the_walkmans_language() {
+        let p = page("zh-TW", false);
+        assert!(p.contains(r#"<html lang="zh-TW" data-mode="signin">"#));
+        assert!(!p.contains("__LANG__") && !p.contains("__MODE__"));
+        assert!(page("ja", true).contains(r#"<html lang="ja" data-mode="refresh">"#));
+        assert!(page("fr", false).contains(r#"<html lang="en" data-mode="signin">"#));
+        assert!(page("\"><script>", false).contains(r#"<html lang="en""#));
+    }
+
+    /// the keys of `PAGE[from..to]`'s translation table (lines `key: "text"`)
+    fn table(from: usize, to: usize) -> Vec<String> {
+        let mut v: Vec<String> = PAGE[from..to].lines().filter_map(|l| {
+            let (k, _) = l.trim_start().split_once(": \"")?;
+            k.chars().all(|c| c.is_ascii_alphanumeric()).then(|| k.to_string())
+        }).collect();
+        v.sort();
+        v
+    }
+
+    /// the words after each `open` in the page, up to `close`
+    fn after(open: &str, close: char) -> Vec<String> {
+        PAGE.split(open).skip(1).filter_map(|s| {
+            let k = &s[..s.find(close)?];
+            (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric())).then(|| k.to_string())
+        }).collect()
+    }
+
+    /// every text the page translates has its Chinese and Japanese, and nothing else is there
+    #[test]
+    fn page_translations_complete() {
+        let (zh_at, ja_at) = (PAGE.find("\"zh-TW\": {").unwrap(), PAGE.find("\"ja\": {").unwrap());
+        let end = ja_at + PAGE[ja_at..].find("\n  }\n};").unwrap();
+        let (zh, ja) = (table(zh_at, ja_at), table(ja_at, end));
+        assert!(zh.len() > 40, "{}", zh.len());
+        assert_eq!(zh, ja);
+        let mut used = after("data-t=\"", '"');
+        used.extend(after("t(\"", '"'));
+        used.extend(after(", \"", '"').into_iter().filter(|k| zh.contains(k)));   // ANSWERS
+        used.sort();
+        used.dedup();
+        assert_eq!(used, zh);
+    }
+
+    /// what the page says the Walkman answered matches what it answers
+    #[test]
+    fn page_knows_the_walkmans_answers() {
+        let src = include_str!("pair.rs");
+        let mut n = 0;
+        for l in src.lines().filter(|l| l.contains("\"error\": ") && !l.trim_start().starts_with("//")) {
+            let Some(i) = l.find("\"error\": ") else { continue };
+            let rest = &l[i + "\"error\": ".len()..];
+            let lit = if let Some(r) = rest.strip_prefix("format!(\"") { r } else if let Some(r) = rest.strip_prefix('"') { r } else { continue };
+            let text = &lit[..lit.find('"').unwrap()];
+            let head: String = text.chars().take_while(|&c| c != '{').take(24).collect();
+            let head = head.replace('.', "\\.").replace('(', "\\(");
+            assert!(PAGE.contains(&format!("/^{head}")), "pair.html does not translate: {text}");
+            n += 1;
+        }
+        assert!(n >= 10);
     }
 }

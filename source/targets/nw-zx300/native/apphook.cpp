@@ -504,6 +504,41 @@ bool on_key(const void *meta, int index, void **argv) {
     return true;  // the press and the releases of these keys are all netplayd's
 }
 
+// ---- HOLD (r45) -------------------------------------------------------------------------------
+// Settings > Device Settings > Buttons Locked by HOLD (ui/settings/HoldKeys.qml) saves what HOLD
+// locks: "all" (Sony's HOLD; also without the file), "volumes", "play" (play/pause, next and
+// previous) or "touch" (owner, r45: the touch screen only; no button, holding power included; an
+// earlier "both" reads as all). Sony's HardkeyModel holds no key back under HOLD:
+// it marks it (HardKey | 0x8000: every event of the side buttons 2-6 from the icx_key driver; of
+// the power key 0 only the long press and its end) and emits it as usual. Nothing downstream acts
+// on a marked key (KeyReceiver's table has none of them), and the status bar's HOLD icon blinks
+// for 2 s. A key the choice leaves free has its mark cleared at HardkeyModel's own signal, before
+// any receiver sees it, so it works as with HOLD off (AppSystem's filter, Sony's actions and
+// netplayd's side buttons alike, and no blink). Holding the power button (the power menu) is locked
+// by "all" only. HOLD's own key (1) and keys from other drivers are never marked. The file is
+// read when a marked key comes (only under HOLD). (Found in the app's code: 0x1bd8e0.)
+const int kHoldMark = 0x8000, kKeyPower = 0;
+const char *const kHoldKeys = "/data/sony-peq/runtime/hold-keys.txt";
+int g_hold_logged;
+bool hold_lets(int key) {
+    bool vol = key == kKeyVolA || key == kKeyVolB, play = key == kKeyPlay || key == kKeyNext || key == kKeyPrev;
+    if (key != kKeyPower && !vol && !play) return false;
+    char b[16];
+    int fd = open(kHoldKeys, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    int n = read(fd, b, sizeof b - 1);
+    close(fd);
+    b[n > 0 ? n : 0] = 0;
+    bool lets = !strncmp(b, "volumes", 7) ? !vol : !strncmp(b, "play", 4) ? !play : !strncmp(b, "touch", 5);
+    if (lets && g_hold_logged < 20) {
+        g_hold_logged++;
+        char m[64];
+        snprintf(m, sizeof m, "HOLD: key %d let through", key);
+        log(m);
+    }
+    return lets;
+}
+
 // ---- commands ---------------------------------------------------------------------------------
 
 void handle(const char *line) {
@@ -654,6 +689,18 @@ extern "C" void _ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE(void *res
 
 // static void QMetaObject::activate(QObject *, const QMetaObject *, int local_signal_index, void **)
 extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const void *meta, int index, void **argv) {
+    // r45: a side button HOLD marked that Buttons Locked by HOLD leaves free goes on unmarked (the
+    // arguments copied: Qt copies them itself for a queued receiver while in activate)
+    void *unmarked[3];
+    int free_key;
+    if (sender && sender == g_hardkey && argv && argv[1] && argv[2] && (*(const int *)argv[1] & kHoldMark) &&
+        index == key_signal(meta) && hold_lets(*(const int *)argv[1] & ~kHoldMark)) {
+        free_key = *(const int *)argv[1] & ~kHoldMark;
+        unmarked[0] = argv[0];
+        unmarked[1] = &free_key;
+        unmarked[2] = argv[2];
+        argv = unmarked;
+    }
     if (sender && g_nfacades) {
         int facade = facade_index(sender);
         if (facade >= 0 && on_facade_signal(facade, meta, index)) return;  // held back

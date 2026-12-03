@@ -37,6 +37,9 @@ var T = {
     "Not a valid card file": ["不是有效的卡片檔案", "有効なカードファイルではありません"],
     "Could not start the card": ["無法啟動卡片", "カードを開始できませんでした"],
     "Card not found": ["找不到卡片", "カードが見つかりません"],
+    // r45: the page's Options menu (Sony's Options button); Sony's word for the menu
+    "Options": ["選項", "オプション"],
+    "Emulate with screen off": ["螢幕關閉時繼續模擬", "画面オフ中もエミュレート"],
     // r43: cards added on the Walkman (NfcAddCard.qml) and pmnfc's answers
     "Add a card": ["新增卡片", "カードを追加"],
     "Card": ["卡片", "カード"],

@@ -127,6 +127,9 @@ known_wrapper() {
 }
 
 known_player() {
+  hash_is "$1" "82108666a9bc009625413d57ccb5b1fd118c1636ce5f1665fe64f591fe92b0ea" && return 0
+  hash_is "$1" "6e0131562518d21768fe424e1f331d9de35e9a0997a9e4a19c6a873bb3fb961a" && return 0
+  hash_is "$1" "b35aece30a80de8bacd706450030a2670ac51e2cd3c5bf2a8d00a4496422f68d" && return 0
   hash_is "$1" "5a6dde02b9c3c642d5c38c23225c61abd15bb78e28bb48bff6900d3138c74322" && return 0
   hash_is "$1" "d89f2f11aa7db5835b40a94f2861a192f944a3cb8883c7d52aa6fba7251008ac" && return 0
   hash_is "$1" "b6e7d5c59401f03ecab57ef44d4206b3f02f4699a3fe13421da0c48cb8d2fd64" && return 0

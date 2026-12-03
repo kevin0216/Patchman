@@ -39,6 +39,8 @@ def fixture(text, base='.'):
                      ('"qrc:/sid_0520_usb_audio_connecting"', f'"{base}"'),
                      # r42: the Home tiles' slots (ui/net/LibraryTiles.qml), in the fixture's state/
                      ('"file:///data/sony-peq/runtime/home-tiles.json"', 'Qt.resolvedUrl("../state/home-tiles.json")'),
+                     # r45: the cassette's tapes (Wampy's art is never in the tree: these do not load)
+                     ('"file:///system/vendor/sony-cassette/assets/"', '"../cassette/assets/"'),
                      ('"file:///system/vendor/sony-peq/ui/', '"../')):
         text = text.replace(old, new)
     assert 'import "qrc:' not in text and 'file:///system' not in text, 'unmapped import'
@@ -88,15 +90,17 @@ def main():
             (out / 'covers' / f.name).write_text(fixture(f.read_text(), '../framework'))
     # r41: Sony's own transition component (qrc:/framework/TransitFaderAnimation.qml, 0x613474, and
     # the FaderAnimation it holds, 0x5fc45d), read from the player as it is; Patchman's Settings pages
-    # (ui/settings, the PEQ and sorting panels with their ZX300 edits) for Settings to open
+    # (ui/settings, the PEQ and sorting panels) for Settings to open
     (fw / 'TransitFaderAnimation.qml').write_text(fixture(ap.read(data, 0x613474)))
     (fw / 'FaderAnimation.qml').write_text(fixture(ap.read(data, 0x5fc45d)))
     (out / 'settings').mkdir(exist_ok=True)
     for f in (SRC / 'targets/nw-zx300/ui/settings').iterdir():
         if f.suffix in ('.qml', '.js'):
             (out / 'settings' / f.name).write_text(fixture(f.read_text(), '../framework'))
+    # r45: the PEQ and sorting pages are the port's own (ui/PeqPanel.qml, ui/SortingOptions.qml, in
+    # Sony's style), in place of v1.5.1's with their ZX300 edits
     for name, member in (('PeqPanel.qml', 'panel'), ('SortingOptions.qml', 'sort-panel')):
-        text = ap.edited((SRC / 'src/ui' / name).read_text(encoding='utf-8'), patch(overlay['members'][member]['patch']))
+        text = (SRC / overlay['members'][member]['source']).read_text(encoding='utf-8')
         (out / name).write_text(fixture(text, 'framework'), encoding='utf-8')
     # r42: Home's grid imports v1.5.1's AudioPathLabels.js (with its ZX300 edit) from sony-peq/ui;
     # the network tiles' images; state/ for the tiles' saved slots

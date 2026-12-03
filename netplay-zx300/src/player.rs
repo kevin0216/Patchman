@@ -409,7 +409,7 @@ pub fn spawn_with(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>, cache
     std::thread::Builder::new()
         .name("player".into())
         .stack_size(1024 * 1024)
-        .spawn(move || Engine { yt, sh: s2, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, mem_waits: 0,
+        .spawn(move || Engine { yt, sh: s2, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, web_stream: false, mem_waits: 0,
                                 ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }.run())
         .expect("player thread");
     sh
@@ -429,6 +429,8 @@ struct Engine {
     fails: u32,
     /// YouTube asked this player to prove it is not a bot: no stream requests until then
     yt_blocked_until: Option<Instant>,
+    /// r45: the song being opened came from YouTube Music's web client (yt.rs stream_web)
+    web_stream: bool,
     /// r42: waits for memory for the song loading (wait_for_memory: two, then it stops as before)
     mem_waits: u32,
     /// r42: the last song suggestions were asked after as the queue's last song started (end_early)
@@ -450,7 +452,7 @@ const YT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 
 fn is_bot_check(e: &str) -> bool {
     let l = e.to_lowercase();
-    l.contains("not a bot") || l.contains("sign in to confirm") || l.contains("http 403")
+    l.contains("not a bot") || l.contains("sign in to confirm") || l.contains("http 403") || yt::is_bot_reason(e)   // (r45: in Chinese and Japanese too)
 }
 
 impl Engine {
@@ -707,6 +709,7 @@ impl Engine {
     /// The stream's address, its headers, its length, the entry with what the stream says filled in,
     /// and r42: what the cache keeps with the song (YouTube's)
     fn resolve(&mut self, it: &QItem) -> Result<(String, Vec<(String, String)>, Option<u64>, QItem, Option<crate::cache::Meta>), String> {
+        self.web_stream = false;
         if it.src == "yt" {
             if self.sh.unblock.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 self.yt_blocked_until = None;
@@ -734,6 +737,7 @@ impl Engine {
                     yt.stream(&v)
                 }
             })?;
+            self.web_stream = s.web;
             let mut meta = it.clone();
             if meta.t.is_empty() { meta.t = s.title.clone(); }
             if meta.a.is_empty() { meta.a = s.author.clone(); }
@@ -848,7 +852,19 @@ impl Engine {
                     eprintln!("[netplayd] track {}: the network changed or went away ({e})", i + 1);
                     return self.wait_for_network(i, at);
                 }
+                // r45: an address from YouTube Music's web client refused (HTTP 403): that client
+                // is turned off for this sign-in and the song asked for again (the TV client); not
+                // YouTube's bot check
+                if it.src == "yt" && self.web_stream && e.contains("HTTP 403") {
+                    self.web_stream = false;
+                    self.yt.web_refused();
+                    return Flow::Reopen(at);
+                }
                 if it.src == "yt" && is_bot_check(&e) {
+                    if self.yt.signed_in() {
+                        // r45: the sign-in page is offered again (state.json signInValid)
+                        self.yt.refused.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
                     if self.yt_blocked_until.map_or(true, |t| Instant::now() >= t) {
                         eprintln!("[netplayd] youtube refused a stream ({e}); no stream requests for 15 min");
                         self.yt_blocked_until = Some(Instant::now() + YT_COOLDOWN);
@@ -1090,6 +1106,15 @@ impl Engine {
                     // network is there (YouTube's addresses are tied to the address that asked)
                     if streamed && (e.contains(crate::http::NET_CHANGED) || crate::net::epoch() != epoch || !crate::net::up()) {
                         eprintln!("[netplayd] track {}: the network changed under it; again from {:.0} s", i + 1, pos);
+                        return Flow::Reopen(pos);
+                    }
+                    // r45: an address from YouTube Music's web client refused in the middle of the
+                    // song (served a first part, then HTTP 403): that client off for this sign-in,
+                    // and the same song from here through the TV client (as when refused at once)
+                    if streamed && it.src == "yt" && self.web_stream && e.contains("HTTP 403") {
+                        eprintln!("[netplayd] track {}: the web client's address refused at {:.0} s; the TV client from there", i + 1, pos);
+                        self.web_stream = false;
+                        self.yt.web_refused();
                         return Flow::Reopen(pos);
                     }
                     self.set(|s| s.msg = e.clone());
@@ -1837,7 +1862,7 @@ mod autoplay_tests {
         let sh = Arc::new(Shared { state: Mutex::new(State::initial()), queue: Mutex::new(queue), unblock: Default::default(),
             autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default(),
             cache: Arc::new(crate::cache::AudioCache::new(dir.join("c"), Some(dir.join("no-mount")))) });
-        Engine { yt: Arc::new(yt::Client::new()), sh, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, mem_waits: 0,
+        Engine { yt: Arc::new(yt::Client::new()), sh, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, web_stream: false, mem_waits: 0,
                  ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }
     }
 

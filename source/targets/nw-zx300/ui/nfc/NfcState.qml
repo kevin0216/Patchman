@@ -4,12 +4,14 @@ import QtQuick 2.3
 // (/tmp/patchman-nfc/ui/state.json), and the commands it takes (one file each, cmd.0 .. cmd.7,
 // written one at a time, as the Wi-Fi state does): refresh, emulate <name>, stop, and (r43) add <name>
 // with the card's lines (a card made on the Walkman; its result in "add", counted by "addSeq"), open
-// <name> (its file, in "open"), edit <old> with the new name and lines, remove <name>.
+// <name> (its file, in "open"), edit <old> with the new name and lines, remove <name>, and (r45)
+// screen-off on|off (emulation with the screen off, in "screenOff").
 // The top bar has one too (RightCluster.qml: the emulation mark), which sends nothing on its own.
 //
 // state.json: { "nfc": "off|idle|emulating|error", "active": "<card name>", "message": "<NfcText key>",
 //               "cards": [ { "name": "...", "type": "felica|invalid", "id": "..." }, ... ],
-//               "add": "<NfcText key>", "addSeq": N, "read": { "seq": N, "state": "...", "idm": "...", "type": "..." } }
+//               "add": "<NfcText key>", "addSeq": N, "read": { "seq": N, "state": "...", "idm": "...", "type": "..." },
+//               "screenOff": true|false }
 // (a local build's helper may add its own fields: `raw` has the whole state)
 Item {
     id: nfc
@@ -38,6 +40,7 @@ Item {
     property string openName: ""
     property string openText: ""
     property var raw: ({})                // the whole state.json as last read
+    property bool screenOff: false        // r45: the card stays emulated with the screen off
 
     readonly property bool emulating: phase === "emulating"
     readonly property bool radioOff: installed && phase === "off"   // only once the helper has said so
@@ -59,6 +62,9 @@ Item {
     function open(name) { send("open " + name) }
     function edit(oldName, name, lines) { send("edit " + oldName + "\n" + name + "\n" + lines) }
     function remove(name) { send("remove " + name) }
+    // r45 (owner's request): emulation with the screen off (the page's Options menu); shown at once
+    function setScreenOff(on) { screenOff = on; _screenOffSent = on ? 1 : 0; send("screen-off " + (on ? "on" : "off")) }
+    property int _screenOffSent: -1      // (a state read before the helper took it does not undo it)
     Component.onCompleted: if (refreshOnStart) send("refresh")   // cards copied from a computer since last time
 
     function apply(text) {
@@ -71,6 +77,8 @@ Item {
         cards = s.cards || []
         addResult = s.add || ""
         addSeq = s.addSeq || 0
+        var off = s.screenOff === true
+        if (_screenOffSent < 0 || off === (_screenOffSent === 1)) { screenOff = off; _screenOffSent = -1 }
         var r = s.read || {}
         readIdm = r.idm || ""
         readType = r.type || ""

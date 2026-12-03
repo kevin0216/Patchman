@@ -20,6 +20,8 @@ Scenarios (each runs in its own container, in parallel):
   strong      a good link (-60 dBm): no roaming scans at all
   backoff     weak, nothing better: scans 30 s, then 60 s apart
   bt5g        Bluetooth is the output and the link is on 5 GHz: only a 5 GHz access point is taken
+  stall       r45: wpa_supplicant gave up at start (DISCONNECTED, no scan, no event): REASSOCIATE about
+              15 s later, joined, and asked no more (the other scenarios never send it)
 """
 import json
 import os
@@ -213,6 +215,10 @@ def run(scenario, wifid):
     elif scenario == "bt5g":
         fake = Fake([AP(A1, 5180, -80), AP(A2, 2437, -55), AP(A3, 5745, -70)] + others, A1)
         length = 30
+    elif scenario == "stall":   # r45: wpa_supplicant 2.12 after the driver's own choice was rejected
+        fake = Fake([AP(A1, 2412, -40), AP(A2, 5745, -65)] + others, None)
+        fake.state = "DISCONNECTED"
+        length = 45
     else:
         sys.exit("unknown scenario " + scenario)
 
@@ -316,6 +322,14 @@ def run(scenario, wifid):
     elif scenario == "bt5g":
         check("bt5g: moved to the 5 GHz access point, not the stronger 2.4 GHz one",
               [c for _, c in pins] == ["SET_NETWORK 0 bssid " + A3] and fake.cur == A3)
+    kicks = [t for t, c in fake.log if c == "REASSOCIATE"]
+    if scenario == "stall":
+        check("stall: REASSOCIATE once, 15 to 20 s in (%s)" % ["%.1f" % k for k in kicks], len(kicks) == 1 and 15 <= kicks[0] <= 20)
+        check("stall: joined", fake.state == "COMPLETED" and fake.cur == A1)
+        check("stall: logged it, naming nothing", "join again: wpa_supplicant stopped trying (DISCONNECTED for 1" in log)
+        check("stall: the page shows connected at the end", samples and samples[-1][1] == "connected")
+    else:
+        check("%s: no REASSOCIATE (wpa_supplicant was never left stuck)" % scenario, not kicks and "join again" not in log)
     print("%s - roam-sim %s: %d failed" % ("not ok" if fails else "ok", scenario, len(fails)))
     return 1 if fails else 0
 

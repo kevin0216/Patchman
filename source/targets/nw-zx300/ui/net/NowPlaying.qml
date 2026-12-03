@@ -4,6 +4,7 @@ import "qrc:/parts"
 import "../btrx"
 import "NetText.js" as Tn
 import "Swipe.js" as Swipe
+import "../common/OptionMarks.js" as Marks
 
 // NW-ZX300 port r16: what the network player plays, laid out as Sony's Now Playing
 // (sid_0201_player/MusicPlayerDefault.qml and PlayerMetaDataArea.qml): the artwork, the title,
@@ -424,6 +425,7 @@ Rectangle {
         spacing: 16
         visible: np.youtube
         GeneralSimpleButton {
+            id: favButton
             objectName: "patchmanNetFavoriteNow"
             height: 58
             minimum_width: 212
@@ -432,6 +434,36 @@ Rectangle {
             text_size: viewstyle.textsize.S
             text_weight: Font.Light
             onClicked: np.net.toggleFavoriteNow()
+            // r45 (owner): a song in favorites shows it: the button white with black text. Sony's
+            // button can only change its text colour (its face is an image), so a white face goes
+            // over it; it takes no taps (Sony's button under it does), and is grey while pressed.
+            readonly property bool fav: !!(np.net && np.net.favNow)
+            property bool down: false
+            onPressed: down = true
+            onReleased: down = false
+            onEdgeReleased: down = false
+            onEdgeCanceled: down = false
+            Rectangle {
+                objectName: "patchmanNetFavoriteOn"
+                anchors.fill: parent
+                radius: 6
+                visible: favButton.fav
+                color: favButton.down ? viewstyle.textcolor.L2 : "white"
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: favButton.text
+                    color: "black"
+                    font.family: viewstyle.font_family
+                    font.pixelSize: favButton.text_size
+                    font.weight: favButton.text_weight
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+            }
         }
         GeneralSimpleButton {
             objectName: "patchmanNetUpNext"
@@ -486,10 +518,10 @@ Rectangle {
     // (its player's text, dmpapp::MusicPlayerViewModelBase), the one shown with a radio mark on.
     // The marks are Patchman's, drawn as Sony's radio buttons are (a grey ring, a white dot) at the
     // size of Sony's option icons (66 x 88): Sony's option menu stretches an icon to that, and its
-    // 84 x 84 radio buttons came out oval.
+    // 84 x 84 radio buttons came out oval. (r45: in ui/common/OptionMarks.js, the card emulator's too.)
     readonly property string playerText: "dmpapp::MusicPlayerViewModelBase"
-    readonly property string radioOn: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABaklEQVR42u3XQYqDMBgFYClkN7j0BN24EEovIl2L4MIbzMatVyiFIh6nh/A4b14HDM5gFZm0/RlesjAmf/AziRojRO/PkRBCCCGEEEIIIYQQQgghhBBCCLElO2TIUeOTuWYpY81LEQkKnNHhivYb0bLUsaZgy0sQO5x4yQtKpJN7dzwrWXtl6+7ZiBgN77nicb61YmvzoDUQIubAn3FcjDkyot3G2DYRDS+wX43bM6rZMilbECcO9XQUDugx4J4Glg4/RqNj9BMQCRdd5c8+eNnfqWft2F4xOgmPKLj2Y0+4YS7dPCNmdBEa4TjPpT/r8Sj1PqZkDxcWkXGWU78WltK4NlL2yMIics6xWx2H6Vg49sjDImo++2N5WEQMPq5lr6CI+xdiLK+luT7/B2FiOkwsTBOPqImXlYnXtpEPmIlPuZFNjYntnZGNrpEtv5GfHzO/gforF0IIIYQQQgghhBBCCCGEEEKIv+cvZRispmIR3vAAAAAASUVORK5CYII="
-    readonly property string radioOff: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABOElEQVR42u3XuwqDMBQGYBGyOvoELg5Z8iLiLAEH36CLq68ggvi0p387dejFQ6M9hZ8Mtck5+GliLplkvy8ZEUQQQQQRRBBBBBFEEEEEEUQQoSlOvDQyyAVlwJVHzamIUjqZZZNVpjtiwtWGmg4tpyByaXHLRaLUD8/u8C+idkVrfjSikBHP3OP3eWuP1vFFayJEgRc/S3gbExAx6Ri6jhhxg+pjXIWoUdMpGkSLVx12RQZEtkcgSgy6fnd0j+gyPaLD2C8Uo2dBRmKEQz9H1SCOyHBpER69XKsQNTJ8WkSDPnbKaX1FVlLEgG9fO7FNyEqKuK0QWsTunL9CmOgOEwPTxCdqYrIyMW0bWcBMLOVGNjUmtndGNrpGtvxGDj9mjoE8lRNBBBFEEEEEEUQQQQQRRBBBxPflCpMj4/fu8ru/AAAAAElFTkSuQmCC"
+    readonly property string radioOn: Marks.radioOn
+    readonly property string radioOff: Marks.radioOff
     function showDisplayOptions() {
         if (!net) return
         var d = net.display

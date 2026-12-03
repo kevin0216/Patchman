@@ -4,6 +4,8 @@ import "qrc:/parts"
 import "qrc:/framework"
 import "qrc:/"
 import "WifiText.js" as Tw
+import "../common"
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port: Settings ▸ Wi-Fi. Laid out as Sony's Bluetooth screen (resource 0x68a5fe) and built
 // from the same parts: ScreenTitleArea, a setting row for the switch, the name/address labels, the
@@ -132,6 +134,11 @@ Rectangle {
             width: 480
 
             SettingItemCheckbox {
+                id: wifiSwitch
+                onPressedYPosition: Edges.press(wifiSwitch, posY)
+                onMovedYPosition: Edges.move(wifiSwitch, posY)
+                onEdgeReleased: Edges.release(wifiSwitch)
+                onEdgeCanceled: Edges.release(wifiSwitch)
                 objectName: "patchmanWifiSwitch"
                 title: Tw.t("Wi-Fi") + viewstyle.empty_string
                 // wifid's messages arrive in English: tm() translates the ones it knows
@@ -298,7 +305,11 @@ Rectangle {
                         id: rowArea
                         anchors.fill: parent
                         onClicked: if (!held) page.choose(modelData)
-                        onPressed: held = false
+                        onPressed: { held = false; Edges.press(rowArea, mouse.y) }
+                        // the finger, for the list's edge glow (ui/common)
+                        onPositionChanged: Edges.move(rowArea, mouse.y)
+                        onReleased: Edges.release(rowArea)
+                        onCanceled: Edges.release(rowArea)
                         onPressAndHold: { held = true; if (modelData.saved) page.forgetTarget = modelData }
                     }
                 }
@@ -320,6 +331,8 @@ Rectangle {
             }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: flick }
     SCmnScrollIndicator {
         anchors { top: flick.top; bottom: flick.bottom; right: flick.right; rightMargin: 4 }
         z: 10

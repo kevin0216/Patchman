@@ -36,6 +36,7 @@ const OFFLINE_WAIT: Duration = Duration::from_secs(60);
 /// a kept connection: net.rs); later ranges have RANGE_DEADLINE
 pub fn stream_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .resolver(crate::net::v4_first)       // r45: IPv4 first (net.rs)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(20))
         .timeout_write(Duration::from_secs(20))
@@ -291,6 +292,13 @@ impl Fetching {
             return Next::Wait(Duration::from_secs(1));
         }
         self.offline = None;
+        // r45: an address refused on the same network is not tried again for GIVE_UP: YouTube does
+        // not take it back (on the Walkman, 2026-12-03: 15 tries a song, 30 s each, on addresses
+        // refused after the first megabyte; the many songs asked for meanwhile ran the player short
+        // of memory). The player decides (player.rs: the TV client, or the next song).
+        if ["HTTP 403", "HTTP 404", "HTTP 410"].iter().any(|r| e.contains(r)) {
+            return Next::End(e.to_string());
+        }
         let since = *self.failing.get_or_insert_with(Instant::now);
         if since.elapsed() < GIVE_UP {
             return Next::Wait(Duration::from_secs(2));
@@ -987,6 +995,11 @@ mod network_tests {
         // at once when the server refuses the address (YouTube's are tied to the address that asked)
         let mut f = Fetching { epoch: 7, failing: None, offline: None, after_change: 0 };
         assert_eq!(f.failed("HTTP 403", 8, true), Next::End(NET_CHANGED.into()));
+        // r45: refused on the same network: given up at once (the player decides), not for GIVE_UP
+        let mut f = Fetching { epoch: 7, failing: None, offline: None, after_change: 0 };
+        assert_eq!(f.failed("HTTP 403", 7, true), Next::End("HTTP 403".into()));
+        assert_eq!(f.failed("HTTP 410", 7, true), Next::End("HTTP 410".into()));
+        assert_eq!(f.failed("timed out", 7, true), Next::Wait(Duration::from_secs(2)));
         // a range that came after the change: the new network is the stream's
         let _one = crate::net::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let now = crate::net::epoch();

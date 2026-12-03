@@ -15,7 +15,8 @@ UI = HERE.parent.parent / 'targets/nw-zx300/ui'
 
 def fixture(text):
     # (r41: Sony's spectrum analyzer, which Now Playing makes at run time: the stand-in in stubs/)
-    for old, new in (('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
+    for old, new in (('"qrc:/ic_list_full_end_mask_', '"../images/list_end_mask_'),   # r45: Sony's edge glow images
+                     ('"qrc:/components/ImePanelPopup.qml"', '"../framework/ImePanelPopup.qml"'),
                      ('"qrc:/components/SpectrumAnalyzer.qml"', '"../framework/SpectrumAnalyzer.qml"'),
                      ('"qrc:/components"', '"../framework"'), ('"qrc:/parts"', '"../framework"'),
                      ('"qrc:/framework"', '"../framework"'), ('import "qrc:/"', 'import "../framework"')):
@@ -51,7 +52,7 @@ def main():
         for f in (HERE / d).iterdir():
             shutil.copy(f, fw / f.name)
     shutil.copy(HERE / 'StubImePopup.qml', fw / 'ImePanelPopup.qml')
-    for sub in ('net', 'btrx', 'search', 'i18n'):   # r36: the tables import ../i18n/Tr.js
+    for sub in ('net', 'btrx', 'search', 'i18n', 'common'):   # r36: the tables import ../i18n/Tr.js
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():
             if f.suffix in ('.qml', '.js'):
@@ -85,6 +86,21 @@ def main():
     (out / 'nfc' / 'images').mkdir(parents=True)
     shutil.copy(UI / 'nfc' / 'NfcState.qml', out / 'nfc' / 'NfcState.qml')
     shutil.copy(UI / 'nfc' / 'images' / 'stat_card_emu.png', out / 'nfc' / 'images' / 'stat_card_emu.png')
+    # r45: a stand-in for the card emulator's page (ui/net/NfcHomePage.qml), for NetHome's Options
+    # button on it (the page itself is tst_nfc's): NetHome's page contract and showOptions()
+    (out / 'nfcstub').mkdir()
+    (out / 'nfcstub' / 'NfcHomePage.qml').write_text(
+        'import QtQuick 2.3\n'
+        'Item {\n'
+        '    objectName: "patchmanNfcHomePage"\n'
+        '    property var net: null\n'
+        '    property var dialogs: null\n'
+        '    property int optionsShown: 0\n'
+        '    signal closed()\n'
+        '    function shown() {}\n'
+        '    function back() { return true }\n'
+        '    function showOptions() { optionsShown++ }\n'
+        '}\n')
     (out / 'state').mkdir()
     shutil.copy(HERE / 'tst_net.qml', out / 'tst_net.qml')
 

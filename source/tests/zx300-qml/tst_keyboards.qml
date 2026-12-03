@@ -582,6 +582,79 @@ Item {
             s.isNotSettingForDac = false
             verify(!row.visible, "hidden for the DAC, as Sony does")
         }
+        // r45 (owner's request): Device Settings' "Buttons Locked by HOLD" row (ui/settings/HoldKeys.qml)
+        // under Sony's HOLD row: it names the choice, opens its page (four radio rows), saves a choice
+        // to hold-keys.txt and reads it back (its first line), and Sony's Back closes the page.
+        function test_device_settings_hold_row() {
+            Kb.forceChinese(false)
+            Tr.force("ja")
+            screenLoader.source = ""
+            screenLoader.source = "framework/DeviceSetting.qml"
+            compare(screenLoader.status, Loader.Ready, "DeviceSetting.qml loads")
+            var s = screenLoader.item
+            s.is_available_hw_hold_sw = true
+            var hold = findChild(s, "patchmanHoldKeys")
+            verify(hold !== null, "the HOLD row's file loads")
+            hold.url = dir + "-hold.txt"
+            writeFile(dir + "-hold.txt", "volumes\n")
+            hold.read()
+            var row = findChild(s, "patchmanHoldKeysRow")
+            compare(row.title, "HOLDでロックするボタン")
+            tryCompare(row, "description", "音量ボタン")
+            verify(hold.parent.visible, "shown with Sony's HOLD row")
+            // under Sony's HOLD row (the next row of its column)
+            var col = hold.parent.parent, at = -1
+            for (var i = 0; i < col.children.length; i++) if (col.children[i] === hold.parent) at = i
+            compare(col.children[at - 1].title, "010027")
+            row.clicked()
+            var page = findChild(s, "patchmanHoldKeysPage")
+            verify(page !== null && page.visible, "the page")
+            compare(findChild(page, "patchmanHoldKeysTitle").titleText, "HOLDでロックするボタン")
+            compare(findChild(page, "patchmanHoldKeysCategory").text, "HOLD中にロックする")
+            compare(findChild(page, "patchmanListEdges").list, findChild(page, "patchmanHoldKeysList"))
+            var titles = [], chosen = []
+            for (i = 0; i < 4; i++) {
+                var c = findChild(page, "holdChoice" + i)
+                titles.push(c.title)
+                chosen.push(c.chosen)
+            }
+            compare(titles, ["すべて", "音量ボタン", "再生操作ボタン", "タッチパネルのみ"])
+            compare(chosen, [false, true, false, false])
+            compare(findChild(page, "holdChoice3").value, "すべてのボタンが使えます")
+            // r45: Touch Screen Only with Sony's touch setting off says it locks nothing
+            s.isDisableScreenTouchDuringHold = false
+            findChild(page, "holdChoice3").tapped()                  // Touch Screen Only
+            tryCompare(hold, "selected", "touch")
+            compare(readFile(dir + "-hold.txt").split("\n")[0], "touch")
+            verify(findChild(page, "patchmanHoldKeysMessage").text.indexOf("何もロックしません") >= 0)
+            s.isDisableScreenTouchDuringHold = true
+            verify(findChild(page, "patchmanHoldKeysMessage").text.indexOf("電源メニュー") >= 0)
+            findChild(page, "holdChoice2").tapped()                  // Play Controls
+            tryCompare(hold, "selected", "play")
+            compare(readFile(dir + "-hold.txt").split("\n")[0], "play")
+            verify(findChild(page, "holdChoice2").chosen)
+            verify(findChild(page, "patchmanHoldKeysMessage").text.indexOf("電源メニュー") >= 0)
+            findChild(page, "holdChoice0").tapped()                  // All, over the longer "play" line
+            tryCompare(hold, "selected", "all")
+            compare(readFile(dir + "-hold.txt").split("\n")[0], "all")
+            verify(s.closePeqPanel(), "Back closes the page")
+            wait(20)
+            compare(findChild(s, "patchmanHoldKeysPage"), null)
+            verify(!s.closePeqPanel(), "then Back is Sony's")
+            compare(row.description, "すべて")
+            writeFile(dir + "-hold.txt", "touch\n")
+            Tr.force("en")
+            hold.read()
+            tryCompare(row, "description", "Touch Screen Only")
+            writeFile(dir + "-hold.txt", "both\n")                  // r45's first builds: now All
+            hold.read()
+            tryCompare(row, "description", "All")
+            hold.url = dir + "-missing.txt"
+            hold.read()
+            tryCompare(hold, "selected", "all")                      // no file: Sony's HOLD
+            s.is_available_hw_hold_sw = false
+            verify(!hold.parent.visible, "hidden where Sony hides its HOLD row")
+        }
         function test_keyboard_names() {
             var comp = Qt.createComponent("search/KeyboardNames.qml")
             var n = comp.createObject(root, {url: dir + "-list.txt"})

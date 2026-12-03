@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import "qrc:/parts"
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port r43: an 84 px list row in Sony's style, for Card emulator > Add a card
 // (NfcAddCard.qml): a title and, under it, a value in Sony's second text colour; Sony's pressed
@@ -61,6 +62,11 @@ Item {
     }
     MouseArea {
         id: area
+        // the finger, for the list's edge glow (ui/common)
+        onPressed: Edges.press(area, mouse.y)
+        onPositionChanged: Edges.move(area, mouse.y)
+        onReleased: Edges.release(area)
+        onCanceled: Edges.release(area)
         anchors.fill: parent
         enabled: !row.dim && row.tappable
         onClicked: row.tapped()

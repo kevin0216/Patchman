@@ -1,6 +1,8 @@
 import QtQuick 2.3
 import QtQml.Models 2.1
 import "../i18n/PatchmanText.js" as PmText
+import "../common"
+import "../common/ListEdges.js" as Edges
 
 // Patchman NW-ZX300 port: search bar for Sony's Album, Artist, All Songs and
 // Folder lists. Each list screen loads this file with one Loader line, so a
@@ -554,12 +556,20 @@ Item {
                 }
                 MouseArea {
                     id: rowArea
+                    // the finger, for the list's edge glow (ui/common)
+                    onPressed: Edges.press(rowArea, mouse.y)
+                    onPositionChanged: Edges.move(rowArea, mouse.y)
+                    onReleased: Edges.release(rowArea)
+                    onCanceled: Edges.release(rowArea)
                     anchors.fill: parent
                     onClicked: search.open(model.rowIndex, resultRow.shownTitle, model.entryId)
                     onPressAndHold: search.menu(model.rowIndex, resultRow.shownTitle, model.entryId)
                 }
             }
         }
+        // Sony's edge glow (ui/common/ListEdges.qml)
+        ListEdges { list: resultView }
+        ListEdges { list: nativeView }
         Text {
             objectName: "patchmanSearchStatus"
             anchors.centerIn: parent

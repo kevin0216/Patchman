@@ -1,6 +1,6 @@
 """Check that every NW-ZX300 file under ui/ and bin/ ships, staged and pinned as overlay.json says.
 
-    python3 source/tools/check-zx300-members.py [--zx500-dsee DIR]
+    python3 source/tools/check-zx300-members.py [--zx500-dsee DIR] [--cassette-art DIR]
 
 Needs no firmware; tools/build-zx300.py and tests/test-zx300-preflight.sh run it.
 It lists every problem and exits 1 when:
@@ -52,6 +52,7 @@ def function_hashes(text, name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--zx500-dsee', help='folder written by tools/zx500-dsee.py, to hash the $ZX500 members too')
+    ap.add_argument('--cassette-art', help='folder written by tools/cassette-art.py, to hash the $CASSETTE members too (r45)')
     a = ap.parse_args()
     errors = []
     err = errors.append
@@ -72,7 +73,7 @@ def main():
         if sources.count(f) != 1:
             err(f'{f}: source of {sources.count(f)} overlay members, expected 1')
     for s in sources:
-        if not s.startswith('$ZX500/') and not (HERE / s).is_file():
+        if not s.startswith(('$ZX500/', '$CASSETTE/')) and not (HERE / s).is_file():
             err(f'{s}: overlay source missing')
 
     # 2. Every new member is staged where, and as, overlay.json says, into a folder made and opened before it.
@@ -116,6 +117,8 @@ def main():
             n = new[name]
             if n['source'].startswith('$ZX500/'):
                 want = SHA((pathlib.Path(a.zx500_dsee) / n['source'][7:]).read_bytes()) if a.zx500_dsee else n['sha256']
+            elif n['source'].startswith('$CASSETTE/'):
+                want = SHA((pathlib.Path(a.cassette_art) / n['source'][10:]).read_bytes()) if a.cassette_art else n['sha256']
             else:
                 want = SHA((HERE / n['source']).read_bytes()) if (HERE / n['source']).is_file() else None
             if n['sha256'] != want:

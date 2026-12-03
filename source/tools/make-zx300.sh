@@ -10,6 +10,7 @@
 #   WORK/sysroot-zx300/               the device libraries native/build.sh links against
 #   WORK/upstream/Patchman_NW-A55.zip the official Patchman v1.5.1 release
 #   WORK/zx500/dsee/                  tools/zx500-dsee.py's folder (DSEE Ultimate's engine and model)
+#   WORK/cassette/                    tools/cassette-art.py's folder (r45: Wampy's tapes and reels)
 #   WORK/zx300/HgrmMediaPlayerApp_n   Walkman One's player (optional: the player rebuild proof)
 #
 # normal: the public build, from this tree as it is. It rebuilds the card emulator's helpers
@@ -34,7 +35,7 @@ MODE=$1 WORK=$2 OUT=$3
 case "$MODE" in normal|personal) ;; *) usage ;; esac
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 die() { echo "make-zx300: $*" >&2; exit 1; }
-for f in sysroot-zx300 upstream/Patchman_NW-A55.zip zx500/dsee; do
+for f in sysroot-zx300 upstream/Patchman_NW-A55.zip zx500/dsee cassette; do
     [ -e "$WORK/$f" ] || die "missing $WORK/$f"
 done
 PLAYER=
@@ -76,15 +77,15 @@ sed -i.bak "s/^var version = \".*\"/var version = \"$V\"/" "$T/ui/info/InfoVersi
 echo "version $V"
 
 # 3. the pins, 4. the package, 5. the preflight (all from the tree being built)
-python3 -I -B "$ROOT/source/tools/pin-zx300.py" "$WORK/upstream/Patchman_NW-A55.zip" --zx500-dsee "$WORK/zx500/dsee" --no-build \
+python3 -I -B "$ROOT/source/tools/pin-zx300.py" "$WORK/upstream/Patchman_NW-A55.zip" --zx500-dsee "$WORK/zx500/dsee" --cassette-art "$WORK/cassette" --no-build \
     > "$TMP/pin.log" 2>&1 || { cat "$TMP/pin.log"; die "pin-zx300.py failed"; }
 mkdir -p "$OUT"
 python3 -I -B "$ROOT/source/tools/build-zx300.py" "$WORK/upstream/Patchman_NW-A55.zip" "$OUT" \
-    ${PLAYER:+--zx300-player "$PLAYER"} --zx500-dsee "$WORK/zx500/dsee" > "$TMP/build.log" 2>&1 ||
+    ${PLAYER:+--zx300-player "$PLAYER"} --zx500-dsee "$WORK/zx500/dsee" --cassette-art "$WORK/cassette" > "$TMP/build.log" 2>&1 ||
     { cat "$TMP/build.log"; die "build-zx300.py failed"; }
 grep -E '^PASS wrote' "$TMP/build.log" | tail -1
 rc=0
-ZX500_DSEE="$WORK/zx500/dsee" sh "$ROOT/source/tests/test-zx300-preflight.sh" $PLAYER > "$OUT/preflight.log" 2>&1 || rc=$?
+ZX500_DSEE="$WORK/zx500/dsee" CASSETTE_ART="$WORK/cassette" sh "$ROOT/source/tests/test-zx300-preflight.sh" $PLAYER > "$OUT/preflight.log" 2>&1 || rc=$?
 [ $rc -eq 0 ] || { grep -E 'not ok|FAIL' "$OUT/preflight.log" | head -20; die "preflight failed (log: $OUT/preflight.log)"; }
 echo "preflight: $(grep -c '^ok ' "$OUT/preflight.log") ok"
 echo "== $MODE build $V: $OUT"

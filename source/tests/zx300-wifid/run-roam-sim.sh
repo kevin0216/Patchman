@@ -10,7 +10,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NATIVE="$(cd "$HERE/../../targets/nw-zx300/native" && pwd)"
 IMAGE=patchman-zx300-wifi-build:1
-SCEN="${*:-move blackhole notjoined strong backoff bt5g}"
+SCEN="${*:-move blackhole notjoined strong backoff bt5g stall}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/zx300-roam.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/net/wlan0"

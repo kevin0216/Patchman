@@ -44,6 +44,12 @@
  * not joined, or over which DHCP cannot renew the address, is left and not tried again for 30
  * minutes. See "Roaming" below. 802.11r, k and v are not possible with this driver
  * (wifi-zx300/FINDINGS.md, "Roaming").
+ *
+ * r45, a join wpa_supplicant gave up on: after one kind of failed join wpa_supplicant stays
+ * DISCONNECTED and never tries again (seen at start: Wi-Fi stayed off until the page's connect).
+ * When it has been DISCONNECTED for 15 s with networks saved and nothing of wifid's own under
+ * way, wifid asks it to join again, then after 30, 60... s, at most every 5 minutes, until a link
+ * is up. See "A join wpa_supplicant gave up on" below.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -723,6 +729,10 @@ static struct {
     double sw_until, sw_started;
     struct { unsigned char ssid[32]; size_t sn; int signal, freq; char ip[40]; } link;
     int link_ok;
+    /* r45: wpa_supplicant DISCONNECTED since idle_at (0: not); asked to join again after kick_wait
+     * s of it (0: KICK_FIRST_S), kicks times since the last link (kick_tick) */
+    double idle_at;
+    int kick_wait, kicks;
 } S;
 
 #define NO_ADDRESS "Connected, but the network gave no address."
@@ -1211,6 +1221,61 @@ static void roam_tick(const char* st, int completed, int signal, int has_ip)
     roam_move(id, p.bssid, bssid, 0);
 }
 
+/* ---- r45: A join wpa_supplicant gave up on -----------------------------------------------------
+ * The driver chooses the access point itself, by signal from its own scan (mtk_cfg80211_connect
+ * gets no BSSID), and may take another one than wpa_supplicant chose. When that join fails, the
+ * driver reports status 1 with its own access point (gl_kal.c: every failed join is reported so),
+ * and if the scan is under 5 s old wpa_supplicant 2.12 puts that access point on its ignore list,
+ * picks its own choice again from the same scan, finds itself "already trying to connect" to it
+ * (wpa_supplicant_connect: still ASSOCIATING, the same pending BSSID) and returns without asking
+ * for a scan (wpas_connection_failed, after wpa_supplicant_fast_associate): DISCONNECTED, no
+ * event, no scan, for good. Seen at two starts (2026-12-03): the first scan after power-on heard
+ * 12 BSSes and not the network's strong 2.4 GHz access point; the driver took a 5 GHz one at
+ * -65 dBm that acknowledged none of six authentication frames. Wi-Fi came only with the page's
+ * connect. While wpa_supplicant is trying, it is SCANNING between scans and DISCONNECTED for at
+ * most 10 s after a failure (its own back-off), so DISCONNECTED for KICK_FIRST_S, with networks
+ * saved and no join, scan, band change, roaming or 5 GHz pin of wifid's own under way, means it
+ * stopped. Then REASSOCIATE: what SELECT_NETWORK (the page's connect) does inside, for every
+ * saved network: it clears "disconnected", forces the join, and scans first, the results being
+ * over 5 s old. It is sent only from DISCONNECTED (read again just before), where there is no link
+ * to leave, so r40's fault (REASSOCIATE from a live link: its end reported after the new connect
+ * had begun, see rejoin()) cannot occur; RECONNECT would do nothing (wpa_supplicant takes it only
+ * after DISCONNECT), nor would ENABLE_NETWORK (only for a network that is disabled). Again after
+ * 30, 60... s, at most every 5 minutes, until a link is up. The log names no network. */
+#define KICK_FIRST_S 15
+#define KICK_MAX_S 300
+
+static void kick_reset(void)
+{
+    S.idle_at = 0;
+    S.kick_wait = KICK_FIRST_S;
+    S.kicks = 0;
+}
+
+static void kick_tick(const char* wpa)
+{
+    char st[512], w[40], r[32];
+    if (!strcmp(wpa, "COMPLETED")) { kick_reset(); return; }
+    if (strcmp(wpa, "DISCONNECTED") || !S.enabled || S.join_hex[0] || S.busy[0] || S.scan_at > 0 || S.sw_until > 0
+        || roam_busy() || B.pin[0] || B.scan_at > 0 || !is_saved_any()) {
+        S.idle_at = 0;
+        return;
+    }
+    if (!S.kick_wait) S.kick_wait = KICK_FIRST_S;
+    if (S.idle_at == 0) { S.idle_at = now(); return; }
+    if (now() - S.idle_at < S.kick_wait) return;
+    if (ctrl("STATUS", st, sizeof st) || !field(st, "wpa_state", w, sizeof w) || strcmp(w, "DISCONNECTED")) {
+        S.idle_at = 0;
+        return;
+    }
+    S.kicks++;
+    logf_("join again: wpa_supplicant stopped trying (DISCONNECTED for %.0f s); REASSOCIATE (%d)", now() - S.idle_at,
+          S.kicks);
+    ctrl("REASSOCIATE", r, sizeof r);
+    S.idle_at = now();
+    S.kick_wait = S.kick_wait * 2 < KICK_MAX_S ? S.kick_wait * 2 : KICK_MAX_S;
+}
+
 static int g_on;                       /* r42: wpa_supplicant ran at the last tick (debug mode's events) */
 
 /* Look at the radio, act on what changed (DHCP, roaming, a join that succeeded or failed), and
@@ -1319,11 +1384,13 @@ static int tick(void)
         if (S.scan_at > 0 && now() - S.scan_at >= 3.5) { read_scan(); S.scan_at = 0; if (!strcmp(S.busy, "scan")) S.busy[0] = 0; }
         bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
         roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);    /* r43 */
+        kick_tick(wpa);                                                       /* r45 */
     } else {
         S.scan_at = 0;
         S.join_hex[0] = 0;
         S.last_bssid[0] = 0;
         S.assoc_at = 0;
+        S.idle_at = 0;
         roam_cancel();
     }
     if (strcmp(state, "connected")) ip[0] = 0;
@@ -1343,7 +1410,12 @@ static int tick(void)
     if (S.sw_until > 0 && now() >= S.sw_until) S.sw_until = 0;
     write_state(S.busy[0] && !strcmp(S.busy, "on") ? "starting" : state, wpa, ssid, sn, signal, freq, ip, 0);
     if (S.busy[0] || S.scan_at > 0 || S.join_hex[0] || !strcmp(state, "connecting") || R.scan_at > 0 || R.target[0]) return 1000;
-    return !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
+    int ms = !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
+    if (on && S.idle_at > 0) {         /* r45: the tick when the join is due to be asked for again */
+        int due = (int)((S.idle_at + S.kick_wait - now()) * 1000) + 100;
+        if (due < ms) ms = due < 1000 ? 1000 : due;
+    }
+    return ms;
 }
 
 /* ---- r42: saved networks without SAE; what the driver offers -------------------------------- */
@@ -1384,6 +1456,7 @@ static void debug_capability(void)
 static void cmd_on(void)
 {
     roam_cancel();                             /* r43 (also the watchdog's driver restart) */
+    kick_reset();                              /* r45 */
     S.healed = 0;
     snprintf(S.busy, sizeof S.busy, "on");
     tick();                                    /* show "starting" while the modules load */
@@ -1428,6 +1501,7 @@ static void select_network(const char* h, int from_join)
     S.join_handshake = 0;
     S.enable_all = 1;
     S.healed = 0;
+    kick_reset();                      /* r45: the page's choice; asked again from 15 s if it fails */
     set_message("");
 }
 

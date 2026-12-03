@@ -7,7 +7,7 @@ qrc:/sid_7202_ime_setting/IMESetting.qml (0x657078) and Device Settings (0x65ad7
 the overlay's patches, and points Sony's imports at stand-ins (keyboard-stubs/: Sony's input proxy,
 which records the calls Sony's popup makes, its buttons and rows) and the on-device ui/ path at this
 checkout. OUT then holds framework/ (Sony's two files and the stand-ins), search/ and i18n/ (the
-ZX300 QML) and tst_keyboards.qml. Run: qmltestrunner -input OUT/tst_keyboards.qml
+ZX300 QML; r45: settings/ and common/ for Device Settings' HOLD row) and tst_keyboards.qml. Run: qmltestrunner -input OUT/tst_keyboards.qml
 """
 import hashlib, importlib.util, json, pathlib, shutil, sys
 
@@ -38,7 +38,7 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     fw = out / 'framework'
     fw.mkdir(parents=True)
-    for d in ('keyboard-stubs', 'wifi-stubs', 'settings-stubs'):
+    for d in ('keyboard-stubs', 'wifi-stubs', 'settings-stubs', 'stubs'):     # (r45: stubs/ for SCmnLabel)
         for f in (HERE / d).iterdir():
             if not (fw / f.name).exists():
                 shutil.copy(f, fw / f.name)
@@ -51,7 +51,7 @@ def main():
         (fw / FILES[r['offset']]).write_text(screens.fixture(text))
         done.add(r['offset'])
     assert done == set(FILES), 'overlay.json lacks ' + ', '.join(FILES[o] for o in set(FILES) - done)
-    for folder in ('search', 'i18n'):
+    for folder in ('search', 'i18n', 'settings', 'common'):      # r45: settings/HoldKeys.qml and its rows
         (out / folder).mkdir()
         for f in (SRC / 'targets/nw-zx300/ui' / folder).iterdir():
             if f.suffix in ('.qml', '.js'):

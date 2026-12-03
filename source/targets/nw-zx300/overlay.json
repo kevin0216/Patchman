@@ -28,7 +28,7 @@
     "Network player (r26): the sound goes through Sony's own sound service when it can, so Sony's sound processing applies (DSEE HX, the EQs, DC Phase, Vinyl processor, Patchman's PEQ) and the service routes it: sstrack (native, built like btrx against libSoundService.so) plays netplayd's PCM as a music track of its own, with the calls and track settings of Sony's own line-in player (AudioInPlayerExhal). The service has one music track, which Sony's player keeps while paused once it has played since start-up; then sstrack is refused at once and netplayd plays through aplay as in r25. sstrack deletes its track on every exit (end of input, SIGTERM, crash signals) and netplayd stops it with SIGTERM, never SIGKILL first. Now Playing adds 'Sony sound processing' to the format while it applies; netplay.conf sound_service=off turns it off.",
     "Awake while a computer is connected (r27; since 2026-12-01 from inside Sony's USB system daemon, not netplayd): with the screen off Walkman One's autosleep suspended even on USB, and suspending turned the USB PHY off, so the computer lost the Walkman (adb and mass storage) whenever the screen went off. A small library the hagodaemon wrapper preloads into Sony's UsbMgrServiceFw (native/usbawake.cpp, $ROOT/preload/UsbMgrServiceFw.so) holds the wake lock patchman-usb while /sys/class/android_usb/android0/state is CONFIGURED, woken by the kernel's uevents; a charger alone never configures USB, so the Walkman still sleeps on a charger. /data/sony-peq/runtime/usb-awake-off turns it off. Like every preload it needs Patchman's wrapper (PEQ on).",
     "Network player (r27): sstrack is rebuilt from its source without the PlayerService suspend experiment (unsafe: a second 'MusicPlayerNode' controller is a separate one, and its orphan was followed by a restart by Sony's fr_job), so Sony's sound processing still applies only when Sony's player does not hold the music track.",
-    "Network player (r28): Sony's sound processing for YouTube Music and the DLNA receiver, and the side buttons. Patchman's hook (native/apphook.cpp, libpm_apphook.so), preloaded into the modified player only, finds Sony's FunctionMgr and key objects through the Qt calls the app imports (string connect, QMetaObject::activate). Before netplayd opens its sound-service track it asks the app for 'no function' (kFuncNone), which closes Sony's player and frees the one music track, keeping its resume point; 1.5 s after the network player lets the track go, the app's music function comes back and Sony's player reopens paused where it was. The app's boot function is stored as music again, so a restart starts Sony's player as usual. While something plays or is paused in the network player, the side buttons play/pause, next and previous control it (holding next or previous seeks 5 s per repeat); volume and HOLD stay Sony's. A song picked in Sony's player stops the network player first; the app's own requests for its player (after its database check, back from Settings) are held back while the network player plays.",
+    "Network player (r28): Sony's sound processing for YouTube Music and the DLNA receiver, and the side buttons. Patchman's hook (native/apphook.cpp, libpm_apphook.so), preloaded into the modified player only, finds Sony's FunctionMgr and key objects through the Qt calls the app imports (string connect, QMetaObject::activate). Before netplayd opens its sound-service track it asks the app for 'no function' (kFuncNone), which closes Sony's player and frees the one music track, keeping its resume point; 1.5 s after the network player lets the track go, the app's music function comes back and Sony's player reopens paused where it was. The app's boot function is stored as music again, so a restart starts Sony's player as usual. While something plays or is paused in the network player, the side buttons play/pause, next and previous control it (holding next or previous seeks 5 s per repeat); volume stays Sony's, and HOLD locks the buttons Settings > Device Settings > Buttons Locked by HOLD names (r45; Sony's HOLD by default). A song picked in Sony's player stops the network player first; the app's own requests for its player (after its database check, back from Settings) are held back while the network player plays.",
     "Network player (r29): on r28 a resume right after a pause could find Sony's app still reopening its player; it answered 'not now' to the request for no function, so Sony's player kept its function (the network player still got the track, since a reopened player takes it only when it plays). The hook now asks again every 2 s while the network player holds the track, and a song picked in Sony's player stops the network player first whenever the network player asked for the track, not only once the app had switched.",
     "Network player (r30): r28-r29 switched Sony's app to 'no function' to free the music track; the app treats that like USB mass storage (a database update on every switch, with a computer connected the SD card handed over and back with a 'not removed safely' dialog), and a pause and resume chained the updates into a loop. The hook no longer switches functions and netplayd no longer asks: sstrack is used when the track is free (until Sony's player has played since start-up), aplay otherwise, as in r27. The side buttons stay (play/pause, next, previous, hold to seek) and a song picked in Sony's player while sstrack holds the track stops the network player first.",
     "Network player (r31): Sony's sound processing for YouTube Music and the DLNA receiver again. When Sony's player holds the music track, Patchman's hook in Sony's app pauses and suspends Sony's player through the app's own audio-player requests (reqPause, reqSuspend: what the app does during its database update; the player closes and keeps its place), netplayd's sstrack gets the track, and 1.5 s after the network player pauses or stops the hook resumes Sony's player (reqResume), paused where it was. No function switch, so no database update. While the track is the network player's, Sony's own requests to play, open, seek or skip first stop the network player and resume Sony's player; the app's own resume is held back until then.",
@@ -80,11 +80,12 @@
     "CPU boost while touching (r42, owner's request): pmboost raises the CPU's lowest speed to its top (1.3 GHz) at the first touch report, keeps it while the finger moves and for 1 s after it lifts (the fling, the transition, a page opening), then puts it back; MediaTek's governor otherwise starts a swipe at 598 MHz until it samples the load. setuid root to read the touch panel, it leaves root at once; /data/sony-peq/runtime/boost-off turns it off.",
     "Card emulator (r43, owner's request): Settings > Card emulator, under Sony's NFC checkbox, makes the Walkman present one of the owner's own FeliCa cards (a FeliCa Lite-S: its card ID, system code and card key) to a reader. Cards are added on the Walkman (Card emulator > Add a card: the card ID, the card key and a name, typed with Sony's keyboard, or the ID read from a card held to the N mark) or as files in the NFC folder from a computer; the page also opens from its own Home tile beside YouTube Music and DLNA; pmnfc (the bridge the launcher starts) lists them and hands the chosen one to libpm_nfcemu.so, which the hagodaemon wrapper preloads into Sony's NfcService and which answers the reader there (Sony's framework restarts the Walkman if that service stays down, so it never takes the chip). Inert until a card is chosen; nfcemu-off turns it off; MIFARE and secured (encrypted) FeliCa cards are not supported; it answers as a real FeliCa Lite-S does (system blocks, read rules; felica-tool scans compared), and a reader's challenge with MAC/MAC_A under the card key; with NFC off the page is covered by a notice (as the network pages without Wi-Fi) whose button, from Settings, turns NFC on; while a card is emulated the Walkman's NFC receiver is off; a card stays emulated after the page closes, with the card emulator's mark in the status bar in place of the NFC mark; Add a card stays under the title; press and hold a card to edit or remove it; a card read is held until taken away, so Sony's own NFC pairing never meets it; a read's error is in red and long values wrap; the card types' marks are line icons.",
     "Wi-Fi roaming (r43, owner's request): when the signal gets weak, the Walkman moves to a clearly stronger access point of the same network in about a second, keeping its address (wifid; the driver never roamed). 802.11r/k/v are not possible with its Wi-Fi driver.",
-    "Network changes (r43, owner's request): the network player no longer hangs after Wi-Fi drops, changes network or address while it is in the background; netplayd notices the change, drops the old connections, resumes the song where it was, and NetHome re-reads its page (every request now has a time-out: ureq's kept connections had none)."
+    "Network changes (r43, owner's request): the network player no longer hangs after Wi-Fi drops, changes network or address while it is in the background; netplayd notices the change, drops the old connections, resumes the song where it was, and NetHome re-reads its page (every request now has a time-out: ureq's kept connections had none).",
+    "Cassette Screen (r45, owner's request): Wampy's tape for each format. The song's format (Sony's sound_quality_string, or the network player's) picks one of Wampy's nine tapes and three reels (ui/cassette/Tapes.js, Wampy's choices and layouts), and the title and artist go where that tape's label has them. Settings > Cassette Screen is a page (ui/cassette/CassettePanel.qml): v1.5.1's switch, and the tape and reels for each format (cassette-skins.txt). While the network player has the output, the cassette shows its song, format and play state. The tapes and reels are Wampy's, decoded by tools/cassette-art.py from the owner's Wampy installer ($CASSETTE, not in this repository)."
   ],
   "player": {
     "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
-    "output_sha256": "5a6dde02b9c3c642d5c38c23225c61abd15bb78e28bb48bff6900d3138c74322",
+    "output_sha256": "82108666a9bc009625413d57ccb5b1fd118c1636ce5f1665fe64f591fe92b0ea",
     "resources": [
       {
         "offset": 6287318,
@@ -349,13 +350,13 @@
     },
     "panel": {
       "input_sha256": "bf7f0e5915dbbdc08ef5c1117c516b9764bf014865b98d8a8631310b54c70039",
-      "output_sha256": "193f65160f1be89a7dce0026ff6153bd0cd5d51a6b2af2bc76aefe8e57e7efdf",
-      "patch": "targets/nw-zx300/patches/PeqPanel-i18n.json"
+      "output_sha256": "46cb0c9b2bc94fde555df4c0f5a5cd1b265b75c2dfe181315022686ac4c589f5",
+      "source": "targets/nw-zx300/ui/PeqPanel.qml"
     },
     "sort-panel": {
       "input_sha256": "a942290769a13f91abc7983552f25b3e761569cccb8794e0c54e2f9170a95494",
-      "output_sha256": "15a24491245da4a4bb474efc7e58b130d7d792cc74acc77108cc6478a2126918",
-      "patch": "targets/nw-zx300/patches/SortingOptions-i18n.json"
+      "output_sha256": "1eddb6530986555872388b21758e3aa4fa4f1949bbd96fc93e9a11d6ecc288b4",
+      "source": "targets/nw-zx300/ui/SortingOptions.qml"
     },
     "audio-path": {
       "input_sha256": "8e8c5a32a04d398048455395c645bdf8120ccfafbf9365546205b001436f2135",
@@ -416,17 +417,27 @@
       "input_sha256": "152ba6169bf20f434fe1a7cb4f4dc7d53433a61cb9a0da0d9339359690725150",
       "output_sha256": "a5d998ff8985d30a963690c37a2c25c6cbcb81a6ec5e20dc4ede4ff312e1a240",
       "source": "targets/nw-zx300/bin/upstream/album-year-cache"
+    },
+    "cassette": {
+      "input_sha256": "703280ff616da59ded809cc4403cb86ec7853d2b223c6066deb7cfd9af2b3c33",
+      "output_sha256": "b96c8ead672c4f3a97a67835f22b9b348dc350b84b2cf48e4a9608f95bb8c313",
+      "source": "targets/nw-zx300/ui/cassette/Cassette.qml"
+    },
+    "preferences": {
+      "input_sha256": "7affb5f939a28adbf6c8c3ac1a2daa081cf45d5826c152fc26f7fc4ae9ac5554",
+      "output_sha256": "5d4da9140d98a63f71cad718b2bfe5ae429ce10b4fd2e0b56d077cd952432fcc",
+      "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "09ea7aa04a3091f86a0eea30261f53911c5b4e19bc9123dd14ffb2250be322e0",
-  "bundle_size": 16156326,
+  "bundle_sha256": "89163e6cf409a9086991d6d7a5a65dae0944fc5559c059816bf5acca32c48944",
+  "bundle_size": 20586623,
   "new_members": [
     {
       "name": "list-search",
       "source": "targets/nw-zx300/ui/search/ListSearch.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ListSearch.qml",
-      "sha256": "a0c206dcf1d7d74e6ed2227462fa16b34b40d542405ecc5c2da572d713d2f553"
+      "sha256": "14b5ca96879d8e771492026ddf3bb444cef5f9d97bd590c1aabc4dddfbb1daca"
     },
     {
       "name": "all-tracks",
@@ -440,7 +451,7 @@
       "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
-      "sha256": "00493fb0013357ce7960c62d34472f83888d9a19809e9319e166405767eb7725"
+      "sha256": "a28d133e33d86c1cae5818f87632efe08ce4dc0280e82a5db7032f62853f058c"
     },
     {
       "name": "bt-button",
@@ -538,7 +549,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "41352ff5a66367921f2e01bd86d299ea6cbe60f2b1bd8407723bfa29fd16f7da",
+      "sha256": "0fcb8fc267734b039f33c7f5764a28428f375a59f80c334183c3c7ec9a71e106",
       "owner": "0:100"
     },
     {
@@ -616,7 +627,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiPanel.qml",
-      "sha256": "4404fdac3f9172e4ac1d733f2d8efc4fca30f05ae4f59e1b8138d86510f2c183"
+      "sha256": "20e552a2de22312f57f10e78c59245340d2b34f349cc0103e2ebe50e046140da"
     },
     {
       "name": "topbar-wifiglyph",
@@ -630,21 +641,21 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "3c831271e58d54b71d7ed0d2a2dc1d5088c4473cf06b6e8a72f61e7022c8d21e"
+      "sha256": "0ca5fe20e1897e72357506174be0855d0d7e0eaad6fa752ef3c1296fbc1184bc"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "63b566f6f421fc50b7bf2cdbf715d3394c33b19760b681eef71cd901df1e4d38"
+      "sha256": "a0c309e5448dc320a42ac0daaccd4cf348b7cd160a03e5c093b6444e5066ed24"
     },
     {
       "name": "net-home",
       "source": "targets/nw-zx300/ui/net/NetHome.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetHome.qml",
-      "sha256": "e3ac1efb310aeda247fdb8132fa05fc72eef3af84e7e02edd1ebe593f948f759"
+      "sha256": "77960964292185db0000974ad0586813509d3251f3fc76ba0ca88846e3b2ca35"
     },
     {
       "name": "net-tiles",
@@ -658,7 +669,7 @@
       "source": "targets/nw-zx300/ui/net/NetRow.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetRow.qml",
-      "sha256": "bc7be975836bb958b870d475ea42ccc2ec6f1351726418044057e820fffb19ba"
+      "sha256": "6c160344c34cbed57d8de8e87157269ecbcdcf0447e017cbc047e5a74c528cf8"
     },
     {
       "name": "net-nowbar",
@@ -672,21 +683,21 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "1e4ae300ea331b88a7ca7055f97d37276eba8d36ee5657b77c9910dab3453244"
+      "sha256": "27214ce0db7f941bc6062de59fa908b02e29f67ff19abbeabe0364739eb9d7de"
     },
     {
       "name": "net-music",
       "source": "targets/nw-zx300/ui/net/MusicPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/MusicPanel.qml",
-      "sha256": "7df9044ec1cddfec24bfb94af2fdf3c7285ac0179c5fdc9bf8ae19f47476dd10"
+      "sha256": "b236b993099881b11244a1c20fedbf289cb8649808210ac587777905ccc7d2ca"
     },
     {
       "name": "net-receiver",
       "source": "targets/nw-zx300/ui/net/ReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/ReceiverPanel.qml",
-      "sha256": "7d04afaa5ca5ef19aee0fa2aff17255e8f3501dede779453fd0444e7ed8ecef7"
+      "sha256": "5d132a9962c22eb2ebb220e9f45a7bc59257e2f2a8d9116e821936b301ad9e52"
     },
     {
       "name": "net-img-music",
@@ -742,7 +753,7 @@
       "source": "targets/nw-zx300/ui/net/SignInView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/SignInView.qml",
-      "sha256": "7a68e1dd06918c8c0e453984a3a4e8c194b0bad49088d14a5fe3c144fd2ecab8"
+      "sha256": "2042ff19e75a4abf503f2b5ece3318625ae954d34103d25bad12eac1a66cdb01"
     },
     {
       "name": "net-rowoptions",
@@ -756,7 +767,7 @@
       "source": "targets/nw-zx300/ui/net/QueueView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/QueueView.qml",
-      "sha256": "6391c59dbeb32a4b9cda16daa9d4706ad24e0bb84451789f0e2cf6069cf7b480"
+      "sha256": "bd48ae2194bee0546ce228c95433358345b6cae61b742a6545f3c02c3453041b"
     },
     {
       "name": "sstrack",
@@ -770,7 +781,7 @@
       "source": "targets/nw-zx300/bin/libpm_apphook.so",
       "mode": "644",
       "destination": "$PM/libpm_apphook.so",
-      "sha256": "708e60e1737341c6f37e4a305ea6a2117ccd79ae8aadbc58b0a6faaca7215234"
+      "sha256": "5c34e6dc2052dd2a43957d609df790f4f196a1fcf6bc1902d1ff7804320290ca"
     },
     {
       "name": "dsee",
@@ -833,7 +844,7 @@
       "source": "targets/nw-zx300/ui/i18n/PatchmanText.js",
       "mode": "644",
       "destination": "$ROOT/ui/i18n/PatchmanText.js",
-      "sha256": "5a397f75b46c16a8c858b825c06783a7343fc76cfa85fd07afc55960ada378ec"
+      "sha256": "3a610e8bb601c5b8fde946de7a7a993fac5966d32c6d425a6a26b44056006f44"
     },
     {
       "name": "dsee-text",
@@ -854,7 +865,7 @@
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "354eeb919f9ad5453788b75d4f845f93d39eb33b1f5297a8ae771497a80bd9c0"
+      "sha256": "5ca0c820d66b4fa1e1b6dff04a20226b38c9b7f160f90c5db2a73e2ee6c92260"
     },
     {
       "name": "net-swipe",
@@ -868,14 +879,14 @@
       "source": "targets/nw-zx300/ui/net/SwipeArea.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/SwipeArea.qml",
-      "sha256": "f7e74e70ba04d2adc768e0fbe1b37b30ccd8c2d2cb5bb525603165bda32f1e7e"
+      "sha256": "f90e0dc1204251e0ba05d1cae9afeb21957f70c35090314400d3f8b7f850f5c0"
     },
     {
       "name": "net-favorites",
       "source": "targets/nw-zx300/ui/net/FavoritesView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/FavoritesView.qml",
-      "sha256": "824bf52143c149a18894f2b3a9579ef4e10214d7c36d054bcff7c58c37d2270d"
+      "sha256": "1c4f826b9d6a492abbd549ee15723df1e3528f8ba0ca28e8d72f8a4bce480f88"
     },
     {
       "name": "net-meter",
@@ -924,7 +935,7 @@
       "source": "targets/nw-zx300/ui/net/PowerMenu.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/PowerMenu.qml",
-      "sha256": "f6bff3c48d16cf69306abe784bd4807b53b7cd913eb43a95590cc6d3f3eb2259"
+      "sha256": "6710f83d423d18b7b604563aadd39994039d801e911c108fbc859afbf2791b08"
     },
     {
       "name": "net-spectrum",
@@ -1086,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "de64a1be4c500eedfefb52176e65696dd9ac1912168d121e38b578287abd5ea9"
+      "sha256": "d2db52b92e00d570149cacd6021a390ef2be785e5d8c7388933cc9bc27ed795d"
     },
     {
       "name": "info-art",
@@ -1171,42 +1182,35 @@
       "source": "targets/nw-zx300/bin/libpm_nfcemu.so",
       "mode": "644",
       "destination": "$ROOT/preload/NfcService.so",
-      "sha256": "34de1832e7b9a62e91b24bc69081bad17a34431a68ff71bc41c883fac996cbca"
+      "sha256": "35931bce60d57ee206d405f4edef3a4ba6a37dc6c19d7f4b0374e67215f2169e"
     },
     {
       "name": "pmnfc",
       "source": "targets/nw-zx300/bin/pmnfc",
       "mode": "755",
       "destination": "$PM/pmnfc",
-      "sha256": "13fd3956d8af9f5aff1bc935d93a5b1f19d04c1951d24b77167e3482f01b4581"
+      "sha256": "2102a76d0006910e96e764c448b53d9abc886f2d31b9dcfb96dd2d15d3c6a6de"
     },
     {
       "name": "nfc-panel",
       "source": "targets/nw-zx300/ui/nfc/NfcPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcPanel.qml",
-      "sha256": "ab4dcf352fef438c9746d468b3f487c75657a48e8ca33fff12ae2090daa28a62"
+      "sha256": "c784117a0bd0adff28a8e0d31fbcb50915992850b2bcfb2ba1e10188cdbecf8f"
     },
     {
       "name": "nfc-state",
       "source": "targets/nw-zx300/ui/nfc/NfcState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcState.qml",
-      "sha256": "cba1a8228ba82cd6e6c23de4f69377df742740f4afd8f6a5fcb8567928b28e46"
+      "sha256": "bd692892701e830623b9b44dd1a09e114aadcd55d9724a6e3bc79850d12b274b"
     },
     {
       "name": "nfc-text",
       "source": "targets/nw-zx300/ui/nfc/NfcText.js",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcText.js",
-      "sha256": "17472eda5e21bdd285376c454a992a4d100e7541a1fc112ce286de7b546d9c2c"
-    },
-    {
-      "name": "nfc-row",
-      "source": "targets/nw-zx300/ui/nfc/NfcRow.qml",
-      "mode": "644",
-      "destination": "$ROOT/ui/nfc/NfcRow.qml",
-      "sha256": "e3dff7d996f11c47c5051327e5dc357db25b466aea39cd81728f786395f12207"
+      "sha256": "bd2f9babddf1cd6c0eeac26e2178378c8c9b498cd67ba32e95374c2dd1b57e81"
     },
     {
       "name": "net-img-card",
@@ -1227,21 +1231,21 @@
       "source": "targets/nw-zx300/ui/net/NfcHomePage.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NfcHomePage.qml",
-      "sha256": "38189637df60f1813160d5ad56b0259d30687746c323545a3fd11cb246b2616c"
+      "sha256": "dd55d783d404ea012ffb04c7a40a52f88ebdf3ee9cf0a74a2a8b9b1e3514632f"
     },
     {
       "name": "nfc-add",
       "source": "targets/nw-zx300/ui/nfc/NfcAddCard.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcAddCard.qml",
-      "sha256": "1042690ef410fdbc86ef162a19f3faa3b7fb6c1d6580c84d7b7927f1b03f2424"
+      "sha256": "484f1291da07944d0038ee752ec727c25ea457ace95b1451a0b4ca44fe0f4b01"
     },
     {
       "name": "nfc-list-row",
       "source": "targets/nw-zx300/ui/nfc/NfcListRow.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcListRow.qml",
-      "sha256": "cc764ef5c030bc835768aea9a075c1a2833115c68cf2140e31dcb190b24d7993"
+      "sha256": "9d9aa21ad1004d666c4cd44f7a3507b4599652626c690fbb075612975fe0df9a"
     },
     {
       "name": "nfc-types",
@@ -1284,6 +1288,146 @@
       "mode": "644",
       "destination": "$ROOT/ui/nfc/images/nfc_large.png",
       "sha256": "2ccb1263c3b3b4642fb00c72b1b00101f7663e5122866de80f1f8dbab3bae3ce"
+    },
+    {
+      "name": "cassette-tapes",
+      "source": "targets/nw-zx300/ui/cassette/Tapes.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/cassette/Tapes.js",
+      "sha256": "a788f217c5eec83c9b233be7bd30be8d5e8c68f6918b64f7dfb4054105e76d84"
+    },
+    {
+      "name": "cassette-text",
+      "source": "targets/nw-zx300/ui/cassette/CassetteText.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/cassette/CassetteText.js",
+      "sha256": "6ac2089baa8e95db24d14ffac04b01beddc24b5dcdcb3831b794dda1a34d10d2"
+    },
+    {
+      "name": "cassette-row",
+      "source": "targets/nw-zx300/ui/cassette/CassetteRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/cassette/CassetteRow.qml",
+      "sha256": "280d52d28649d1e8d3de67e44bfafce19e038e8d01470b620d783c07e8866d14"
+    },
+    {
+      "name": "cassette-panel",
+      "source": "targets/nw-zx300/ui/cassette/CassettePanel.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/cassette/CassettePanel.qml",
+      "sha256": "5e84d95eacd83ae18e5ad0276a566bc8f4297c089461d58fac3b656517658a60"
+    },
+    {
+      "name": "cassette-taperow",
+      "source": "targets/nw-zx300/ui/cassette/TapeRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/cassette/TapeRow.qml",
+      "sha256": "95c8e3c7cb9444552136042f20ede59972a66373fbe839f315d5d21730aaa8d3"
+    },
+    {
+      "name": "cassette-tape-ahf",
+      "source": "$CASSETTE/tape-ahf.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-ahf.png",
+      "sha256": "17c5fa615b756f6ff0c50acf6abb0413a6ed7e6d3d2cc36f25edb3bc9b7a7b3c"
+    },
+    {
+      "name": "cassette-tape-bhf",
+      "source": "$CASSETTE/tape-bhf.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-bhf.png",
+      "sha256": "9e66b3bbbb8af950536649bc26d2e9ffd726e049b809001fff2e8a8e8c3c918c"
+    },
+    {
+      "name": "cassette-tape-chf",
+      "source": "$CASSETTE/tape-chf.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-chf.png",
+      "sha256": "97260be2397a11cd4700e9554134b7d0efcaab7e67e5b5a297b0baaca37cc656"
+    },
+    {
+      "name": "cassette-tape-duad",
+      "source": "$CASSETTE/tape-duad.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-duad.png",
+      "sha256": "f26416f7c43b6933f006207b655c5a12200d9b7c051984bf8bcddcc68ca10108"
+    },
+    {
+      "name": "cassette-tape-jhf",
+      "source": "$CASSETTE/tape-jhf.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-jhf.png",
+      "sha256": "a0f28bc3c91f0ad04752a36e0b7ae8c8b5649d8179dadaa5e95b77d51236d961"
+    },
+    {
+      "name": "cassette-tape-metal",
+      "source": "$CASSETTE/tape-metal.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-metal.png",
+      "sha256": "9c6f529cbdb41beee7e540e1a12d9b340745019f32c5c47278cdb66872d1719e"
+    },
+    {
+      "name": "cassette-tape-metal-master",
+      "source": "$CASSETTE/tape-metal_master.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-metal_master.png",
+      "sha256": "98cc7a64b798dd41c4585e99088eae07c885ee2262d2c475877caea3fa80f014"
+    },
+    {
+      "name": "cassette-tape-ucx-s",
+      "source": "$CASSETTE/tape-ucx_s.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/tape-ucx_s.png",
+      "sha256": "51fbba147ee1de937eb42336dcf74f03b3c2b5122921a72505ee97181ba63c44"
+    },
+    {
+      "name": "cassette-reels-chf",
+      "source": "$CASSETTE/reels-chf.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/reels-chf.png",
+      "sha256": "841c05c14d1a6accb7d886097f17418e7e82fdcd1b4fddfe5d5fa276d62e241f"
+    },
+    {
+      "name": "cassette-reels-metal-master",
+      "source": "$CASSETTE/reels-metal_master.png",
+      "mode": "644",
+      "destination": "/system/vendor/sony-cassette/assets/reels-metal_master.png",
+      "sha256": "e6d7ef0f06e478b760b5c2014daf81bb2241a1fda48221227676b65278e2d6c8"
+    },
+    {
+      "name": "list-edges",
+      "source": "targets/nw-zx300/ui/common/ListEdges.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/common/ListEdges.qml",
+      "sha256": "a2a4ba63f15e9fddbff9cb8c8a448965da378a6b3564577ed0e15aa76ede4386"
+    },
+    {
+      "name": "list-edges-js",
+      "source": "targets/nw-zx300/ui/common/ListEdges.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/common/ListEdges.js",
+      "sha256": "ead07216bb12dadeb16c929587b199660dd780a78f2292e66d64465066ac0adf"
+    },
+    {
+      "name": "option-marks-js",
+      "source": "targets/nw-zx300/ui/common/OptionMarks.js",
+      "mode": "644",
+      "destination": "$ROOT/ui/common/OptionMarks.js",
+      "sha256": "03506ab758cd719cdf8fb9e7e399ce9fa6af17edcf895ba6be1bd8c12ad33f44"
+    },
+    {
+      "name": "choice-row",
+      "source": "targets/nw-zx300/ui/common/ChoiceRow.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/common/ChoiceRow.qml",
+      "sha256": "2cc548d68e57e258b19e407728ac331f86f0434590f49f9078d3d1394201fe47"
+    },
+    {
+      "name": "hold-keys",
+      "source": "targets/nw-zx300/ui/settings/HoldKeys.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/settings/HoldKeys.qml",
+      "sha256": "60f7420a157655a0a9f65dffdd22019e506145e814c633411b43244bec46aeca"
     }
   ]
 }

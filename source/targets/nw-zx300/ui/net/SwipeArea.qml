@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import "Swipe.js" as Swipe
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port r39: a press area that tells a tap from a sideways swipe, for the rows of the
 // panels beside Now Playing (Up next on the left, Favorites on the right), as Sony's player
@@ -12,6 +13,7 @@ import "Swipe.js" as Swipe
 // are told (heldMove, in this area's coordinates) until it is let go (dropped).
 // The swipe is measured on the screen (x0, y0, dx, track): the list it moves (Up next, Favorites)
 // moves this area with it, and measured on the area each move moved the finger back (it shook).
+// r45: an upright press tells the list's edge glow what the finger does (ui/common), as Sony's rows do.
 MouseArea {
     id: area
     property real dx: 0                  // the finger's sideways travel while it swipes
@@ -44,6 +46,7 @@ MouseArea {
         var p = onScreen(mouse)
         x0 = p.x; y0 = p.y; lastY = mouse.y; settle(); track = Swipe.add([], p.x)
         if (holdable) holdTimer.restart()
+        Edges.press(area, mouse.y)
     }
     onPositionChanged: {
         lastY = mouse.y
@@ -52,12 +55,13 @@ MouseArea {
         var ddx = p.x - x0, ddy = p.y - y0
         if (axis === 0) axis = Swipe.lock(ddx, ddy)
         if (axis !== 0) holdTimer.stop()
-        if (axis !== 1) return
+        if (axis !== 1) { Edges.move(area, mouse.y); return }
         track = Swipe.add(track, p.x)
         dx = ddx
     }
     onReleased: {
         holdTimer.stop()
+        Edges.release(area)
         if (holding) { holding = false; settle(); dropped(); return }
         var p = onScreen(mouse)
         var was = axis, d = p.x - x0, v = Swipe.speed(Swipe.add(track, p.x))
@@ -69,5 +73,5 @@ MouseArea {
             tapped()
         }
     }
-    onCanceled: { holdTimer.stop(); settle(); if (holding) { holding = false; dropped() } }
+    onCanceled: { holdTimer.stop(); Edges.release(area); settle(); if (holding) { holding = false; dropped() } }
 }

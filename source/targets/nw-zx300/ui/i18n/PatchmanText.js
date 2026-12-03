@@ -49,17 +49,15 @@ var T = {
         ["格式資訊由 Sony 提供，輸出串流的格式未經驗證。PEQ 狀態只顯示設定，不代表正在即時處理。",
          "フォーマット表示は Sony によるもので、出力ストリームの形式は確認していません。PEQ の状態は設定内容で、実際に処理中であることを示すものではありません。"],
 
-    // Parametric EQ (v1.5.1 PeqPanel.qml, Settings row, PEQ helper messages)
+    // Parametric EQ (ui/PeqPanel.qml, r45 in place of v1.5.1's; Settings row, PEQ helper messages)
     "Parametric EQ": ["參數均衡器", "パラメトリックEQ"],
     "On / Off and .txt profiles": ["開啟／關閉及 .txt 設定檔", "オン／オフと .txt プロファイル"],
-    "Back": ["返回", "戻る"],
-    "PEQ On": ["PEQ 開啟", "PEQ オン"],
-    "PEQ Off": ["PEQ 關閉", "PEQ オフ"],
     "No profile selected": ["未選取設定檔", "プロファイルが選択されていません"],
     "Load profile (.txt)": ["載入設定檔 (.txt)", "プロファイルを読み込む (.txt)"],
     "Refresh": ["重新整理", "更新"],
     "No .txt profiles in PEQ": ["PEQ 資料夾中沒有 .txt 設定檔", "PEQ フォルダーに .txt プロファイルがありません"],
     "Tap a profile to load and enable it.": ["點選設定檔即可載入並啟用。", "プロファイルをタップすると読み込んで有効にします。"],
+    "Choose a .txt profile below.": ["請在下方選擇 .txt 設定檔。", "下の .txt プロファイルを選んでください。"],
     "Applying...": ["正在套用...", "適用しています..."],
     "Cannot write PEQ request. Refresh and try again.": ["無法寫入 PEQ 要求。請重新整理後再試一次。", "PEQ の要求を書き込めません。更新してからもう一度お試しください。"],
     "PEQ backend unavailable. Check the PEQ log.": ["無法使用 PEQ 處理程式。請查看 PEQ 記錄。", "PEQ の処理を利用できません。PEQ のログを確認してください。"],
@@ -70,7 +68,7 @@ var T = {
     "Invalid PEQ request": ["PEQ 要求無效", "PEQ の要求が無効です"],
     "Invalid request ID": ["要求 ID 無效", "要求 ID が無効です"],
 
-    // Sorting Options (v1.5.1 SortingOptions.qml, Settings row)
+    // Sorting Options (ui/SortingOptions.qml, r45 in place of v1.5.1's; Settings row)
     "Sorting Options": ["排序選項", "並べ替え"],
     "Album order inside an artist": ["演出者內的專輯順序", "アーティスト内のアルバムの順番"],
     "Albums inside an artist": ["演出者內的專輯", "アーティスト内のアルバム"],
@@ -80,6 +78,24 @@ var T = {
     "Saved. Open an artist to use this order.": ["已儲存。開啟演出者即可使用此順序。", "保存しました。アーティストを開くとこの順番で表示されます。"],
     "Could not save. Please try again.": ["無法儲存。請再試一次。", "保存できませんでした。もう一度お試しください。"],
     "Setting timed out. Please try again.": ["設定逾時。請再試一次。", "設定がタイムアウトしました。もう一度お試しください。"],
+
+    // Buttons Locked by HOLD (ui/settings/HoldKeys.qml, r45; Device Settings row)
+    "Buttons Locked by HOLD": ["HOLD 鎖定的按鈕", "HOLDでロックするボタン"],
+    "While HOLD is on, lock": ["HOLD 開啟時鎖定", "HOLD中にロックする"],
+    "All": ["全部", "すべて"],
+    "Volumes": ["音量鍵", "音量ボタン"],
+    "Play Controls": ["播放控制鍵", "再生操作ボタン"],
+    "Touch Screen Only": ["僅觸控螢幕", "タッチパネルのみ"],
+    "Every button (Sony's HOLD)": ["所有按鈕 (Sony 原本的 HOLD)", "すべてのボタン (ソニーのHOLD)"],
+    "Play controls still work": ["仍可使用播放控制鍵", "再生操作ボタンは使えます"],
+    "Volume still works": ["仍可調整音量", "音量は変えられます"],
+    "Every button still works": ["所有按鈕仍可使用", "すべてのボタンが使えます"],
+    "Touch Screen Only locks just the touch screen: also turn on the touch screen setting above, or HOLD locks nothing.":
+        ["「僅觸控螢幕」只鎖定觸控螢幕：請一併開啟上方的觸控螢幕設定，否則 HOLD 不會鎖定任何東西。",
+         "「タッチパネルのみ」はタッチパネルだけをロックします。上のタッチパネルの設定もオンにしてください。オフのままだと HOLD は何もロックしません。"],
+    "Except with All, holding the power button opens the power menu. The touch screen follows the setting above.":
+        ["除了「全部」以外，長按電源鍵會開啟電源選單。觸控螢幕依照上方的設定。",
+         "「すべて」以外では、電源ボタンの長押しで電源メニューが開きます。タッチパネルは上の設定に従います。"],
 
     // Cassette Screen (v1.5.1 Settings row and CassettePreferences.qml)
     "Cassette Screen": ["卡帶畫面", "カセット画面"],

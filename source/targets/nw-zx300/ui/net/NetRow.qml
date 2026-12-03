@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import "qrc:/parts"
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port r16: one list row, laid out as Sony's album list (qrc:/framework/AlbumView.qml):
 // 85 px, artwork 84x84 at the left, the title at x 104 in the large size and the line under it
@@ -108,6 +109,11 @@ Item {
     }
     MouseArea {
         id: area
+        // the finger, for the list's edge glow (ui/common)
+        onPressed: Edges.press(area, mouse.y)
+        onPositionChanged: Edges.move(area, mouse.y)
+        onReleased: Edges.release(area)
+        onCanceled: Edges.release(area)
         anchors.fill: parent
         enabled: !row.header
         onClicked: row.tapped()
@@ -123,6 +129,11 @@ Item {
     }
     MouseArea {
         id: contextArea
+        // the finger, for the list's edge glow (ui/common)
+        onPressed: Edges.press(contextArea, mouse.y)
+        onPositionChanged: Edges.move(contextArea, mouse.y)
+        onReleased: Edges.release(contextArea)
+        onCanceled: Edges.release(contextArea)
         objectName: "patchmanNetRowContext"
         visible: !row.header && row.options
         anchors.right: parent.right

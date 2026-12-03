@@ -58,6 +58,10 @@ Item {
     readonly property bool signedIn: !!s.signedIn
     readonly property string account: s.account || ""
     readonly property bool needPrepare: !!s.needPrepare
+    // r45: the sign-in works (YouTube confirmed the account and has not refused it since): the
+    // sign-in page is not opened then unless YouTube's player needs preparing (SignInView)
+    readonly property bool signInValid: !!s.signInValid
+    readonly property bool signInRefused: !!s.signInRefused
     readonly property var pair: s.pair || ({})
     // r24: Autoplay (suggestions after a queue ends) and whether the current track is a favourite
     readonly property bool autoplay: s.autoplay === undefined ? true : !!s.autoplay
@@ -247,7 +251,7 @@ Item {
         onTriggered: if (fn) fn()
     }
     function signInStop() { send("signin-stop") }
-    function signOut() { send("signout"); patch({ signedIn: false, account: "", needPrepare: false }, false) }
+    function signOut() { send("signout"); patch({ signedIn: false, account: "", needPrepare: false, signInValid: false, signInRefused: false }, false) }
 
     // ---- YouTube Music pages ----------------------------------------------------------------
     property int pageSerial: 0

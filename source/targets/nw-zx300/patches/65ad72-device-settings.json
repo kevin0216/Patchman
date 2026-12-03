@@ -1,7 +1,7 @@
 {
-  "description": "NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612). r42: the Text Input row's description names the keyboards checked in Text Input (ui/search/KeyboardNames.qml), Sony's own without Patchman's list; the row shows in every language (Sony: only its Chinese ones), and where Sony has no Text Input screen it opens Patchman's page with the same list, which Back closes; comments removed to fit the slot.",
+  "description": "NW-ZX300 r40: the settings list fits above the 72 px navigation bar (at most 574 px, was 612). r42: the Text Input row's description names the keyboards checked in Text Input (ui/search/KeyboardNames.qml), Sony's own without Patchman's list; the row shows in every language (Sony: only its Chinese ones), and where Sony has no Text Input screen it opens Patchman's page with the same list, which Back closes; comments removed to fit the slot. r45: under Sony's HOLD row, Patchman's \"Buttons Locked by HOLD\" row (ui/settings/HoldKeys.qml, shown where Sony shows its HOLD row), whose page Back closes.",
   "before_sha256": "1c4cb812194900f5bc1dcd3dc8a8239507f87b896784442ae7fe2d7d29fb91d2",
-  "after_sha256": "6c96704f7e4584a6dd0414291e88f5b04baa19cefd1974b346f2c3c6113e7c93",
+  "after_sha256": "72f27bdbc6af06f2284e1efdccd7aa0f7e8c130adf39a8a44fbe9d4ca5eac786",
   "edits": [
     {
       "start": 0,
@@ -248,7 +248,9 @@
     {
       "start": 273,
       "delete": 2,
-      "insert": []
+      "insert": [
+        "            Loader{id:pmHold;visible:is_available_hw_hold_sw;source:\"file:///system/vendor/sony-peq/ui/settings/HoldKeys.qml\"}\n"
+      ]
     },
     {
       "start": 284,
@@ -345,7 +347,7 @@
       "delete": 0,
       "insert": [
         "Loader{id:pmKbNames;source:\"file:///system/vendor/sony-peq/ui/search/KeyboardNames.qml\"}\n",
-        "function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())}\n"
+        "function closePeqPanel(){return !!(pmKbNames.item&&pmKbNames.item.close())||!!(pmHold.item&&pmHold.item.close())}\n"
       ]
     }
   ]

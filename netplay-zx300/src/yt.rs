@@ -6,6 +6,7 @@
 
 use crate::{auth, jsc};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -78,9 +79,25 @@ pub struct Client {
     pub session: Mutex<Option<auth::Session>>,
     /// the signed-in account's name, once YouTube confirmed it (shown on the Walkman only)
     pub account: Mutex<String>,
+    /// r45: YouTube refused the session since it last confirmed the account (its account menu said
+    /// signed out, or a signed-in stream was refused): the sign-in page is offered again
+    pub refused: std::sync::atomic::AtomicBool,
     /// the session's ids from YouTube's signed-in answers (auth.rs Ids)
     ids: Mutex<auth::Ids>,
     player: Mutex<(String, Option<Instant>)>,
+    /// r45: YouTube Music's web client (stream_web) this sign-in: not asked (web_off), 256 kbps
+    /// came from it (web_proven), songs in a row without 256 kbps (web_misses)
+    web_off: AtomicBool,
+    web_proven: AtomicBool,
+    web_misses: AtomicU32,
+}
+
+/// r45: YouTube's bot check ("Sign in to confirm you're not a bot") in a playability reason. YouTube
+/// writes the reason in the language asked for (hl: the Walkman's): on a Walkman in Chinese it is
+/// "登入帳戶以確認你不是機器人", which the English test alone missed (no 15-minute pause, no
+/// sign-in message). Not the age check ("Sign in to confirm your age").
+pub fn is_bot_reason(reason: &str) -> bool {
+    reason.to_lowercase().contains("not a bot") || reason.contains("機器人") || reason.contains("ボット")
 }
 
 /// r43: the most a YouTube (Music) request takes, answer included
@@ -165,6 +182,15 @@ pub fn art_url(url: &str, px: u32) -> String {
     if url.contains("googleusercontent.com") || url.contains("ggpht.com") {
         if let Some(i) = url.rfind('=') {
             return format!("{}=w{}-h{}-l90-rj", &url[..i], px, px);
+        }
+    }
+    // r45: a video's thumbnail at YouTube's standard size for where it shows (a row: 320x180,
+    // mqdefault; Now Playing: 480x360, hqdefault), not the largest offered (up to 1280x720): kept in
+    // /tmp (the Walkman's memory) and decoded by Sony's app, which grew with them (owner's report)
+    if let Some(i) = url.find("i.ytimg.com/vi") {
+        let parts: Vec<&str> = url[i..].split('?').next().unwrap_or("").split('/').collect();
+        if parts.len() >= 4 && (parts[1] == "vi" || parts[1] == "vi_webp") && !parts[2].is_empty() {
+            return format!("https://i.ytimg.com/vi/{}/{}", parts[2], if px <= 200 { "mqdefault.jpg" } else { "hqdefault.jpg" });
         }
     }
     url.to_string()
@@ -728,6 +754,9 @@ pub struct Stream {
     /// r41: YouTube's loudness of the track against its playback reference, in dB (its loudness
     /// normalisation: YouTube's players turn a track that is louder down by this; 0 when not given)
     pub loudness_db: f64,
+    /// r45: from YouTube Music's web client (stream_web): a refused address turns that client off
+    /// (web_refused) instead of counting as the bot check
+    pub web: bool,
 }
 
 /// r41: YouTube's loudnessDb for the stream picked: the format's own, else the player's
@@ -758,12 +787,14 @@ impl Client {
         // headers with no time-out, and after a change of network such a request waited for good);
         // the larger downloads have their own (tv_player_js, page_ids)
         let agent = ureq::AgentBuilder::new()
+            .resolver(crate::net::v4_first)   // r45: IPv4 first (net.rs)
             .timeout_connect(std::time::Duration::from_secs(10))
             .timeout_read(std::time::Duration::from_secs(20))
             .timeout_write(std::time::Duration::from_secs(20))
             .timeout(API_DEADLINE)
             .build();
-        Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)) }
+        Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), refused: std::sync::atomic::AtomicBool::new(false), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)),
+                 web_off: AtomicBool::new(false), web_proven: AtomicBool::new(false), web_misses: AtomicU32::new(0) }
     }
 
     pub fn agent(&self) -> &ureq::Agent {
@@ -814,11 +845,77 @@ impl Client {
             (r, _) => r,
         }
         .map_err(|e| format!("{endpoint}: {e}"))?;
+        if let (true, Some(s)) = (signed, &session) {
+            self.keep_cookies(s, &resp);
+        }
         let v: Value = serde_json::from_reader(resp.into_reader()).map_err(|e| format!("{endpoint}: {e}"))?;
         if signed {
             self.learn_ids(&v);
         }
         Ok(v)
+    }
+
+    /// r45: YouTube's new cookies from a signed-in answer kept, as a browser keeps them (auth.rs
+    /// Session::renew), and saved when any changed; only into the session the request was sent
+    /// with (`used`: not one signed in since). The names changed.
+    pub fn keep_cookies(&self, used: &auth::Session, resp: &ureq::Response) -> Vec<String> {
+        let set = resp.all("set-cookie");
+        if set.is_empty() {
+            return vec![];
+        }
+        let mut guard = self.session.lock().unwrap();
+        let Some(s) = guard.as_mut().filter(|s| s.same_account(used)) else { return vec![] };
+        let names = s.renew(&set);
+        if !names.is_empty() {
+            if let Err(e) = s.save() {
+                eprintln!("[netplayd] renew: the session could not be saved: {e}");
+            }
+        }
+        names
+    }
+
+    /// r45: the sign-in renewed as YouTube's pages renew it (renew.rs): RotateCookiesPage, then
+    /// RotateCookies with its number. Returns (seconds until the next renewal, cookies changed).
+    pub fn renew_session(&self) -> Result<(u64, Vec<String>), String> {
+        let session = self.session.lock().unwrap().clone().ok_or("not signed in")?;
+        let status = |what: &str, e: ureq::Error| match e {
+            ureq::Error::Status(401, _) => format!("{what}: HTTP 401 (YouTube no longer takes this sign-in, or the request changed)"),
+            ureq::Error::Status(429, _) => format!("{what}: HTTP 429 (renewed too often)"),
+            e => format!("{what}: {e}"),
+        };
+        let page = self.agent.get(crate::renew::PAGE)
+            .set("User-Agent", WEB_UA)
+            .set("Accept", "text/html,application/xhtml+xml")
+            .set("Referer", "https://www.youtube.com/")
+            .set("Cookie", &session.header())
+            .timeout(Duration::from_secs(30))
+            .call().map_err(|e| status("RotateCookiesPage", e))?;
+        let mut changed = self.keep_cookies(&session, &page);
+        let mut text = String::new();
+        use std::io::Read;
+        page.into_reader().take(512 * 1024).read_to_string(&mut text).map_err(|e| format!("RotateCookiesPage: {e}"))?;
+        let body = crate::renew::body_from_page(&text).unwrap_or_else(|| {
+            eprintln!("[netplayd] renew: RotateCookiesPage has no init number ({} bytes): the placeholder body", text.len());
+            crate::renew::PLACEHOLDER.to_string()
+        });
+        let session = self.session.lock().unwrap().clone().ok_or("signed out meanwhile")?;
+        let r = self.agent.post(crate::renew::ROTATE)
+            .set("User-Agent", WEB_UA)
+            .set("Accept", "*/*")
+            .set("Content-Type", "application/json")
+            .set("Origin", "https://accounts.youtube.com")
+            .set("Referer", "https://accounts.youtube.com/RotateCookiesPage")
+            .set("Cookie", &session.header())
+            .timeout(Duration::from_secs(30))
+            .send_string(&body).map_err(|e| status("RotateCookies", e))?;
+        for n in self.keep_cookies(&session, &r) {
+            if !changed.contains(&n) {
+                changed.push(n);
+            }
+        }
+        let mut answer = String::new();
+        r.into_reader().take(64 * 1024).read_to_string(&mut answer).ok();
+        Ok((crate::renew::next_from_answer(&answer), changed))
     }
 
     /// A signed-in web page's settings (`ytcfg`): DATASYNC_ID, VISITOR_DATA, SESSION_INDEX and
@@ -828,6 +925,7 @@ impl Client {
         let session = self.session.lock().unwrap().clone().ok_or("not signed in")?;
         let r = self.agent.get(url).set("User-Agent", ua).set("Cookie", &session.header())
             .timeout(Duration::from_secs(90)).call().map_err(|e| format!("{url}: {e}"))?;
+        self.keep_cookies(&session, &r);
         let mut page = String::new();
         use std::io::Read;
         r.into_reader().take(6 * 1024 * 1024).read_to_string(&mut page).map_err(|e| e.to_string())?;
@@ -955,6 +1053,12 @@ impl Client {
         self.session.lock().unwrap().is_some()
     }
 
+    /// r45: the sign-in works: signed in, YouTube confirmed the account, and it has not refused the
+    /// session since (state.json's signInValid; no sign-in page then, serve.rs and pair.rs)
+    pub fn sign_in_valid(&self) -> bool {
+        self.signed_in() && !self.account.lock().unwrap().is_empty() && !self.refused.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The player version last looked up, if any (no network).
     pub fn cached_player(&self) -> Option<String> {
         let p = self.player.lock().unwrap();
@@ -993,8 +1097,11 @@ impl Client {
         Ok(s)
     }
 
-    /// A track's AAC stream, signed in, from YouTube's TV client: its stream address made usable
-    /// with the prepared player (jsc.rs), as YouTube's TV app does.
+    /// A track's AAC stream, signed in: r45 YouTube Music's web client first for a Premium account's
+    /// 256 kbps (stream_web), else YouTube's TV client, its stream address made usable with the
+    /// prepared player (jsc.rs), as YouTube's TV app does.
+    /// (r45: a signed-in answer of YouTube's bot check marks the session refused: the sign-in page
+    /// is offered again, state.json signInValid; a signed-in stream clears it)
     pub fn stream_tv(&self, video: &str) -> Result<Stream, String> {
         let session = self.session.lock().unwrap().clone().ok_or("not signed in")?;
         self.ensure_ids();
@@ -1012,6 +1119,12 @@ impl Client {
             return Err(NEED_PREPARE.into());
         };
         let sts = jsc::sts(&id).ok_or(NEED_PREPARE)?;
+        // r45: Premium's 256 kbps (no other client after its bot check: Err)
+        if !self.web_off.load(SeqCst) {
+            if let Some(s) = self.stream_web(video, &id, sts, &session, &ids)? {
+                return Ok(s);
+            }
+        }
         let mut why = String::new();
         for (version, ua, samsung) in [("5.20260707", TV_SAMSUNG_UA, true), ("7.20260707.07.00", TV_COBALT_UA, false)] {
             let mut client = json!({ "clientName": "TVHTML5", "clientVersion": version, "userAgent": ua, "hl": self.hl(), "gl": self.gl,
@@ -1022,12 +1135,6 @@ impl Client {
                 client["osName"] = json!("Tizen");
                 client["osVersion"] = json!("2.4.0");
             }
-            let body = json!({
-                "context": { "client": client },
-                "videoId": video,
-                "playbackContext": { "contentPlaybackContext": { "html5Preference": "HTML5_PREF_WANTS", "signatureTimestamp": sts } },
-                "contentCheckOk": true, "racyCheckOk": true
-            });
             let mut req = self.agent.post(PLAYER_API)
                 .set("Content-Type", "application/json")
                 .set("User-Agent", ua)
@@ -1037,8 +1144,11 @@ impl Client {
             for (k, v) in session.headers("https://www.youtube.com", &ids) {
                 req = req.set(&k, &v);
             }
-            let resp: Value = match req.send_string(&body.to_string()) {
-                Ok(r) => serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}"))?,
+            let resp: Value = match req.send_string(&player_body(client, video, sts).to_string()) {
+                Ok(r) => {
+                    self.keep_cookies(&session, &r);
+                    serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}"))?
+                }
                 Err(e) => { why = format!("player: {e}"); continue; }
             };
             let status = str_at(&resp, "/playabilityStatus/status");
@@ -1050,45 +1160,149 @@ impl Client {
                 continue;
             }
             let formats = resp.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
-            let audio: Vec<&Value> = formats.iter().filter(|f| {
-                f["mimeType"].as_str().unwrap_or("").starts_with("audio/mp4") && f.get("drmFamilies").is_none()
-                    && (f.get("url").is_some() || f.get("signatureCipher").is_some() || f.get("cipher").is_some())
-            }).collect();
+            let audio = playable_audio(&formats);
+            // r45: which audio YouTube offered (256 kbps AAC, itag 141, is Premium's; the owner saw
+            // 128 kbps only): itags and their bit rates, no addresses
+            eprintln!("[netplayd] tv {version}: audio offered {}", offered(&formats));
             let pick = audio.iter().find(|f| f["itag"] == 141).or_else(|| audio.iter().find(|f| f["itag"] == 140))
                 .or_else(|| audio.iter().max_by_key(|f| f["bitrate"].as_u64().unwrap_or(0)));
             let Some(f) = pick else { why = "no AAC stream offered (or only with DRM)".into(); continue };
-            let (mut url, s, sp) = if let Some(u) = f["url"].as_str() {
-                (u.to_string(), None, "sig".to_string())
-            } else {
-                let c = form_decode(f["signatureCipher"].as_str().or(f["cipher"].as_str()).unwrap_or(""));
-                let get = |k: &str| c.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone());
-                (get("url").unwrap_or_default(), get("s"), get("sp").unwrap_or_else(|| "signature".into()))
-            };
-            if url.is_empty() { why = "no stream address".into(); continue; }
-            let n = query_param(&url, "n");
-            let (nm, sm) = jsc::solve(&id, n.as_slice(), s.as_slice())?;
-            if let Some(n) = &n {
-                let solved = nm.get(n).ok_or("the player did not solve n")?;
-                url = replace_param(&url, "n", solved);
+            match self.solved_stream(&resp, f, &id, ua, false)? {
+                Some(s) => return Ok(s),
+                None => { why = "no stream address".into(); continue; }
             }
-            if let Some(s) = &s {
-                let solved = sm.get(s).ok_or("the player did not solve sig")?;
-                url = format!("{url}&{sp}={}", pct_encode(solved));
-            }
-            let vd = &resp["videoDetails"];
-            return Ok(Stream {
-                url,
-                length: f["contentLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
-                mime: f["mimeType"].as_str().unwrap_or_default().to_string(),
-                title: vd["title"].as_str().unwrap_or_default().to_string(),
-                author: vd["author"].as_str().unwrap_or_default().trim_end_matches(" - Topic").to_string(),
-                seconds: vd["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
-                th: biggest_thumb(&vd["thumbnail"]),
-                ua: ua.to_string(),
-                loudness_db: loudness_db(&resp, f),
-            });
+        }
+        if is_bot_reason(&why) && !self.refused.swap(true, SeqCst) {
+            eprintln!("[netplayd] youtube refused the signed-in session (bot check): the sign-in page is offered again");
         }
         Err(if why.is_empty() { "not playable".into() } else { why })
+    }
+
+    /// r45 (owner: a Premium account, "add the 256kbps client"): the track from YouTube Music's own
+    /// web client (WEB_REMIX, music.youtube.com's /player, signed in), as yt-dlp's web_music: the
+    /// client that offers a Premium account AAC 256 kbps (itag 141). The TV client never offers it
+    /// (2026-12-03: 140 and Opus 249/250/251 only), and Opus 774, also 256 kbps, needs a decoder
+    /// netplayd does not have. The web client's other formats need a PO token (which netplayd does not
+    /// make) unless the account is Premium, so until 141 has come once this sign-in (web_proven) only
+    /// 141 is taken and otherwise the TV client is asked as before; once proven its 140 is taken too
+    /// (one request per song). An art track (a song, ATV) without 141 three times in a row means no
+    /// Premium formats: the web client is not asked again until the next sign-in (web_off), nor after
+    /// its stream address was refused (player.rs, cache.rs: web_refused). Ok(None): ask the TV
+    /// client. Err: the bot check (no other client after a refusal), or the solve's own error.
+    fn stream_web(&self, video: &str, id: &str, sts: u64, session: &auth::Session, ids: &auth::Ids) -> Result<Option<Stream>, String> {
+        let client = json!({ "clientName": "WEB_REMIX", "clientVersion": WEB_REMIX_VERSION, "userAgent": WEB_UA, "hl": self.hl(),
+                             "gl": self.gl, "timeZone": "UTC", "utcOffsetMinutes": 0 });
+        let mut req = self.agent.post(&format!("{MUSIC_API}player?prettyPrint=false"))
+            .set("Content-Type", "application/json")
+            .set("User-Agent", WEB_UA)
+            .set("Origin", "https://music.youtube.com")
+            .set("X-YouTube-Client-Name", "67")
+            .set("X-YouTube-Client-Version", WEB_REMIX_VERSION);
+        for (k, v) in session.headers("https://music.youtube.com", ids) {
+            req = req.set(&k, &v);
+        }
+        let resp: Value = match req.send_string(&player_body(client, video, sts).to_string())
+            .map_err(|e| e.to_string())
+            .and_then(|r| {
+                self.keep_cookies(session, &r);
+                serde_json::from_reader(r.into_reader()).map_err(|e| e.to_string())
+            }) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[netplayd] web: player: {e}; the TV client instead");
+                return Ok(None);
+            }
+        };
+        let status = str_at(&resp, "/playabilityStatus/status");
+        if status != "OK" {
+            let why = str_at(&resp, "/playabilityStatus/reason");
+            eprintln!("[netplayd] web: {status}: {why}");
+            if is_bot_reason(&why) {
+                if !self.refused.swap(true, SeqCst) {
+                    eprintln!("[netplayd] youtube refused the signed-in session (bot check): the sign-in page is offered again");
+                }
+                return Err(why);
+            }
+            return Ok(None);
+        }
+        let formats = resp.pointer("/streamingData/adaptiveFormats").and_then(Value::as_array).cloned().unwrap_or_default();
+        let kind = match str_at(&resp, "/videoDetails/musicVideoType").as_str() {
+            "MUSIC_VIDEO_TYPE_ATV" => "song",
+            "MUSIC_VIDEO_TYPE_OMV" => "music video",
+            "" => "",
+            _ => "other",
+        };
+        eprintln!("[netplayd] web: audio offered {} ({kind})", offered(&formats));
+        let audio = playable_audio(&formats);
+        let proven = self.web_proven.load(SeqCst);
+        let Some(f) = web_choice(&audio, proven, kind == "song") else {
+            if kind == "song" && self.web_misses.fetch_add(1, SeqCst) + 1 >= 3 && !self.web_off.swap(true, SeqCst) {
+                eprintln!("[netplayd] web: no 256 kbps for 3 songs in a row (no Premium formats): the TV client only until the next sign-in");
+            }
+            return Ok(None);
+        };
+        if f["itag"] == 141 {
+            self.web_misses.store(0, SeqCst);
+            if !self.web_proven.swap(true, SeqCst) {
+                eprintln!("[netplayd] web: 256 kbps AAC offered: YouTube Music's web client first from now on");
+            }
+        }
+        self.solved_stream(&resp, f, id, WEB_UA, true)
+    }
+
+    /// r45: a stream address from YouTube Music's web client was refused (HTTP 403: a PO token
+    /// asked for after all, or no Premium): that client is not asked again until the next sign-in,
+    /// and the song is asked for again (the TV client). Not the bot check.
+    pub fn web_refused(&self) {
+        if !self.web_off.swap(true, SeqCst) {
+            eprintln!("[netplayd] web: a stream address was refused (HTTP 403): the TV client only until the next sign-in");
+        }
+    }
+
+    /// r45: a new sign-in, or none: YouTube Music's web client is tried afresh
+    pub fn reset_web(&self) {
+        self.web_off.store(false, SeqCst);
+        self.web_proven.store(false, SeqCst);
+        self.web_misses.store(0, SeqCst);
+    }
+
+    /// The stream of format `f` of a player answer: its address (or cipher) made usable with the
+    /// prepared player `id` (n and sig solved); None without an address.
+    fn solved_stream(&self, resp: &Value, f: &Value, id: &str, ua: &str, web: bool) -> Result<Option<Stream>, String> {
+        let (mut url, s, sp) = if let Some(u) = f["url"].as_str() {
+            (u.to_string(), None, "sig".to_string())
+        } else {
+            let c = form_decode(f["signatureCipher"].as_str().or(f["cipher"].as_str()).unwrap_or(""));
+            let get = |k: &str| c.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone());
+            (get("url").unwrap_or_default(), get("s"), get("sp").unwrap_or_else(|| "signature".into()))
+        };
+        if url.is_empty() {
+            return Ok(None);
+        }
+        let n = query_param(&url, "n");
+        let (nm, sm) = jsc::solve(id, n.as_slice(), s.as_slice())?;
+        if let Some(n) = &n {
+            let solved = nm.get(n).ok_or("the player did not solve n")?;
+            url = replace_param(&url, "n", solved);
+        }
+        if let Some(s) = &s {
+            let solved = sm.get(s).ok_or("the player did not solve sig")?;
+            url = format!("{url}&{sp}={}", pct_encode(solved));
+        }
+        let vd = &resp["videoDetails"];
+        self.refused.store(false, SeqCst);
+        Ok(Some(Stream {
+            url,
+            length: f["contentLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+            mime: f["mimeType"].as_str().unwrap_or_default().to_string(),
+            title: vd["title"].as_str().unwrap_or_default().to_string(),
+            author: vd["author"].as_str().unwrap_or_default().trim_end_matches(" - Topic").to_string(),
+            seconds: vd["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
+            th: biggest_thumb(&vd["thumbnail"]),
+            ua: ua.to_string(),
+            loudness_db: loudness_db(resp, f),
+            web,
+        }))
     }
 
     /// The AAC (itag 140) stream of a track, from the visionOS client.
@@ -1111,6 +1325,47 @@ impl Client {
             .and_then(|r| serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}")))?;
         stream_from_vision(&resp)
     }
+}
+
+/// A signed-in player request's body: the client, the track, and the prepared player's signature
+/// timestamp (as yt-dlp's `_generate_player_context`)
+fn player_body(client: Value, video: &str, sts: u64) -> Value {
+    json!({
+        "context": { "client": client },
+        "videoId": video,
+        "playbackContext": { "contentPlaybackContext": { "html5Preference": "HTML5_PREF_WANTS", "signatureTimestamp": sts } },
+        "contentCheckOk": true, "racyCheckOk": true
+    })
+}
+
+/// The AAC formats of a player answer that can be played here: with an address or a cipher, without
+/// DRM, and (r45) not YouTube's dynamic-range-compressed copy of a format (isDrc: TV clients list
+/// one beside 140, yt-dlp's "140-drc"), nor a dubbed audio track that is not the original.
+pub(crate) fn playable_audio(formats: &[Value]) -> Vec<&Value> {
+    formats.iter().filter(|f| {
+        f["mimeType"].as_str().unwrap_or("").starts_with("audio/mp4") && f.get("drmFamilies").is_none()
+            && f["isDrc"].as_bool() != Some(true)
+            && f.pointer("/audioTrack/audioIsDefault").and_then(Value::as_bool) != Some(false)
+            && (f.get("url").is_some() || f.get("signatureCipher").is_some() || f.get("cipher").is_some())
+    }).collect()
+}
+
+/// r45: what YouTube Music's web client's answer gives (stream_web): AAC 256 kbps (141); its
+/// 128 kbps (140) only once 141 came this sign-in (`proven`: the account is Premium, which needs no
+/// PO token), and not for a song (an art track): YouTube gives a Premium account's songs 141, so a
+/// song without it means YouTube no longer takes the session as Premium (on the Walkman,
+/// 2026-12-03, 18 minutes after a sign-in: 141 gone, and its 140 served 1 MB, then HTTP 403, as
+/// without a PO token). Else nothing (the TV client is asked).
+pub(crate) fn web_choice<'a>(audio: &[&'a Value], proven: bool, song: bool) -> Option<&'a Value> {
+    audio.iter().find(|f| f["itag"] == 141).or_else(|| if proven && !song { audio.iter().find(|f| f["itag"] == 140) } else { None }).copied()
+}
+
+/// r45: the audio formats offered, for the log: ITAG[drm][drc]:KBPSk, no addresses
+pub(crate) fn offered(formats: &[Value]) -> String {
+    formats.iter().filter(|f| f["mimeType"].as_str().unwrap_or("").starts_with("audio/"))
+        .map(|f| format!("{}{}{}:{}k", f["itag"], if f.get("drmFamilies").is_some() { "drm" } else { "" },
+                         if f["isDrc"].as_bool() == Some(true) { "drc" } else { "" }, f["bitrate"].as_u64().unwrap_or(0) / 1000))
+        .collect::<Vec<_>>().join(" ")
 }
 
 /// The visionOS client's answer: its AAC stream (itag 140, else the best AAC with an address).
@@ -1141,6 +1396,7 @@ pub(crate) fn stream_from_vision(resp: &Value) -> Result<Stream, String> {
         th: biggest_thumb(&vd["thumbnail"]),
         ua: VISION_UA.into(),
         loudness_db: loudness_db(resp, pick),
+        web: false,
     })
 }
 
@@ -1157,6 +1413,101 @@ pub(crate) fn stream_from_vision(resp: &Value) -> Result<Stream, String> {
 #[cfg(test)]
 mod fixture_tests {
     use super::*;
+
+    /// r45: the bot check's reason comes in the language the Walkman asks in (hl)
+    #[test]
+    fn bot_reason_in_each_language() {
+        assert!(is_bot_reason("Sign in to confirm you’re not a bot"));
+        assert!(is_bot_reason("登入帳戶以確認你不是機器人"));
+        assert!(is_bot_reason("ボットではないことを確認するため、ログインしてください"));
+        assert!(!is_bot_reason("Sign in to confirm your age"));
+        assert!(!is_bot_reason("登入以確認你的年齡"));
+        assert!(!is_bot_reason("This video is unavailable"));
+    }
+
+    /// r45: the AAC formats that can be played: no DRM, no dynamic-range-compressed copy, no dubbed
+    /// track that is not the original, and an address or a cipher
+    #[test]
+    fn playable_audio_skips_drm_drc_dubs_and_addressless() {
+        let f: Vec<Value> = serde_json::from_value(json!([
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "u140", "isDrc": true },
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "u140" },
+            { "itag": 141, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 259000, "signatureCipher": "s=x&url=u141" },
+            { "itag": 141, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 259000, "url": "dub",
+              "audioTrack": { "audioIsDefault": false } },
+            { "itag": 139, "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 49000 },
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "drm", "drmFamilies": ["WIDEVINE"] },
+            { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 141000, "url": "u251" },
+            { "itag": 137, "mimeType": "video/mp4", "bitrate": 4000000, "url": "v" }
+        ])).unwrap();
+        let a = playable_audio(&f);
+        let got: Vec<String> = a.iter().map(|f| format!("{}:{}", f["itag"], f["url"].as_str().or(f["signatureCipher"].as_str()).unwrap())).collect();
+        assert_eq!(got, ["140:u140", "141:s=x&url=u141"]);
+        assert_eq!(offered(&f), "140drc:130k 140:130k 141:259k 141:259k 139:49k 140drm:130k 251:141k");
+    }
+
+    /// r45 (owner: Premium): YouTube Music's web client gives 256 kbps; its 128 kbps only once 256
+    /// kbps came this sign-in (a Premium account needs no PO token); else the TV client is asked
+    #[test]
+    fn web_client_takes_256_kbps_and_128_only_once_proven() {
+        let f: Vec<Value> = serde_json::from_value(json!([
+            { "itag": 140, "mimeType": "audio/mp4", "bitrate": 130000, "url": "a" },
+            { "itag": 141, "mimeType": "audio/mp4", "bitrate": 259000, "url": "b" }
+        ])).unwrap();
+        let both = playable_audio(&f);
+        assert_eq!(web_choice(&both, false, true).unwrap()["itag"], 141);
+        assert_eq!(web_choice(&both, true, false).unwrap()["itag"], 141);
+        let only140 = playable_audio(&f[..1]);
+        assert!(web_choice(&only140, false, false).is_none(), "not proven: the TV client");
+        assert_eq!(web_choice(&only140, true, false).unwrap()["itag"], 140, "proven: a music video's 128 kbps");
+        assert!(web_choice(&only140, true, true).is_none(), "a song without 256 kbps: no longer Premium, the TV client");
+        assert!(web_choice(&[], true, false).is_none());
+    }
+
+    /// r45: a refused web address turns YouTube Music's web client off until the next sign-in
+    #[test]
+    fn web_client_off_until_the_next_sign_in() {
+        let c = Client::new();
+        assert!(!c.web_off.load(SeqCst));
+        c.web_refused();
+        c.web_refused();
+        assert!(c.web_off.load(SeqCst));
+        c.web_proven.store(true, SeqCst);
+        c.web_misses.store(2, SeqCst);
+        c.reset_web();
+        assert!(!c.web_off.load(SeqCst) && !c.web_proven.load(SeqCst) && c.web_misses.load(SeqCst) == 0);
+        let b = player_body(json!({ "clientName": "WEB_REMIX" }), "abc", 20419);
+        assert_eq!(b["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"], 20419);
+        assert_eq!(b["videoId"], "abc");
+        assert_eq!(b["context"]["client"]["clientName"], "WEB_REMIX");
+    }
+
+    /// r45: video thumbnails at YouTube's standard sizes (rows 320x180, Now Playing 480x360)
+    #[test]
+    fn video_thumbnails_at_standard_sizes() {
+        let big = "https://i.ytimg.com/vi/abc123/maxresdefault.jpg?sqp=-oaymwEm&rs=AOn4CL";
+        assert_eq!(art_url(big, 120), "https://i.ytimg.com/vi/abc123/mqdefault.jpg");
+        assert_eq!(art_url(big, 544), "https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+        assert_eq!(art_url("https://i.ytimg.com/vi_webp/abc123/sddefault.webp", 544), "https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+        assert_eq!(art_url(&art_url(big, 544), 544), "https://i.ytimg.com/vi/abc123/hqdefault.jpg");
+        assert_eq!(art_url("https://i.ytimg.com/an_webp/abc/x.webp", 120), "https://i.ytimg.com/an_webp/abc/x.webp");
+        assert_eq!(art_url("https://lh3.googleusercontent.com/abc=w60-h60", 120), "https://lh3.googleusercontent.com/abc=w120-h120-l90-rj");
+    }
+
+    /// r45: the sign-in page is offered while the sign-in does not work: not signed in, the
+    /// account not confirmed by YouTube, or YouTube refused the session since
+    #[test]
+    fn sign_in_valid_needs_a_confirmed_account() {
+        let c = Client::new();
+        *c.session.lock().unwrap() = None;
+        assert!(!c.sign_in_valid());
+        *c.session.lock().unwrap() = Some(auth::parse("SAPISID=abc; SID=def"));
+        assert!(!c.sign_in_valid());
+        *c.account.lock().unwrap() = "Someone".into();
+        assert!(c.sign_in_valid());
+        c.refused.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!c.sign_in_valid());
+    }
 
     /// r41: YouTube's loudness for the meters: the picked format's, else the player's; a track
     /// louder than YouTube's reference is turned down by it, a quieter one is not turned up

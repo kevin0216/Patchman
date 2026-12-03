@@ -179,6 +179,7 @@ fn art_here(urls: &[String]) -> HashMap<String, String> {
 /// lh3.googleusercontent.com or i.ytimg.com (on a computer: 15 images 135 ms before, 90 after).
 fn art_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .resolver(crate::net::v4_first)       // r45: IPv4 first (net.rs)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(20))
         .timeout_write(Duration::from_secs(20))
@@ -199,8 +200,8 @@ fn fetch_art(art: &Arc<Art>, urls: Vec<String>, budget: Duration) -> HashMap<Str
                 return;
             }
             let Some(u) = w.lock().unwrap().pop_front() else { return };
-            let px = if u.contains("i.ytimg.com") { 0 } else { 120 };
-            if let Some(p) = a.get(&u, px.max(120)) {
+            // (r45: a video's thumbnail too at a row's size: yt.rs art_url)
+            if let Some(p) = a.get(&u, 120) {
                 d.lock().unwrap().insert(u, format!("file://{}", p.display()));
             }
         }));
@@ -304,12 +305,46 @@ fn home_first_screen(art: &Arc<Art>, page: &yt::Page, lib: &library::Library, pa
 /// date before anything is played) and the account's name for the Sign in row (r24: after a restart
 /// it was only known again after signing in anew)
 fn learn_account(yt: &yt::Client) {
+    // r45: one at a time (each Home asks)
+    static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let _ = yt.player_id();
-    if yt.account.lock().unwrap().is_empty() {
-        if let Ok(Some(name)) = yt.account() {
-            *yt.account.lock().unwrap() = name;
+    // r45: an answer that failed is asked again (twice, 20 s apart, once the network is up): after
+    // a restart the first Home came before Wi-Fi had joined, the account stayed unknown, and the
+    // sign-in page was offered though the sign-in worked (2026-12-03)
+    for attempt in 0..3 {
+        if !yt.signed_in() || !yt.account.lock().unwrap().is_empty() {
+            break;
+        }
+        match yt.account() {
+            Ok(Some(name)) => {
+                *yt.account.lock().unwrap() = name;
+                yt.refused.store(false, Ordering::SeqCst);
+                break;
+            }
+            // r45: YouTube's account menu says these cookies are signed out: the sign-in page again
+            Ok(None) => {
+                log("account: YouTube says signed out: the sign-in page is offered again");
+                yt.refused.store(true, Ordering::SeqCst);
+                break;
+            }
+            Err(e) => {
+                log(&format!("account: {e}"));
+                if attempt < 2 {
+                    crate::net::wait_up(Duration::from_secs(600));
+                    std::thread::sleep(Duration::from_secs(20));
+                }
+            }
         }
     }
+    ASKING.store(false, Ordering::SeqCst);
+}
+
+/// Signed in, and YouTube's current player (last looked up) is not prepared yet
+fn need_prepare(yt: &yt::Client) -> bool {
+    yt.signed_in() && yt.cached_player().map_or(false, |id| !jsc::has_prepared(&id))
 }
 
 struct Daemon {
@@ -667,6 +702,14 @@ impl Daemon {
                 if cur.as_ref().map_or(false, |p| p.active()) {
                     return;
                 }
+                // r45 (owner's request): no sign-in page while the sign-in works and YouTube's player
+                // is prepared (the screen shows the account and Sign out only)
+                if self.yt.sign_in_valid() && !need_prepare(&self.yt) {
+                    *cur = None;
+                    self.pair_err.lock().unwrap().clear();
+                    log("sign-in page not opened: already signed in");
+                    return;
+                }
                 let sh = self.sh.clone();
                 let unblock: Arc<dyn Fn() + Send + Sync> = Arc::new(move || sh.unblock.store(true, Ordering::SeqCst));
                 match pair::start(self.yt.clone(), unblock) {
@@ -686,7 +729,9 @@ impl Daemon {
                 auth::Session::clear();
                 *self.yt.session.lock().unwrap() = None;
                 self.yt.account.lock().unwrap().clear();
+                self.yt.refused.store(false, Ordering::SeqCst);
                 self.yt.reset_ids();
+                self.yt.reset_web();     // r45
                 homecache::forget();     // r42: the account's Home is not kept
                 log("signed out");
             }
@@ -741,8 +786,7 @@ impl Daemon {
                 if !st.art.is_empty() {
                     let (art, url, slot) = (self.art.clone(), st.art.clone(), self.now_art.clone());
                     std::thread::spawn(move || {
-                        let px = if url.contains("i.ytimg.com") { 0 } else { 544 };
-                        if let Some(p) = art.get(&url, px.max(120)) {
+                        if let Some(p) = art.get(&url, 544) {
                             let mut s = slot.lock().unwrap();
                             if s.0 == url {
                                 s.1 = format!("file://{}", p.display());
@@ -782,7 +826,9 @@ impl Daemon {
         let signed = self.yt.signed_in();
         v["signedIn"] = json!(signed);
         v["account"] = json!(self.yt.account.lock().unwrap().clone());
-        v["needPrepare"] = json!(signed && self.yt.cached_player().map_or(false, |id| !jsc::has_prepared(&id)));
+        v["needPrepare"] = json!(need_prepare(&self.yt));
+        v["signInValid"] = json!(self.yt.sign_in_valid());     // r45
+        v["signInRefused"] = json!(self.yt.signed_in() && self.yt.refused.load(Ordering::SeqCst));
         v["pair"] = match self.pair.lock().unwrap().as_ref() {
             Some(p) => json!({ "active": p.active(), "url": p.url.lock().unwrap().clone(), "code": p.code, "step": p.step.lock().unwrap().clone(), "status": p.status.lock().unwrap().clone() }),
             None => json!({ "active": false, "url": "", "code": "", "step": if self.pair_err.lock().unwrap().is_empty() { "" } else { "error" }, "status": self.pair_err.lock().unwrap().clone() }),
@@ -865,6 +911,8 @@ pub fn run() {
     crate::net::spawn();
     let sh = player::spawn_with(yt.clone(), rx, tx.clone(), cache);
     crate::cache::spawn_prefetch(yt.clone(), sh.clone());
+    // r45: the sign-in renewed as a browser renews it (renew.rs)
+    crate::renew::spawn(yt.clone());
     let dl = dlna::spawn(tx.clone(), sh.clone(), crate::NAME, conf.get("dlna").map(String::as_str) != Some("off"));
     let art = Arc::new(Art { agent: art_agent() });
     // Signed in with a prepared player not yet compiled (for instance after an update): compile it

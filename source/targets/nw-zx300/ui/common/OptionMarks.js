@@ -1,0 +1,7 @@
+.pragma library
+// Nextman r45: Patchman's radio marks for Sony's option menu (kMid9211), drawn as Sony's radio buttons
+// are (a grey ring, a white dot) at the size of Sony's option icons (66 x 88): Sony's option menu
+// stretches an icon to that, and its 84 x 84 radio buttons came out oval. Now Playing's Change Playback
+// Screen choices (r41) and the card emulator's Options (r45) show them; on is the choice made.
+var radioOn = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABaklEQVR42u3XQYqDMBgFYClkN7j0BN24EEovIl2L4MIbzMatVyiFIh6nh/A4b14HDM5gFZm0/RlesjAmf/AziRojRO/PkRBCCCGEEEIIIYQQQgghhBBCCLElO2TIUeOTuWYpY81LEQkKnNHhivYb0bLUsaZgy0sQO5x4yQtKpJN7dzwrWXtl6+7ZiBgN77nicb61YmvzoDUQIubAn3FcjDkyot3G2DYRDS+wX43bM6rZMilbECcO9XQUDugx4J4Glg4/RqNj9BMQCRdd5c8+eNnfqWft2F4xOgmPKLj2Y0+4YS7dPCNmdBEa4TjPpT/r8Sj1PqZkDxcWkXGWU78WltK4NlL2yMIics6xWx2H6Vg49sjDImo++2N5WEQMPq5lr6CI+xdiLK+luT7/B2FiOkwsTBOPqImXlYnXtpEPmIlPuZFNjYntnZGNrpEtv5GfHzO/gforF0IIIYQQQgghhBBCCCGEEEKIv+cvZRispmIR3vAAAAAASUVORK5CYII="
+var radioOff = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAABYCAQAAADrEOmeAAABOElEQVR42u3XuwqDMBQGYBGyOvoELg5Z8iLiLAEH36CLq68ggvi0p387dejFQ6M9hZ8Mtck5+GliLplkvy8ZEUQQQQQRRBBBBBFEEEEEEUQQoSlOvDQyyAVlwJVHzamIUjqZZZNVpjtiwtWGmg4tpyByaXHLRaLUD8/u8C+idkVrfjSikBHP3OP3eWuP1vFFayJEgRc/S3gbExAx6Ri6jhhxg+pjXIWoUdMpGkSLVx12RQZEtkcgSgy6fnd0j+gyPaLD2C8Uo2dBRmKEQz9H1SCOyHBpER69XKsQNTJ8WkSDPnbKaX1FVlLEgG9fO7FNyEqKuK0QWsTunL9CmOgOEwPTxCdqYrIyMW0bWcBMLOVGNjUmtndGNrpGtvxGDj9mjoE8lRNBBBFEEEEEEUQQQQQRRBBBxPflCpMj4/fu8ru/AAAAAElFTkSuQmCC"

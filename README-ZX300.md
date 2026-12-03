@@ -527,8 +527,9 @@ address (`http://<the Walkman's address>:49500/`) and a 6-digit code:
 
 Signed in, Home is your own, and songs are asked for with YouTube's TV client and
 your session (r20: as a Samsung TV, which is what yt-dlp uses; YouTube refused
-r19's TV client with "The page needs to be reloaded"). A Premium account gets
-256 kbit/s AAC. The Walkman runs part of YouTube's player code (QuickJS) to
+r19's TV client with "The page needs to be reloaded"). The TV client gives AAC
+128 kbit/s, Premium or not; since r45 a Premium account's songs come from YouTube
+Music's web client at 256 kbit/s (see "Stream quality" under r45). The Walkman runs part of YouTube's player code (QuickJS) to
 complete each stream's address, as YouTube's own apps do. r21 compiles that code
 once per YouTube player version (about 4 seconds, the first song after preparing)
 and then needs about half a second and 8 MB a song. QuickJS is the first thing the
@@ -914,9 +915,9 @@ to it. Moving between access points of the same network is not a change and does
 
 ## Card emulator (r43)
 
-Card emulator (a tile on Home beside YouTube Music and DLNA, and Settings ▸ Card emulator under
-Sony's NFC switch) lets the Walkman act as one of your own FeliCa cards at a reader: a FeliCa Lite-S
-card with its card ID, system code and card key.
+Card emulator (a tile on Home beside YouTube Music and DLNA; from r45 no longer in Settings) lets the
+Walkman act as one of your own FeliCa cards at a reader: a FeliCa Lite-S card with its card ID, system
+code and card key.
 
 - **Adding a card on the Walkman.** Open Card emulator ▸ **Add a card** (the row under the title, which
   stays while the list scrolls), type the card's 16-digit card ID
@@ -952,8 +953,13 @@ card with its card ID, system code and card key.
   - `system=` a FeliCa system code other than `88B4`, optional;
   - `type=felica`, optional (the one type).
 - **Using one.** Turn NFC on (Sony's NFC switch), open Card emulator, tap a card, and hold the
-  Walkman's N mark to the reader. Tap it again to stop. The row in Settings says which card is in use.
-  With NFC off the page says so; opened from Settings, its Turn on NFC button switches NFC on.
+  Walkman's N mark to the reader. Tap it again to stop. With NFC off the page says so.
+- **With the screen off (r45).** Sony turns NFC's listening off when the screen goes off, so an
+  emulated card stops answering until the screen is on again. On the Card emulator page, Sony's
+  **Options** button ▸ **Emulate with screen off** (a mark shows when it is on) keeps the card
+  answering with the screen off. While a card is emulated with the screen off, the Walkman stays
+  awake instead of sleeping, so it uses more battery: stop the card, or turn the option off, when you
+  don't need it.
 - **Not supported:** MIFARE cards, and secured (encrypted) FeliCa cards such as Suica or Edy.
 - **Checked with a phone (felica-tool):** the reader sees the card's own ID.
 - **Turning it off:** create `/data/sony-peq/runtime/nfcemu-off` (through adb) and restart; Remove
@@ -984,6 +990,133 @@ when nothing was happening. It looked at the network every second, looked for a 
 three times a second, and so on. Now it sleeps until something actually happens: the network
 changes, a controller connects, or a song needs fetching ahead. Network changes are still noticed
 at once, and a DLNA controller still finds the Walkman as before.
+
+## Cassette Screen: a tape for each format (r45)
+
+The cassette that shows while HOLD is on now picks its tape by the song's format, as Wampy does,
+from Wampy's nine tapes and three kinds of reels. The title and artist go where that tape's label has
+them.
+
+| Format | Tape | Reels |
+|---|---|---|
+| MP3 / AAC 128 kbps | CHF | CHF |
+| MP3 / AAC 160 kbps | BHF | Standard |
+| MP3 / AAC 256 kbps | AHF | Standard |
+| MP3 / AAC 320 kbps | JHF | Standard |
+| FLAC / ALAC / APE | UCX | Standard |
+| AIFF | UCX-S | Standard |
+| WAV | DUAD | Standard |
+| Hi-Res (above 44.1 kHz and 16 bit) | METALLIC | Standard |
+| DSD | Metal Master | Metal Master |
+
+Other compressed formats (Ogg Vorbis, HE-AAC) go by bit rate like MP3. A song without a known bit
+rate gets the 320 kbps tape. **Settings > Cassette Screen** is now a page. It has the on/off switch,
+then a row for each format. Tap a format to choose its tape and reels; the change is saved at once.
+**Reset to Wampy's choices** puts the table above back. Your choices are kept when you reinstall or
+remove Nextman, like the switch.
+
+While the network player has the output (YouTube Music or DLNA), the cassette shows its song: title,
+artist, format and whether it is playing.
+
+The tapes and reels are Wampy's (Sony's NW-A100 cassette art). They are not in this repository; the
+build takes them from your own copy of Wampy (see [Build the package yourself](#build-the-package-yourself)).
+
+## Card emulator (r45)
+
+- The status ("Emulating …" with "Hold the reader to the N mark", or "NFC is off") stays under Add a
+  card while the list of cards scrolls, with Sony's white line under it.
+- Card emulator is on Home only: its row in Settings is gone.
+- **Emulate with screen off**, in the page's Options menu: see [Card emulator](#card-emulator-r43).
+
+## Lists: Sony's edge glow (r45)
+
+Nextman's own lists (Card emulator, Wi-Fi, Cassette Screen, the YouTube Music and DLNA pages, Up
+Next, Favorites and list search) show Sony's white glow at the top or the bottom when you pull past
+the end or a fling reaches it, as Sony's own lists do.
+
+## Parametric EQ and Sorting Options: Sony's look (r45)
+
+Settings > Parametric EQ and Settings > Sorting Options now look like Sony's own settings screens:
+Sony's title bar, Sony's switch row for PEQ on or off (the profile in use under it), the profiles and
+the album orders as Sony's radio rows, and the edge glow. Sony's Back key closes them; their own Back
+buttons are gone. What they do has not changed.
+
+## Network player and Card emulator: Sony's transition (r45)
+
+The YouTube Music, DLNA and Card emulator pages now open and close the way Sony's own screens do,
+with Sony's own transition: Home fades out and the page appears; Back or Library fades the page
+out to Home. Inside YouTube Music, going to an album, an artist or search results, and Back, use the
+same fade instead of sliding in from the side.
+
+## YouTube Music: covers and the sign-in page (r45)
+
+- **Covers.** On a Wi-Fi network that gives the Walkman an IPv6 address the Walkman cannot use past
+  the router, YouTube Music's pages showed no covers: the network player tried IPv6 first and
+  gave up on every picture. It now connects over IPv4 first.
+- **Sign-in.** While the Walkman is signed in and YouTube has not refused it, the account row
+  shows the account and Sign out only: the sign-in page is not opened on the network, and it refuses
+  a new sign-in. To use another account, sign out first. When YouTube updates its player, the page
+  opens to prepare it, without asking for cookies again.
+- **Language.** The sign-in page on the phone or computer is in the Walkman's language (English,
+  Japanese or Traditional Chinese).
+- **Stream quality: 256 kbps with Premium.** Signed in, each song is now asked for from YouTube
+  Music's own web client first, which offers a Premium account AAC 256 kbps (the TV client used
+  before never does: it gave 128 kbps even with Premium). The player screen then says "AAC 256
+  kbps". Songs without a 256 kbps version (most music videos) play at 128 kbps. Without Premium, the
+  Walkman goes back to the TV client by itself after three songs with no 256 kbps, and also if
+  YouTube refuses the web client's stream; that lasts until the next sign-in. Signed out it stays
+  AAC 128 kbps. The network player's log says which formats YouTube offered for each song.
+- **Refused sign-ins.** When YouTube stops accepting the Walkman's sign-in ("sign in to confirm
+  you're not a bot" while signed in), the sign-in page is offered again. On a Walkman set to Chinese
+  or Japanese this refusal was not recognised before, because YouTube words it in that language.
+- **No more "short of memory" from refused songs.** When YouTube stopped taking the sign-in as
+  Premium, every song broke off after its first seconds and was tried again for half a minute
+  before being skipped; the many songs asked for ran the Walkman short of memory. Now the song goes
+  on at once through the TV client (128 kbps), from where it broke off.
+- **Less memory for pictures.** Video thumbnails are fetched at the size they are shown, the page's
+  cover is decoded at its size, and the cassette's pictures are loaded only while it shows.
+- **Favourites at a glance.** On Now Playing, the favourites button turns white with black text
+  ("In favorites") while the song is in your favourites.
+- **The sign-in is kept renewed.** A signed-in browser renews Google's short-lived sign-in cookies
+  about every ten minutes; the Walkman kept sending the ones pasted at sign-in, and YouTube refused
+  them about half an hour later. Now the Walkman keeps the new cookies YouTube sends back, and
+  renews the sign-in itself every ten minutes or so, as YouTube's own pages do (also after the
+  Walkman was off or asleep). Only one side can keep a sign-in renewed: export the cookies from a
+  private window and close it right away, without signing out in it (the sign-in page says so).
+
+## Restart shows Sony's power-off screen (r45)
+
+Restart in the power menu (hold the power button) takes a while: Sony's system stops its services
+before the Walkman restarts. Meanwhile the screen now shows Sony's power-off screen, with
+"Restarting" where it says "Power Off".
+
+## Wi-Fi joins again after a failed first try (r45)
+
+Sometimes Wi-Fi stayed off after a restart until you opened the Wi-Fi page and tapped the network:
+the Walkman's first try picked a weak 5 GHz access point, failed, and the Wi-Fi software then never
+tried again. Now, if Wi-Fi has sat disconnected for 15 seconds with networks saved, the Walkman
+scans and joins again by itself (and keeps trying, less and less often, until it is connected).
+
+## HOLD: choose which buttons it locks (r45)
+
+Settings > Device Settings has a new row under "Disable touch screen during HOLD": **Buttons
+Locked by HOLD**. It opens a page with four choices:
+
+| Choice | Locked while HOLD is on | Still works |
+|---|---|---|
+| All (the default) | every side button and holding the power button: Sony's HOLD | nothing |
+| Volumes | the volume buttons | play/pause, next, previous, holding power |
+| Play Controls | play/pause, next and previous | the volume buttons, holding power |
+| Touch Screen Only | only the touch screen | every button, holding power included |
+
+A button that still works acts as it does with HOLD off, also for the network player, and the HOLD
+mark in the status bar does not blink for it. The touch screen keeps following Sony's own setting
+above the row ("Disable touch screen during HOLD"); with Touch Screen Only that setting has to be
+on, or HOLD locks nothing (the page says so then). The page is in English, Traditional Chinese and
+Japanese.
+
+With the cassette screen showing, a button HOLD locks no longer makes it flash: the cassette stays,
+and Sony's own HOLD mark blinks in the tape's top-left corner instead, as it blinks in the status bar.
 
 ## Cortex-A7 builds (r41)
 
@@ -1204,7 +1337,7 @@ have the commands.
 | r18 page closing, Back | Installed on the player: Back and Sony's Now Playing / Library buttons close the page; nothing stays over other screens. |
 | r19 solver on the player | Run on the player from `/tmp` (2026-11-28), capped: completing a stream address from a prepared player took about 5 s with 56 MB at most, with the right answers. An earlier, uncapped run of the full preparation ran the player out of memory and it restarted. |
 | r19 sign-in page, netplayd | On a computer: cookie parsing and the SAPISIDHASH header (unit tests); the pairing page in a browser fetched YouTube's player through netplayd, prepared it in a worker, and netplayd checked and kept it (byte-identical to yt-dlp's own preparation); wrong codes, cookies without SAPISID and cookies YouTube refuses are each answered as such. Signed-in playback needs the owner's cookies and is **not yet tested**. |
-| r20 signed-in song on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: the Samsung TV client answered with a 256 kbit/s AAC stream; QuickJS solved its address in 4.2 s (51 MB at most; free and cached memory never below 61 MB); 3 s decoded. With r19's TV client the same request was refused ("The page needs to be reloaded."), and an earlier run of this test (r19 memory handling) very likely restarted the player. |
+| r20 signed-in song on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: the Samsung TV client answered with an AAC stream (r45: the TV client offers 128 kbit/s at most; "256" here was very likely the size-based estimate); QuickJS solved its address in 4.2 s (51 MB at most; free and cached memory never below 61 MB); 3 s decoded. With r19's TV client the same request was refused ("The page needs to be reloaded."), and an earlier run of this test (r19 memory handling) very likely restarted the player. |
 | r21 bytecode solver on the player | Run on the player from `/tmp` (2026-11-29), signed in, with a public music video: compile once 4.1 s (QuickJS 42 MB), solve 0.45 s (about 8 MB), stream opened in 2.1 s, 3 s decoded. ZRAM (tried by hand, not shipped) crashed the kernel: its old driver's "scheduling while atomic" bug; the Walkman restarted. |
 | r19 Sign in row and screen | Tested in Qt 5.15 with stand-ins for Sony's parts (`tst_net`: the row, the screen's address and code, Back closing the page, Home reloading after sign-in, Sign out, the page closing with the screen). **Not yet installed.** |
 | r36 DSEE Ultimate engine | Run on the player from `/tmp` (2026-11-29), nothing installed: the ZX500 engine (AI mode, 44.1 to 176.4 kHz) took 2.98 s of one core for 10 s of music, Sony's DSEE HX 1.15 s; through Patchman's DSEE layer 3.01 s, and 1.15 s with it switched off. On a computer (ARM emulation, with the ZX300's own `libSoundServiceFw.so`): both engines, switching on and off in the middle of a song, and falling back to DSEE HX. Installed and heard on the player (2026-11-29): the engine loads inside Sony's sound service (with Wampy's and Patchman's PEQ preloads), a song played at 44.1 to 176.4 kHz with the service at about 26% CPU. |
@@ -1239,14 +1372,20 @@ python3 source/tools/zx500-dsee.py NW-ZX500_0000_V4_06_00_NW_WM_FW.UPG KEY_FILE 
 ```
 
 ```bash
-python3 source/tools/build-zx300.py Patchman_NW-A55.zip out --zx500-dsee zx500-dsee
+python3 source/tools/cassette-art.py wampy.2026-06-16.v1.14.6.exe cassette
+```
+
+```bash
+python3 source/tools/build-zx300.py Patchman_NW-A55.zip out --zx500-dsee zx500-dsee --cassette-art cassette
 ```
 
 `Patchman_NW-A55.zip` is the official v1.5.1 release asset. The tool checks
 its SHA-256 before using it. The first command takes DSEE Ultimate's engine and
 model from your own NW-ZX500 firmware (V4.06.00). `KEY_FILE` holds its 48-character
 firmware key, which is not part of this repository. Keep both `zx500-dsee` and the key
-out of the repository. The prebuilt helpers are
+out of the repository. The second command (r45) writes the cassette screen's tapes and reels from
+your own copy of Wampy's Windows installer (or its `cassette.tar.gz`); it needs Pillow. They are
+Wampy's art, which is never in this repository either. The prebuilt helpers are
 `source/targets/nw-zx300/bin/btrx` and `bin/listsearch`;
 `source/targets/nw-zx300/native/build.sh` rebuilds both byte for byte from
 their sources (see the port notes). Add `--zx300-player HgrmMediaPlayerApp_n` to the
@@ -1261,13 +1400,14 @@ After changing anything under `ui/`, `bin/` or `patches/` there, regenerate ever
 `--check` only reports stale ones):
 
 ```bash
-python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee
+python3 source/tools/pin-zx300.py Patchman_NW-A55.zip --zx500-dsee zx500-dsee --cassette-art cassette
 ```
 
 `source/tools/make-zx300.sh` does a whole release in one go (r43): it rebuilds the card emulator's
 helpers, stamps the version (the date and time), regenerates the pins, builds the package and runs the
 preflight test. `WORK` holds `sysroot-zx300/` (the device libraries for `native/build.sh`),
-`upstream/Patchman_NW-A55.zip`, `zx500/dsee/` and, optionally, `zx300/HgrmMediaPlayerApp_n`:
+`upstream/Patchman_NW-A55.zip`, `zx500/dsee/`, `cassette/` (r45, from `cassette-art.py`) and, optionally,
+`zx300/HgrmMediaPlayerApp_n`:
 
 ```bash
 sh source/tools/make-zx300.sh normal WORK out

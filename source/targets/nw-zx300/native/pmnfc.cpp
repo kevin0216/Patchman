@@ -1,7 +1,7 @@
 // Patchman NW-ZX300 port (r43): the card emulator's helper. The emulation itself runs inside Sony's
 // NfcService (nfcemu.cpp, preload/NfcService.so); this program is everything around it.
 //
-//     pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR]]]   the bridge, started by the launcher (one per boot)
+//     pmnfc serve [CARD-DIR [UI-DIR [SHIM-DIR [RUNTIME-DIR]]]]   the bridge, started by the launcher (one per boot)
 //     pmnfc card <CARD-FILE>                        check a card file: the card it describes
 //     pmnfc felica <CARD-FILE> <FRAME-HEX>...       answer FeliCa frames in turn as that card would
 //     pmnfc selftest                                a quick proof the engine works on this build
@@ -19,6 +19,11 @@
 // ever opened by the names serve found in CARD-DIR itself, so a command cannot name another file.
 // Defaults: UI-DIR /tmp/patchman-nfc/ui, SHIM-DIR /tmp/patchman-nfc/shim (made mode 1777 here, since
 // NfcService may run as another user than the launcher's helpers).
+//
+// Emulation with the screen off (r45, owner's request: the page's Options menu): `screen-off on` makes
+// RUNTIME-DIR/nfcemu-screen-off (/data/sony-peq/runtime by default: kept across restarts), which the
+// shim looks at when Sony's service stops NFC as the screen goes off, `screen-off off` deletes it;
+// state.json "screenOff" says whether it is there.
 //
 // Reading a card (r43, owner's request: Add a card's Read from a card): `read` asks the shim to read
 // the next card held to the N mark (UI-DIR/read, "seq=N"); the shim answers in SHIM-DIR/read (state,
@@ -288,8 +293,9 @@ struct Card {
 };
 
 struct Serve {
-    const char *card_dir, *ui_dir, *shim_dir;
+    const char *card_dir, *ui_dir, *shim_dir, *runtime_dir;
     char state_path[200], active_path[200], status_path[200];
+    char screen_off_path[200];           // r45: emulation with the screen off (the shim reads it)
     Card cards[MAX_CARDS];
     int ncards;
     char active[MAX_NAME + 1];           // the chosen card's name, "" for none
@@ -618,6 +624,8 @@ void command(Serve *sv, char *cmd) {
     else if (!strncmp(cmd, "open ", 5)) open_card(sv, cmd + 5);
     else if (!strncmp(cmd, "edit ", 5)) edit_card(sv, cmd + 5);
     else if (!strncmp(cmd, "remove ", 7)) remove_card(sv, cmd + 7);
+    else if (str_eq(cmd, "screen-off on")) write_atomic(sv->screen_off_path, "", 0);    // r45
+    else if (str_eq(cmd, "screen-off off")) unlink(sv->screen_off_path);
 #ifdef PMNFC_PERSONAL
     else if (personal_command(cmd, sv->card_dir)) scan_cards(sv);   // a local build's own commands
 #endif
@@ -710,6 +718,10 @@ void write_state(Serve *sv) {
     j.raw(",\"text\":");
     j.str(sv->open_text);
     j.put('}');
+    {
+        char none[2];
+        j.raw(read_text(sv->screen_off_path, none, sizeof none) >= 0 ? ",\"screenOff\":true" : ",\"screenOff\":false");   // r45
+    }
 #ifdef PMNFC_PERSONAL
     personal_state_json(j);
 #endif
@@ -748,6 +760,7 @@ int cmd_serve(int argc, char **argv) {
     sv.card_dir = argc > 2 ? argv[2] : "/contents/NFC";
     sv.ui_dir = argc > 3 ? argv[3] : "/tmp/patchman-nfc/ui";
     sv.shim_dir = argc > 4 ? argv[4] : "/tmp/patchman-nfc/shim";
+    sv.runtime_dir = argc > 5 ? argv[5] : "/data/sony-peq/runtime";
 #ifndef PM_HOST
     if (!first_instance()) { dprintf(1, "pmnfc: serve is already running\n"); return 0; }
 #endif
@@ -758,6 +771,7 @@ int cmd_serve(int argc, char **argv) {
     path_join(sv.status_path, sizeof sv.status_path, sv.shim_dir, "status");
     path_join(sv.read_path, sizeof sv.read_path, sv.ui_dir, "read");
     path_join(sv.read_out_path, sizeof sv.read_out_path, sv.shim_dir, "read");
+    path_join(sv.screen_off_path, sizeof sv.screen_off_path, sv.runtime_dir, "nfcemu-screen-off");
     unlink(sv.read_path);                        // (a request left from before is not acted on)
     for (int i = 0; i < 8; i++) {                // commands left from before are not acted on
         char path[220], name[8] = "cmd.0";

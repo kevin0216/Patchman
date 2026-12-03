@@ -13,7 +13,8 @@ import "NetText.js" as Tn
 //     same signal Sony's own button sends, a pause); when Sony's player starts while the network
 //     player plays, netplayd lets the output go.
 // r24: Sony's navigation bar (drawn in C++, configured by each screen) shows Back grey on Home;
-// while a page is open, Sony's own enabled Back image is drawn over it. The page slides in.
+// while a page is open, Sony's own enabled Back image is drawn over it. The page slides in (r45:
+// Sony's own transition, pageIn).
 // r25: the page sits in Sony's main window between its screens and its popup, dialog and overlay
 // layers (qrc:/framework/Dialog.qml), so Sony's Options menu and other dialogs open over the
 // page as over Sony's own screens (r24 hid the page meanwhile); while a dialog is open the
@@ -24,6 +25,8 @@ import "NetText.js" as Tn
 // over Home: it closes the page, back to Home.
 // r42: the YouTube Music page compiled in the background after start-up (warm), so its first open
 // only makes it; with /data/sony-peq/runtime/net-debug, net-diag.txt has the open's timings.
+// r45 (owner's request): a page (YouTube Music, DLNA, Card emulator) opens and closes with Sony's
+// own transition between its screens instead of r16's slide from the right (pageIn, fadeToHome).
 Item {
     id: home
     objectName: "patchmanNetHome"
@@ -1038,6 +1041,9 @@ Item {
     }
     // r39: while the network player's Now Playing is in front, Sony's Options button opens its player
     // options (the digital level meter, Sony's sound settings), as on Sony's player screen
+    // r45 (owner's request): on the card emulator's page, the page's options (NfcHomePage.showOptions)
+    readonly property bool nfcShown: isOpen && panelKey === "nfc" && !!panel && typeof panel.showOptions === "function"
+    onNfcShownChanged: placePlayerCatcher()
     function placeOptionCatcher() {
         var host = panel ? panel.parent : pageHost()
         if (!optionCatcher) {
@@ -1050,7 +1056,7 @@ Item {
         optionCatcher.z = 1.5
         // (r40: also on Sony's own player's sound settings, where Sony's menu had no Settings)
         var effect = (soundStage === "shown" || soundStage === "") && isEffectScreen(screenNow) && !isOpen
-        var img = (nowShown || effect) && !dialogUp ? placeCatcher(optionCatcher, currentNavigationBar(), "navi_option", 3, true, host) : undefined
+        var img = (nowShown || effect || nfcShown) && !dialogUp ? placeCatcher(optionCatcher, currentNavigationBar(), "navi_option", 3, true, host) : undefined
         if (optionImage && optionImage !== img) { restoreSonyImages(optionImage); optionImage = null }
         if (img !== undefined) {
             if (img) { hideSonyImage(img); optionImage = img }
@@ -1062,6 +1068,7 @@ Item {
     property var optionImage: null
     function optionTapped() {
         if (soundStage === "shown" || (soundStage === "" && isEffectScreen(screenNow) && !isOpen)) { openEffectOptions(); return }
+        if (nfcShown) { panel.showOptions(); return }
         if (panel && panel.showPlayerOptions) panel.showPlayerOptions()
     }
     // r39: on Sony's sound effect (Sony's sound settings, the page's picture waiting above), Sony's
@@ -1163,7 +1170,7 @@ Item {
     // page's own slide (its Behavior: 240 ms OutCubic, as when it opens inside the page); the page's
     // parts come under it once it is up, so Back still slides it down onto the page and Back again
     // closes the page to the screen it was opened on. Before, the page came in from the right
-    // (openAnim) with Now Playing already up: a page just made places Now Playing at once (it slides
+    // (r16's slide) with Now Playing already up: a page just made places Now Playing at once (it slides
     // only once it has its size), and a page made before was often still showing it. On Sony's sound
     // effect it stays Sony's slide down: Now Playing is above the effect in Sony's grid, and Sony goes
     // back to its player screen under it.
@@ -1198,10 +1205,10 @@ Item {
         if (fader !== null) return fader || null
         var c = Qt.createComponent(faderUrl)
         fader = c.status === Component.Ready ? c.createObject(home) : null
-        if (!fader) { diag("Sony's transition unavailable: " + c.errorString(), true); fader = false; return null }
+        if (!fader) { diag("Sony's transition unavailable: " + c.errorString()); fader = false; return null }   // (r45: each page open asks: not an error line)
         fader.effect = "fade"
         fader.isSameWindow = true
-        fader.runningChanged.connect(function () { if (!home.fader.running) home.sonyThere() })
+        fader.runningChanged.connect(function () { if (!home.fader.running) home.faderEnded() })
         return fader
     }
     function toSonyPlayer() {
@@ -1213,17 +1220,42 @@ Item {
         wantSony = false
         readHome()
         if (soundStage !== "ready" || !panel || !isPlayerScreen(screenNow)) return
+        if (move === "open") stopMove()      // r45: still coming in: whole at once (before Sony's turn)
         var cell = currentCell(), f = sonyFader()
         soundStage = "sony"                  // (Sony's player screen drawn again: hideWaiting)
         panel.enabled = false
         hideCatchers()                       // (Sony's buttons for its player screen)
-        if (openAnim.running) { openAnim.stop(); panel.x = 0; panel.opacity = 1 }   // (still coming in)
         diag("to Sony's player from Now Playing")
         if (!f || !cell) { sonyThere(); return }
         f.beforeScreen = panel
         f.afterScreen = cell
         f.start()
         if (!f.running) sonyThere()
+    }
+    // r45: Sony's component moving the page in or out (pageIn, fadeToHome): "open", "close" or ""
+    property string move: ""
+    // as FrameWork when Sony's transition ends: both whole again; the page in front if it came, gone
+    // (before it is whole again) if it went
+    function faderEnded() {
+        var m = move
+        move = ""
+        if (m === "close" && panel) panel.visible = false
+        sonyThere()
+        if (m === "open") {
+            curtain.visible = false
+            curtain.parent = home
+        } else if (m === "close") {
+            homeLater.restart()             // (black for a while, as Sony putting Home up: r39)
+        }
+    }
+    // r45: a move cut short (Library or Back as the page comes in, Sony leaving Home): at once where
+    // it was going. Sony's component has no stop of its own: its running animation is completed.
+    function stopMove() {
+        if (move === "" || !fader) return
+        var r = fader.resources
+        for (var i = 0; i < r.length; i++)
+            if (r[i].running === true && typeof r[i].complete === "function") r[i].complete()
+        if (move !== "") faderEnded()
     }
     // as FrameWork when Sony's transition ends: both whole again; the page goes, Sony stays
     function sonyThere() {
@@ -1365,6 +1397,7 @@ Item {
         return true
     }
     function openPanel(key, quiet) {
+        var back = leaving                  // (opened again as it goes: whole at once)
         stopFade()
         playerWindow = liveWindow || findWindow()
         openedOn = sc ? String(sc.screenID) : ""
@@ -1373,11 +1406,11 @@ Item {
         if (!makePanel(key, true)) { if (compiling) openWhenReady(key, quiet, compiling); return }
         var host = pageHost()
         layout()
-        var wasOpen = panel.visible
+        var wasOpen = panel.visible || back
         panel.visible = true
         panel.shown()
-        if (!wasOpen && !quiet) { openAnim.target = panel; openAnim.restart() }
         diag("open " + key + (madeNote !== "" ? " (" + madeNote + "; shown " + (Date.now() - tapped) + " ms after the tap)" : ""))
+        if (!wasOpen && !quiet) pageIn()
         diagLater.restart()
     }
     // r42: the page tapped while it was being compiled: opened once it is ready, if Sony is still on
@@ -1409,12 +1442,26 @@ Item {
         openPanel(key, pendingQuiet)
         diagLine("open " + key + ": waited " + waited + " ms for its compile")
     }
-    // the page comes in from the right, as Sony's screens do
-    ParallelAnimation {
-        id: openAnim
-        property var target: null
-        NumberAnimation { target: openAnim.target; property: "x"; from: 64; to: 0; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { target: openAnim.target; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutQuad }
+    // r45 (owner's request): the page comes in as Sony's screens come in from Home (its library lists:
+    // ScreenSettings.json gives them Sony's default effect, "fade", in one window), with Sony's own
+    // component (TransitFaderAnimation's faderScreenAnim, driven as FrameWork drives it, as Settings'
+    // pages and the go-to-player hand-off do): the screen leaving fades out over 100 ms (OutCirc), the
+    // one arriving is held at 0 and shown whole at the end. Here Home is the screen leaving: Sony's
+    // screens are not touched; a black curtain over Home, under the page, follows `homeHeld` (1 −
+    // its opacity), which Sony's component fades out in Home's place. Before (r16) the page came in
+    // from the right (x 64 to 0 and a fade in, 200 ms). Without Sony's component: whole at once.
+    Item { id: homeHeld; objectName: "patchmanNetHomeHeld" }
+    function pageIn() {
+        var f = sonyFader()
+        if (!f || f.running || !panel) return
+        placeCurtain()
+        move = "open"
+        curtain.visible = true
+        f.beforeScreen = homeHeld
+        f.afterScreen = panel
+        f.start()
+        if (!f.running && move === "open") faderEnded()
+        diag("page in: Sony's fade")
     }
     // What opened, where, and whether everything above it is visible: written to the runtime
     // folder (exported as sony_net-diag.txt), because the player's console output is not kept.
@@ -1490,7 +1537,7 @@ Item {
         if (nav && nav.height > 0) navHeight = nav.height
         var bottom = navHeight > 0 ? navHeight : 72
         assign(panel, "z", 1)
-        if (!openAnim.running) assign(panel, "x", 0)
+        assign(panel, "x", 0)
         assign(panel, "y", top)
         assign(panel, "width", host.width)
         assign(panel, "height", host.height - top - bottom)
@@ -1602,30 +1649,55 @@ Item {
     // shown only at the end) plus Sony's own time to put Home up. Home is already under the page, so
     // a black curtain over it, under the page, stands for the black; the page fades out over it,
     // then both go at once.
+    // r45: with Sony's component the page fades out by it (the page the screen leaving, Home the one
+    // arriving: `homeHeld` held at 0, the curtain black meanwhile), then the same black for a while
+    // (homeLater); without it, r39's own fade (toHome).
     property bool leaving: false
-    Rectangle { id: curtain; objectName: "patchmanNetCurtain"; color: "#000000"; visible: false }
-    function fadeToHome() {
-        if (leaving) return
-        if (!panel || !panel.visible || standing) { closePanel(); return }
-        leaving = true
-        panel.enabled = false
-        if (openAnim.running) { openAnim.stop(); panel.x = 0 }   // (Library as it came in: from where it is)
-        hideCatchers()
+    Rectangle {
+        id: curtain
+        objectName: "patchmanNetCurtain"
+        color: "#000000"
+        visible: false
+        opacity: home.move === "open" ? 1 - homeHeld.opacity : 1    // (r45: Home fading out, in pageIn)
+    }
+    function placeCurtain() {
         curtain.parent = panel.parent
         curtain.x = 0
         curtain.y = panel.y
         curtain.width = panel.width
         curtain.height = panel.height
         curtain.z = panel.z - 0.01
+    }
+    function fadeToHome() {
+        if (leaving) return
+        if (!panel || !panel.visible || standing) { closePanel(); return }
+        if (move === "open") stopMove()     // (Library as it came in: whole, then out)
+        leaving = true
+        panel.enabled = false
+        hideCatchers()
+        placeCurtain()
         curtain.visible = true
+        var f = sonyFader()
+        if (f && !f.running) {
+            move = "close"
+            f.beforeScreen = panel
+            f.afterScreen = homeHeld
+            f.start()
+            if (!f.running && move === "close") faderEnded()
+            diag("library: Sony's fade to Home")
+            return
+        }
         fadePage.from = panel.opacity
         toHome.restart()
         diag("library: fade to Home")
     }
+    Timer { id: homeLater; interval: 130; onTriggered: home.endFade() }
     function stopFade() {
         if (!leaving) return
         closeWhenBack = false
         fadeHeld = false
+        stopMove()
+        homeLater.stop()
         toHome.stop()
         endFade()
     }
@@ -1665,6 +1737,7 @@ Item {
         wifiPage = null
     }
     function closePanel() {
+        if (move === "open") stopMove()     // (Sony left Home as the page came in)
         closeWifi()
         if (panel) panel.visible = false
         if (backCatcher) backCatcher.visible = false

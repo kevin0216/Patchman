@@ -3,8 +3,8 @@
 #   1. tst_pmnfc   pmnfc_core.h: DES, the FeliCa engine (status errors, cut-short and 200000 random
 #                  frames, each ending at an unreadable page), the card-file parser.
 #   2. tst_nfcemu  the NfcService shim (nfcemu.cpp) against a stand-in for libnfc-nci: registration,
-#                  answers, stop, changes, NFC off and on, refusals, the switches. Run twice: the
-#                  second time with the off switch present.
+#                  answers, stop, changes, NFC off and on, refusals, the switches, (r45) Sony's
+#                  screen-off stop held back. Run twice: the second time with the off switch present.
 #   3. pmnfc       card / felica / selftest (with the MAC and MAC_A answers against lite-mac-ref.py),
 #                  and `serve` end to end: card files in, panel commands in, the shim's status in;
 #                  state.json and the active card out.
@@ -36,8 +36,10 @@ run_suite tst_pmnfc "$WORK/tst_pmnfc"
 # 2. The shim.
 S="$WORK/shimtest"
 mkdir -p "$S/ui" "$S/shim" "$S/runtime"
+: >"$S/wake_lock"; : >"$S/wake_unlock"   # (r45: the kernel's wake lock files, here plain files)
 cxx -DNFCEMU_UI_DIR="\"$S/ui\"" -DNFCEMU_SHIM_DIR="\"$S/shim\"" -DNFCEMU_LOG="\"$S/nfcemu.log\"" \
-    -DNFCEMU_RUNTIME="\"$S/runtime\"" "$HERE/tst_nfcemu.cpp" -o "$WORK/tst_nfcemu" -lpthread
+    -DNFCEMU_RUNTIME="\"$S/runtime\"" -DNFCEMU_WAKE_LOCK="\"$S/wake_lock\"" -DNFCEMU_WAKE_UNLOCK="\"$S/wake_unlock\"" \
+    "$HERE/tst_nfcemu.cpp" -o "$WORK/tst_nfcemu" -lpthread
 run_suite tst_nfcemu sh -c 'cd "$1" && "$2"' - "$S" "$WORK/tst_nfcemu"
 rm -f "$S/shim/status" "$S/ui/active" "$S/runtime/nfcemu-keep-discovery"
 : >"$S/runtime/nfcemu-off"
@@ -116,7 +118,8 @@ else
 fi
 
 U="$WORK/ui" H="$WORK/shim"
-"$P" serve "$C" "$U" "$H" >"$WORK/serve.log" 2>&1 &
+RT="$WORK/runtime"; mkdir -p "$RT"   # (r45: RUNTIME-DIR, the screen-off setting)
+"$P" serve "$C" "$U" "$H" "$RT" >"$WORK/serve.log" 2>&1 &
 SERVE=$!
 state() { cat "$U/state.json" 2>/dev/null; }
 wait_for() {   # wait_for <description> <fixed string expected in state.json>
@@ -169,7 +172,7 @@ cmd 2 'emulate ../cards/Lite'
 wait_for "a name serve did not find is refused" '"message":"Card not found"'
 
 kill "$SERVE"; wait "$SERVE" 2>/dev/null || true
-"$P" serve "$C" "$U" "$H" >>"$WORK/serve.log" 2>&1 &
+"$P" serve "$C" "$U" "$H" "$RT" >>"$WORK/serve.log" 2>&1 &
 SERVE=$!
 wait_for "a restarted serve keeps the chosen card" '"nfc":"emulating","active":"Lite"'
 
@@ -177,6 +180,17 @@ cmd 3 'stop'
 i=0; while [ -f "$U/active" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
 [ ! -f "$U/active" ] || fail "stop left active"
 wait_for "stop: idle" '"nfc":"idle","active":""'
+# r45 (owner's request): emulation with the screen off (the page's Options menu): a file in
+# RUNTIME-DIR, which the shim looks at when Sony's service stops NFC as the screen goes off
+wait_for "screen off: not set at first" '"screenOff":false'
+cmd 5 'screen-off on'
+wait_for "screen-off on: set" '"screenOff":true'
+[ -f "$RT/nfcemu-screen-off" ] || fail "screen-off on: no $RT/nfcemu-screen-off"
+pass "screen-off on: the file for the shim"
+cmd 6 'screen-off off'
+wait_for "screen-off off: not set" '"screenOff":false'
+[ ! -e "$RT/nfcemu-screen-off" ] || fail "screen-off off: the file left"
+pass "screen-off off: the file gone"
 shim 'nfc=off
 card=
 error=no-nfa

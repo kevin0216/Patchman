@@ -3,6 +3,7 @@ import "qrc:/components"
 import "qrc:/parts"
 import "qrc:/framework"
 import "NetText.js" as Tn
+import "../common"
 
 // NW-ZX300 port r39: the network player's Favorites beside Now Playing on the right, as Sony's
 // player has its bookmark list there: a swipe to the left on Now Playing brings it in (it follows
@@ -193,6 +194,8 @@ Rectangle {
             }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: list }
     // r39: no scroll bar: Sony's (SCmnScrollBarForContentsList) is its index bar, made for lists
     // with initial letters to drag through; without them it showed a bar that did not follow.
     SCmnLabel {

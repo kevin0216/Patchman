@@ -635,6 +635,9 @@ fn prefetch_loop(yt: Arc<crate::yt::Client>, sh: Arc<crate::player::Shared>) {
         match fetch_ahead(yt.agent(), &s.url, &headers, &mut w, PACE, &still) {
             Ok(true) => eprintln!("[netplayd] prefetch: a song ahead is kept ({} KiB)", w.len() / 1024),
             Ok(false) => {}   // (the moment passed: kept as far as it got)
+            // r45: YouTube Music's web client's address refused: that client is off for this
+            // sign-in (yt.rs web_refused); the song is asked for again at the next look
+            Err(e) if s.web && e.contains("HTTP 403") => yt.web_refused(),
             Err(_) => note_failure(&mut failed, &key),
         }
     }

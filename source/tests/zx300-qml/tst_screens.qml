@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import QtTest 1.0
+import "i18n/Tr.js" as Tr
 
 // Loads each ZX300-patched list screen (written by prepare-screens.py, with
 // stand-ins for Sony's C++ components) and checks that its search bar finds
@@ -314,13 +315,25 @@ Item {
             // Sorting Options: Sony's back key (closePeqPanel)
             var l = opens(s, row("Sorting Options"), "SortingOptions.qml")
             closes(s, l, function () { verify(s.closePeqPanel()) })
-            // Parametric EQ: the page's own Back
+            // Parametric EQ: its closed signal (v1.5.1's; r45's page has no Back button of its own)
             l = opens(s, row("Parametric EQ"), "PeqPanel.qml")
             closes(s, l, function () { l.item.closed() })
             // Wi-Fi (ui/wifi/WifiRows.qml): Sony's back key, after the page's own layers
             var wifiRow = null
             tryVerify(function () { wifiRow = findChild(s, "patchmanWifiRow"); return wifiRow !== null }, 3000)
             l = opens(s, wifiRow, "WifiPanel.qml")
+            closes(s, l, function () { verify(s.closePeqPanel()) })
+            // r45: Cassette Screen (ui/cassette/CassetteRow.qml, in v1.5.1's checkbox's place): Sony's
+            // back key closes a format's choices first, then the page
+            var cassetteRow = null
+            tryVerify(function () { cassetteRow = findChild(s, "patchmanCassetteRow"); return cassetteRow !== null }, 3000)
+            verify(walk(s, function (c) { return c.title === "Cassette Screen" && typeof c.checked === "boolean" }) === null,
+                   "v1.5.1's checkbox is gone")
+            l = opens(s, cassetteRow, "CassettePanel.qml")
+            l.item.choosing = "dsd"
+            verify(s.closePeqPanel())
+            verify(l.active)
+            compare(l.item.choosing, "")
             closes(s, l, function () { verify(s.closePeqPanel()) })
             // Sony leaving Settings while a page opens: at once whole, Sony's own handler closes it
             var fade = findChild(s, "patchmanSettingsFade")
@@ -343,6 +356,136 @@ Item {
             compare(s.opacity, 1)
             verify(s.closePeqPanel())
             verify(!l.active)
+            screenLoader.source = ""
+            root.controller = {screenID: ""}
+        }
+
+        // r45 (owner's request): Parametric EQ and Sorting Options laid out as Sony's list screens
+        // (ui/PeqPanel.qml, ui/SortingOptions.qml): Sony's title, setting row, category and radio rows,
+        // the edge glow, no Back button of their own (Sony's Back key: closePeqPanel); v1.5.1's requests
+        // and files, as before
+        function statePut(name, text) {
+            var x = new XMLHttpRequest()
+            x.open("PUT", Qt.resolvedUrl("state/" + name))
+            x.send(text)
+            wait(30)
+        }
+        function stateGot(name) {
+            var x = new XMLHttpRequest(), done = false, text = ""
+            x.onreadystatechange = function () { if (x.readyState === XMLHttpRequest.DONE) { text = x.responseText; done = true } }
+            x.open("GET", Qt.resolvedUrl("state/" + name) + "?r=" + Date.now())
+            x.send()
+            tryVerify(function () { return done }, 2000)
+            return text
+        }
+        function all(item, name) {
+            var found = []
+            walk(item, function (c) { if (c.objectName === name) found.push(c); return false })
+            return found
+        }
+        function texts(item) {
+            var found = []
+            walk(item, function (c) { if (typeof c.text === "string" && c.visible) found.push(c.text); return false })
+            return found
+        }
+        // the backend's answer to the page's request now in ui-command (`command` as the page wrote it)
+        function answer(p, command, state) {
+            var id = p.pendingId
+            tryVerify(function () { return stateGot("ui-command") === id + "\n" + command }, 2000, "the request: " + command)
+            state.requestId = id
+            statePut("ui-state.json", JSON.stringify(state))
+            tryCompare(p, "busy", false, 3000)
+        }
+        function test_settings_peq_and_sorting_sony_style() {
+            var s = loadSettings()
+            tryCompare(blindOf(s), "opacity", 0, 1000)
+            function row(title) { return walk(s, function (c) { return c.title === title && typeof c.clicked === "function" }) }
+
+            // Parametric EQ: Sony's parts
+            var l = opens(s, row("Parametric EQ"), "PeqPanel.qml")
+            var p = l.item
+            compare(p.objectName, "patchmanPeqPanel")
+            compare(findChild(p, "patchmanPeqTitle").titleText, "Parametric EQ")
+            var sw = findChild(p, "patchmanPeqSwitch")
+            compare(sw.title, "Parametric EQ")
+            compare(typeof sw.checked, "boolean", "Sony's setting row with its switch")
+            compare(findChild(p, "patchmanPeqCategory").text, "Load profile (.txt)")
+            compare(findChild(p, "patchmanListEdges").list, findChild(p, "patchmanPeqList"), "Sony's edge glow")
+            compare(texts(p).indexOf("Back"), -1, "no Back button of its own")
+            compare(texts(p).indexOf("PEQ On"), -1)
+            // (its first request, to the Walkman's runtime folder, cannot be written here)
+            tryCompare(p, "busy", false, 7000)
+            // v1.5.1's protocol: the request in ui-command, the backend's answer in ui-state.json
+            p.runtimeUrl = Qt.resolvedUrl("state/")
+            p.request("refresh", "")
+            compare(findChild(p, "patchmanPeqMessage").text, "Applying...")
+            answer(p, "refresh\n", {ok: true, enabled: false, backendReady: true, selected: "Harman.txt", profiles: ["Harman.txt", "Flat.txt"]})
+            var rows = all(p, "patchmanPeqProfile")
+            compare(rows.length, 2)
+            compare(rows[0].title, "Harman.txt")
+            verify(rows[0].radio && rows[0].chosen && !rows[1].chosen, "Sony's radio dot on the chosen profile")
+            compare(findChild(rows[0], "choiceRowRadio").source.toString(), "qrc:/btn_radio_on_normal_88.png")
+            compare(findChild(rows[1], "choiceRowRadio").source.toString(), "qrc:/btn_radio_off_normal_88.png")
+            verify(!sw.checked && sw.enabled)
+            compare(sw.description, "Harman.txt", "the profile chosen last, under the switch")
+            verify(!findChild(p, "patchmanPeqEmpty").visible)
+            compare(findChild(p, "patchmanPeqMessage").text, "Tap a profile to load and enable it.")
+            // a profile tapped: loaded and on; the rows wait meanwhile, not dimmed
+            rows[1].tapped()
+            verify(p.busy && !rows[0].enabled)
+            compare(rows[0].opacity, 1)
+            rows[0].tapped()        // (one request at a time)
+            answer(p, "load\nFlat.txt\n", {ok: true, enabled: true, backendReady: true, selected: "Flat.txt", profiles: ["Harman.txt", "Flat.txt"]})
+            verify(rows[1].chosen && !rows[0].chosen)
+            verify(sw.checked)
+            compare(sw.description, "Flat.txt")
+            // the switch: off, then on again with the profile chosen last
+            sw.clicked()
+            answer(p, "off\n", {ok: true, enabled: false, backendReady: true, selected: "Flat.txt", profiles: ["Harman.txt", "Flat.txt"]})
+            verify(!sw.checked)
+            sw.clicked()
+            answer(p, "load\nFlat.txt\n", {ok: true, enabled: true, backendReady: true, selected: "Flat.txt", profiles: ["Harman.txt", "Flat.txt"]})
+            verify(sw.checked)
+            // the backend not running: the switch and the profiles dimmed, Refresh still there
+            findChild(p, "patchmanPeqRefresh").tapped()
+            answer(p, "refresh\n", {ok: true, enabled: false, backendReady: false, selected: "", profiles: []})
+            verify(!sw.enabled)
+            compare(sw.description, "No profile selected")
+            verify(findChild(p, "patchmanPeqEmpty").visible)
+            compare(findChild(p, "patchmanPeqMessage").text, "PEQ backend unavailable. Check the PEQ log.")
+            verify(findChild(p, "patchmanPeqRefresh").enabled)
+            compare(findChild(p, "patchmanPeqRefresh").opacity, 1)
+            // Sony's Back key
+            closes(s, l, function () { verify(s.closePeqPanel()) })
+
+            // Sorting Options, in Japanese
+            Tr.force("ja")
+            l = opens(s, row("Sorting Options"), "SortingOptions.qml")
+            p = l.item
+            compare(findChild(p, "patchmanSortingTitle").titleText, "並べ替え")
+            compare(findChild(p, "patchmanSortingCategory").text, "アーティスト内のアルバム")
+            compare(findChild(p, "patchmanListEdges").list, findChild(p, "patchmanSortingList"))
+            compare(texts(p).indexOf("戻る"), -1, "no Back button of its own")
+            tryCompare(p, "ready", true, 4000)
+            p.preferenceUrl = Qt.resolvedUrl("state/album-sort.txt")
+            statePut("album-sort.txt", "az\n")
+            p.load()
+            tryCompare(p, "selected", "az", 2000)
+            var choices = [findChild(p, "sortChoice0"), findChild(p, "sortChoice1"), findChild(p, "sortChoice2"), findChild(p, "sortChoice3")]
+            compare(choices.map(function (c) { return c.title }).join("|"), "新しい順|古い順|A–Z|Z–A")
+            verify(choices[2].chosen && !choices[0].chosen && choices[2].radio)
+            compare(findChild(p, "patchmanSortingMessage").text, "年のないアルバムは年順の最後に表示されます。")
+            choices[1].tapped()
+            verify(p.saving && !choices[0].enabled)
+            compare(choices[0].opacity, 1)
+            verify(s.closePeqPanel())
+            verify(l.active, "Back waits while a choice is saved (v1.5.1's)")
+            tryCompare(p, "saving", false, 3000)
+            verify(choices[1].chosen && !choices[2].chosen)
+            compare(stateGot("album-sort.txt"), "oldest\n")
+            compare(findChild(p, "patchmanSortingMessage").text, "保存しました。アーティストを開くとこの順番で表示されます。")
+            Tr.force("")
+            closes(s, l, function () { verify(s.closePeqPanel()) })
             screenLoader.source = ""
             root.controller = {screenID: ""}
         }

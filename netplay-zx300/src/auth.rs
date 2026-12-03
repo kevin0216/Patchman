@@ -44,20 +44,33 @@ fn keep(domain: &str) -> bool {
     d == "youtube.com" || d.ends_with(".youtube.com") || d == "google.com" || d.ends_with(".google.com")
 }
 
+fn youtube(domain: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    d == "youtube.com" || d.ends_with(".youtube.com")
+}
+
 /// Cookies from what the owner pasted: a Netscape cookies.txt, a "Cookie:" header, or
-/// "name=value; name=value". Only youtube.com and google.com cookies are kept from a cookies.txt.
+/// "name=value; name=value". Only youtube.com and google.com cookies are kept from a cookies.txt;
+/// r45: where both have a cookie of the same name, youtube.com's (the session is YouTube's, and
+/// it is renewed at accounts.youtube.com: renew.rs).
 pub fn parse(text: &str) -> Session {
     let mut out: Vec<(String, String)> = vec![];
-    let mut push = |k: &str, v: &str| {
+    let mut from_youtube: Vec<bool> = vec![];
+    let mut push = |k: &str, v: &str, yt: bool| {
         let k = k.trim();
         if k.is_empty() || k.contains(|c: char| c.is_whitespace() || c == ';' || c == ',') {
             return;
         }
         let v = v.trim().to_string();
-        if let Some(e) = out.iter_mut().find(|(n, _)| n == k) {
-            e.1 = v;
+        if let Some(i) = out.iter().position(|(n, _)| n == k) {
+            if from_youtube[i] && !yt {
+                return;
+            }
+            out[i].1 = v;
+            from_youtube[i] = yt;
         } else {
             out.push((k.to_string(), v));
+            from_youtube.push(yt);
         }
     };
     let netscape = text.lines().any(|l| l.split('\t').count() >= 7);
@@ -69,7 +82,7 @@ pub fn parse(text: &str) -> Session {
             }
             let f: Vec<&str> = l.split('\t').collect();
             if f.len() >= 7 && keep(f[0]) {
-                push(f[5], f[6]);
+                push(f[5], f[6], youtube(f[0]));
             }
         }
     } else {
@@ -77,11 +90,17 @@ pub fn parse(text: &str) -> Session {
         let t = t.strip_prefix("Cookie:").or_else(|| t.strip_prefix("cookie:")).unwrap_or(t);
         for part in t.split(';') {
             if let Some((k, v)) = part.split_once('=') {
-                push(k, v);
+                push(k, v, true);
             }
         }
     }
     Session { cookies: out }
+}
+
+/// r45: when the saved session last changed (a sign-in or a renewal), in seconds since 1970
+/// (renew.rs: the first renewal of a start).
+pub fn saved_at() -> Option<u64> {
+    std::fs::metadata(path()).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
 }
 
 impl Session {
@@ -94,6 +113,9 @@ impl Session {
     pub fn save(&self) -> std::io::Result<()> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
+        // r45: renewals (renew.rs) save from more than one thread: one write at a time
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = format!("{}.tmp", path());
         let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
         f.write_all(self.header().as_bytes())?;
@@ -103,6 +125,65 @@ impl Session {
 
     pub fn clear() {
         let _ = std::fs::remove_file(path());
+    }
+
+    /// r45: YouTube's new values for the session's cookies, from the Set-Cookie headers of its
+    /// answers (all from youtube.com hosts), as a browser keeps them (renew.rs). The session sends
+    /// every cookie to every YouTube host, so a new cookie is added only when it is set for all of
+    /// youtube.com (Domain=.youtube.com); a cookie YouTube deletes (empty, "EXPIRED" or "deleted",
+    /// Max-Age 0 or less, or expiring before 2000) or sets for a domain not youtube.com's is left
+    /// as it was. The names changed or added, in order.
+    pub fn renew(&mut self, set_cookies: &[&str]) -> Vec<String> {
+        let mut changed: Vec<String> = vec![];
+        for sc in set_cookies {
+            let mut parts = sc.split(';');
+            let Some((k, v)) = parts.next().and_then(|p| p.split_once('=')) else { continue };
+            let (k, v) = (k.trim(), v.trim());
+            let mut gone = v.is_empty() || v == "EXPIRED" || v == "deleted";
+            let mut site_wide = false;
+            for a in parts {
+                let (an, av) = a.split_once('=').map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim())).unwrap_or_default();
+                match an.as_str() {
+                    "max-age" => gone |= av.parse::<i64>().map_or(false, |s| s <= 0),
+                    "expires" => gone |= av.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4)
+                        .filter_map(|w| w.parse::<u32>().ok()).any(|y| y < 2000),
+                    "domain" => {
+                        gone |= !youtube(av);
+                        site_wide = av.trim_start_matches('.').eq_ignore_ascii_case("youtube.com");
+                    }
+                    _ => {}
+                }
+            }
+            if gone {
+                continue;
+            }
+            if k.is_empty() || k.contains(|c: char| c.is_whitespace() || c == ',') {
+                continue;
+            }
+            let fresh = match self.cookies.iter_mut().find(|(n, _)| n == k) {
+                Some(e) if e.1 != v => {
+                    e.1 = v.to_string();
+                    true
+                }
+                Some(_) => false,
+                None if site_wide => {
+                    self.cookies.push((k.to_string(), v.to_string()));
+                    true
+                }
+                None => false,
+            };
+            if fresh && !changed.iter().any(|c| c == k) {
+                changed.push(k.to_string());
+            }
+        }
+        changed
+    }
+
+    /// r45: the same account's session (its SAPISID), so YouTube's new cookies for one session are
+    /// never written into another (signed in again while a request was under way).
+    pub fn same_account(&self, other: &Session) -> bool {
+        let (a, b) = (self.sapisid().0, other.sapisid().0);
+        a.is_some() && a == b
     }
 
     /// The Cookie header.
@@ -218,6 +299,37 @@ mod tests {
         assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
     }
+    /// r45: YouTube's new cookie values kept (renew.rs), never a deleted one, never one set for a
+    /// domain not youtube.com's; a new cookie only when set for all of youtube.com
+    #[test]
+    fn renew_keeps_youtubes_new_values() {
+        let mut s = parse("SAPISID=a; __Secure-1PSIDTS=old1; __Secure-3PSIDTS=old3; SIDCC=c; YSC=y; LOGIN_INFO=l");
+        let changed = s.renew(&[
+            "__Secure-1PSIDTS=new1; Domain=.youtube.com; Expires=Fri, 03-Dec-2027 05:00:00 GMT; Path=/; Secure; HttpOnly; Priority=HIGH",
+            "__Secure-3PSIDTS=new3; Domain=.youtube.com; Path=/; Secure; HttpOnly; SameSite=none",
+            "SIDCC=c; Domain=.youtube.com; Path=/",
+            "YSC=; Domain=.youtube.com; Max-Age=0",
+            "LOGIN_INFO=EXPIRED; Domain=.youtube.com",
+            "SAPISID=evil; Domain=.google.com",
+            "NEWONE=n; Domain=.youtube.com; Path=/",
+            "HOSTONLY=h; Path=/",
+            "__Secure-1PSIDTS=new1b; Domain=youtube.com; Expires=Thu, 01-Jan-1970 00:00:01 GMT",
+        ]);
+        assert_eq!(changed, ["__Secure-1PSIDTS", "__Secure-3PSIDTS", "NEWONE"]);
+        assert_eq!(s.header(), "SAPISID=a; __Secure-1PSIDTS=new1; __Secure-3PSIDTS=new3; SIDCC=c; YSC=y; LOGIN_INFO=l; NEWONE=n");
+        assert!(s.same_account(&parse("SAPISID=a; SID=other")));
+        assert!(!s.same_account(&parse("SAPISID=b")));
+        assert!(!parse("SID=x").same_account(&parse("SID=x")));
+    }
+
+    /// r45: from a cookies.txt with both domains, youtube.com's cookie of a name is the one kept
+    #[test]
+    fn cookies_txt_prefers_youtubes_cookie() {
+        let t = ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-1PSIDTS\tyt\n.google.com\tTRUE\t/\tTRUE\t0\t__Secure-1PSIDTS\tgoog\n\
+                 .google.com\tTRUE\t/\tTRUE\t0\tNID\tn\n.google.com\tTRUE\t/\tTRUE\t0\tSAPISID\tg\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\ty\n";
+        assert_eq!(parse(t).header(), "__Secure-1PSIDTS=yt; NID=n; SAPISID=y");
+    }
+
     #[test]
     fn parses_header_and_netscape() {
         let s = parse("Cookie: SID=a; SAPISID=b; X=c");

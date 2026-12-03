@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="__LANG__" data-mode="__MODE__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,41 +27,46 @@ button:disabled { opacity: .5; }
 #status { white-space: pre-wrap; min-height: 1.5em; margin-top: 12px; }
 .bad { color: var(--bad); } .good { color: var(--good); }
 code { font-size: 14px; }
+.refresh #s1, .refresh #cookiebox, .refresh #li2, .refresh #signnote, #refreshnote { display: none; }
+.refresh #refreshnote { display: block; }
 </style>
 </head>
 <body>
 <main>
-<h1>YouTube Music sign-in</h1>
-<p class="sub">for Patchman's network player on the Walkman NW-ZX300</p>
+<h1 id="h1" data-t="h1">YouTube Music sign-in</h1>
+<p class="sub" data-t="sub">for Patchman's network player on the Walkman NW-ZX300</p>
+<p id="refreshnote" data-t="refreshnote">The Walkman is already signed in. YouTube updated its player: enter the code shown on the Walkman to prepare it again.</p>
 
 <section class="warn">
-<h2>Before you start</h2>
+<h2 data-t="before">Before you start</h2>
 <ul>
-<li>This page comes from your Walkman over your Wi-Fi, <b>without encryption</b>. Use it only on your own home network.</li>
-<li>The cookies you paste let the Walkman use YouTube as your signed-in account. They are kept only on the Walkman; <i>Sign out</i> on the Walkman deletes them.</li>
-<li>YouTube does not allow unofficial apps, and may still refuse the Walkman or flag the account. A second Google account is the safer choice.</li>
+<li data-t="li1">This page comes from your Walkman over your Wi-Fi, <b>without encryption</b>. Use it only on your own home network.</li>
+<li id="li2" data-t="li2">The cookies you paste let the Walkman use YouTube as your signed-in account. They are kept only on the Walkman; <i>Sign out</i> on the Walkman deletes them.</li>
+<li data-t="li3">YouTube does not allow unofficial apps, and may still refuse the Walkman or flag the account. A second Google account is the safer choice.</li>
 </ul>
 </section>
 
-<section>
-<h2>1. Get your YouTube cookies</h2>
+<section id="s1">
+<h2 data-t="get">1. Get your YouTube cookies</h2>
 <ol>
-<li>On a computer, open a private (incognito) window and sign in at <code>music.youtube.com</code>.</li>
-<li>Export the cookies for <code>youtube.com</code> as a <i>cookies.txt</i> file with a browser extension (for example "Get cookies.txt LOCALLY"), or copy the <code>Cookie</code> request header from the browser's developer tools.</li>
-<li>Close the private window. YouTube keeps these cookies working longer when that window is not left open.</li>
+<li data-t="get1">On a computer, open a private (incognito) window and sign in at <code>music.youtube.com</code>.</li>
+<li data-t="get2">Export the cookies for <code>youtube.com</code> as a <i>cookies.txt</i> file with a browser extension (for example "Get cookies.txt LOCALLY"), or copy the <code>Cookie</code> request header from the browser's developer tools.</li>
+<li data-t="get3">Close the private window right away, without signing out in it. The Walkman keeps this sign-in renewed by itself; a window left open would renew it too, and YouTube would sign out one of the two.</li>
 </ol>
-<p class="note">Already signed in and only asked to refresh? Leave the cookies empty.</p>
+<p class="note" data-t="emptynote">Already signed in and only asked to refresh? Leave the cookies empty.</p>
 </section>
 
 <section>
-<h2>2. Pair with the Walkman</h2>
-<label for="code">Code shown on the Walkman</label>
+<h2 id="h2pair" data-t="pair">2. Pair with the Walkman</h2>
+<label for="code" data-t="code">Code shown on the Walkman</label>
 <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*">
-<label for="cookies">Cookies</label>
+<div id="cookiebox">
+<label for="cookies" data-t="cookies">Cookies</label>
 <textarea id="cookies" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste cookies.txt or the Cookie header"></textarea>
-<button id="go">Sign in and prepare</button>
+</div>
+<button id="go" data-t="go">Sign in and prepare</button>
 <div id="status" role="status"></div>
-<p class="note">After signing in, this browser does the heavy step the Walkman has no memory for: it prepares YouTube's player code (a few seconds), then the Walkman checks it. Do it again when the Walkman says YouTube updated its player.</p>
+<p class="note" id="signnote" data-t="signnote">After signing in, this browser does the heavy step the Walkman has no memory for: it prepares YouTube's player code (a few seconds), then the Walkman checks it. Do it again when the Walkman says YouTube updated its player.</p>
 </section>
 </main>
 <script>
@@ -69,6 +74,156 @@ code { font-size: 14px; }
 var TEST_N = "ZzYyXxWwVvUuTt1234";
 var $ = function (id) { return document.getElementById(id); };
 function say(text, cls) { var s = $("status"); s.textContent = text; s.className = cls || ""; }
+
+// r45: the page in the Walkman's language (netplayd fills in <html lang>: en, ja or zh-TW), and
+// in "refresh" mode while the Walkman's sign-in still works: no cookies, only the player prepared
+var LANGS = {
+  "zh-TW": {
+    title: "Walkman 登入",
+    h1: "YouTube Music 登入",
+    h1r: "更新 YouTube 播放器",
+    sub: "供 Walkman NW-ZX300 上 Patchman 的網路播放器使用",
+    refreshnote: "Walkman 已經登入。YouTube 更新了播放器：輸入 Walkman 上顯示的代碼，即可重新準備。",
+    before: "開始之前",
+    li1: "這個網頁由你的 Walkman 透過 Wi-Fi 提供，<b>沒有加密</b>。請只在自己家裡的網路使用。",
+    li2: "你貼上的 Cookie 會讓 Walkman 以你登入的帳號使用 YouTube。Cookie 只存在 Walkman 上，在 Walkman 上<i>登出</i>就會刪除。",
+    li3: "YouTube 不允許非官方的 App，仍可能拒絕 Walkman 或標記這個帳號。用另一個 Google 帳號比較安全。",
+    get: "1. 取得 YouTube 的 Cookie",
+    get1: "在電腦上開啟無痕視窗，登入 <code>music.youtube.com</code>。",
+    get2: "用瀏覽器擴充功能（例如「Get cookies.txt LOCALLY」）把 <code>youtube.com</code> 的 Cookie 匯出成 <i>cookies.txt</i> 檔，或從瀏覽器的開發人員工具複製 <code>Cookie</code> 請求標頭。",
+    get3: "馬上關閉無痕視窗，不要在裡面登出。Walkman 會自己定期更新這個登入；視窗一直開著也會更新它，YouTube 就會讓其中一邊登出。",
+    emptynote: "已經登入，只是被要求更新？Cookie 欄位留空即可。",
+    pair: "2. 與 Walkman 配對",
+    pairr: "準備 YouTube 播放器",
+    code: "Walkman 上顯示的代碼",
+    cookies: "Cookie",
+    paste: "貼上 cookies.txt 或 Cookie 標頭",
+    go: "登入並準備",
+    gor: "準備播放器",
+    signnote: "登入後，這個瀏覽器會代替記憶體不足的 Walkman 完成最吃重的步驟：準備 YouTube 的播放器程式碼（幾秒鐘），再由 Walkman 檢查。Walkman 顯示 YouTube 更新了播放器時，請再做一次。",
+    needcode: "請輸入 Walkman 上顯示的 6 位數代碼。",
+    sending: "正在把登入資料傳給 Walkman…",
+    signedas: "已以 {0} 的身分登入。",
+    signed: "已登入。",
+    getting: "正在取得 YouTube 的播放器…",
+    preparing: "正在這個瀏覽器中準備播放器…",
+    checking: "花了 {0} 秒準備好。Walkman 正在檢查（約 10 秒）…",
+    done: "完成。Walkman 上的 YouTube Music 現在以登入狀態播放，可以關閉這個網頁了。",
+    notsigned: "播放器已準備好，但 Walkman 還沒登入：請貼上 Cookie 再試一次。",
+    notdone: "未完成：{0}",
+    solverfailed: "準備程式失敗",
+    notprepared: "無法準備播放器",
+    notest: "準備好的播放器沒有通過測試",
+    eCode: "這不是 Walkman 上顯示的代碼。",
+    eGetPlayer: "Walkman 無法取得 YouTube 的播放器：{0}",
+    eSapisid: "貼上的內容裡沒有 SAPISID Cookie。請貼上 youtube.com 的全部 Cookie（整個 cookies.txt）。",
+    eSave: "Walkman 無法儲存登入資料：{0}",
+    eRefused: "YouTube 不接受這些 Cookie（已登出或已過期）。請從新的無痕視窗重新匯出。",
+    eReach: "Walkman 無法連上 YouTube 確認登入（{0}）。",
+    eIncomplete: "網頁送出的播放器不完整。",
+    eUnreadable: "網頁送出的內容無法讀取。",
+    eBig: "內容太大。",
+    eMismatch: "Walkman 從準備好的播放器得到的答案，和你的瀏覽器不同。",
+    eRun: "Walkman 無法執行準備好的播放器：{0}",
+    eSigned: "Walkman 已經登入。"
+  },
+  "ja": {
+    title: "Walkman のログイン",
+    h1: "YouTube Music へのログイン",
+    h1r: "YouTube のプレーヤーを更新",
+    sub: "Walkman NW-ZX300 の Patchman ネットワークプレーヤー用",
+    refreshnote: "Walkman はログイン済みです。YouTube のプレーヤーが更新されました。Walkman に表示されたコードを入力して、もう一度準備してください。",
+    before: "始める前に",
+    li1: "このページは Walkman から Wi-Fi 経由で<b>暗号化なし</b>で送られています。自宅のネットワークでだけ使ってください。",
+    li2: "貼り付けた Cookie で、Walkman はあなたのアカウントとして YouTube を使います。Cookie は Walkman にだけ保存され、Walkman で<i>ログアウト</i>すると削除されます。",
+    li3: "YouTube は非公式アプリを認めておらず、Walkman を拒否したりアカウントにフラグを付けたりすることがあります。別の Google アカウントを使うほうが安全です。",
+    get: "1. YouTube の Cookie を取得する",
+    get1: "パソコンでプライベート（シークレット）ウィンドウを開き、<code>music.youtube.com</code> にログインします。",
+    get2: "ブラウザーの拡張機能（例：「Get cookies.txt LOCALLY」）で <code>youtube.com</code> の Cookie を <i>cookies.txt</i> ファイルに書き出すか、ブラウザーの開発者ツールから <code>Cookie</code> リクエストヘッダーをコピーします。",
+    get3: "プライベートウィンドウはログアウトせずにすぐ閉じます。このログインは Walkman が自分で更新し続けます。ウィンドウを開いたままにするとそちらも更新し、YouTube がどちらかをログアウトさせます。",
+    emptynote: "ログイン済みで、更新だけを求められた場合は、Cookie を空のままにしてください。",
+    pair: "2. Walkman とペアリングする",
+    pairr: "YouTube のプレーヤーを準備する",
+    code: "Walkman に表示されたコード",
+    cookies: "Cookie",
+    paste: "cookies.txt か Cookie ヘッダーを貼り付け",
+    go: "ログインして準備",
+    gor: "プレーヤーを準備",
+    signnote: "ログイン後、Walkman ではメモリーが足りない重い処理をこのブラウザーが行います。YouTube のプレーヤーのコードを準備し（数秒）、Walkman がそれを確認します。Walkman に YouTube のプレーヤーが更新されたと表示されたら、もう一度行ってください。",
+    needcode: "Walkman に表示された 6 桁のコードを入力してください。",
+    sending: "ログイン情報を Walkman に送っています…",
+    signedas: "{0} としてログインしました。",
+    signed: "ログインしました。",
+    getting: "YouTube のプレーヤーを取得しています…",
+    preparing: "このブラウザーでプレーヤーを準備しています…",
+    checking: "{0} 秒で準備できました。Walkman が確認しています（約 10 秒）…",
+    done: "完了しました。Walkman の YouTube Music はログインした状態で再生されます。このページは閉じてかまいません。",
+    notsigned: "プレーヤーは準備できましたが、Walkman はログインしていません。Cookie を貼り付けて、もう一度試してください。",
+    notdone: "完了できませんでした：{0}",
+    solverfailed: "準備の処理に失敗しました",
+    notprepared: "プレーヤーを準備できませんでした",
+    notest: "準備したプレーヤーがテストを解けませんでした",
+    eCode: "Walkman に表示されたコードと違います。",
+    eGetPlayer: "Walkman が YouTube のプレーヤーを取得できませんでした：{0}",
+    eSapisid: "貼り付けた内容に SAPISID Cookie がありません。youtube.com の Cookie をすべて（cookies.txt 全体を）貼り付けてください。",
+    eSave: "Walkman がログイン情報を保存できませんでした：{0}",
+    eRefused: "YouTube がこの Cookie を受け付けませんでした（ログアウト済みか期限切れです）。新しいプライベートウィンドウから、もう一度書き出してください。",
+    eReach: "Walkman が YouTube に接続できず、ログインを確認できませんでした（{0}）。",
+    eIncomplete: "ページから送られたプレーヤーが不完全です。",
+    eUnreadable: "ページから読み取れない内容が送られました。",
+    eBig: "サイズが大きすぎます。",
+    eMismatch: "準備したプレーヤーの答えが、Walkman とブラウザーで違いました。",
+    eRun: "Walkman が準備したプレーヤーを実行できませんでした：{0}",
+    eSigned: "Walkman はすでにログインしています。"
+  }
+};
+var T = LANGS[document.documentElement.lang] || {};
+var REFRESH = document.documentElement.getAttribute("data-mode") === "refresh";
+function t(k, en, a) {
+  var s = T[k] || en;
+  for (var i = 0; a && i < a.length; i++) s = s.split("{" + i + "}").join(a[i]);
+  return s;
+}
+// the Walkman's answers (pair.rs), with the part that varies kept as it comes
+var ANSWERS = [
+  [/^That code is not the one on the Walkman\.$/, "eCode"],
+  [/^The Walkman could not get YouTube's player: ([\s\S]*)$/, "eGetPlayer"],
+  [/^No SAPISID cookie in what you pasted\./, "eSapisid"],
+  [/^The Walkman could not save the sign-in: ([\s\S]*)$/, "eSave"],
+  [/^YouTube did not accept those cookies/, "eRefused"],
+  [/^The Walkman could not reach YouTube to check the sign-in \(([\s\S]*)\)\.$/, "eReach"],
+  [/^The page sent an incomplete player\.$/, "eIncomplete"],
+  [/^The page sent something unreadable\.$/, "eUnreadable"],
+  [/^That is too big\.$/, "eBig"],
+  [/^The Walkman got a different answer/, "eMismatch"],
+  [/^The Walkman could not run the prepared player: ([\s\S]*)$/, "eRun"],
+  [/^The Walkman is already signed in\.$/, "eSigned"],
+  [/^the solver failed$/, "solverfailed"],
+  [/^the player could not be prepared$/, "notprepared"],
+  [/^the prepared player did not solve its test$/, "notest"]
+];
+function answerText(m) {
+  for (var i = 0; i < ANSWERS.length; i++) {
+    var x = ANSWERS[i][0].exec(m);
+    if (x) return t(ANSWERS[i][1], m, x.slice(1));
+  }
+  return m;
+}
+(function () {
+  var els = document.querySelectorAll("[data-t]");
+  for (var i = 0; i < els.length; i++) {
+    var k = els[i].getAttribute("data-t");
+    if (T[k]) els[i].innerHTML = T[k];
+  }
+  document.title = t("title", document.title);
+  $("cookies").placeholder = t("paste", $("cookies").placeholder);
+  if (REFRESH) {
+    document.documentElement.className = "refresh";
+    $("h1").textContent = t("h1r", "Refresh YouTube's player");
+    $("h2pair").textContent = t("pairr", "Prepare YouTube's player");
+    $("go").textContent = t("gor", "Prepare the player");
+  }
+})();
 
 function prepare(player) {
   // yt-dlp's solver scripts (github.com/yt-dlp/ejs) in a worker, apart from this page
@@ -89,23 +244,23 @@ async function answer(r) {
 
 $("go").onclick = async function () {
   var code = $("code").value.replace(/\D/g, "");
-  var cookies = $("cookies").value;
-  if (code.length !== 6) { say("Enter the 6-digit code shown on the Walkman.", "bad"); return; }
+  var cookies = REFRESH ? "" : $("cookies").value;
+  if (code.length !== 6) { say(t("needcode", "Enter the 6-digit code shown on the Walkman."), "bad"); return; }
   $("go").disabled = true;
   try {
     var signed = "";
     if (cookies.trim()) {
-      say("Sending your sign-in to the Walkman…");
+      say(t("sending", "Sending your sign-in to the Walkman…"));
       var p = await answer(await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code, cookies: cookies }) }));
       $("cookies").value = "";
-      signed = p.account ? "Signed in as " + p.account + ". " : "Signed in. ";
+      signed = (p.account ? t("signedas", "Signed in as {0}.", [p.account]) : t("signed", "Signed in.")) + " ";
     }
-    say(signed + "Getting YouTube's player…");
+    say(signed + t("getting", "Getting YouTube's player…"));
     var r = await fetch("/player.js?code=" + code);
     if (!r.ok) await answer(r);
     var id = r.headers.get("X-Player-Id");
     var player = await r.text();
-    say(signed + "Preparing the player in this browser…");
+    say(signed + t("preparing", "Preparing the player in this browser…"));
     var t0 = Date.now();
     var res = await prepare(player);
     player = null;
@@ -113,12 +268,12 @@ $("go").onclick = async function () {
     var nr = (res.responses || [])[0];
     var want = nr && nr.type === "result" ? nr.data[TEST_N] : "";
     if (!want) throw new Error("the prepared player did not solve its test");
-    say(signed + "Prepared in " + ((Date.now() - t0) / 1000).toFixed(1) + " s. The Walkman is checking it (about 10 seconds)…");
+    say(signed + t("checking", "Prepared in {0} s. The Walkman is checking it (about 10 seconds)…", [((Date.now() - t0) / 1000).toFixed(1)]));
     var q = await answer(await fetch("/prepared?code=" + code + "&id=" + encodeURIComponent(id) + "&want=" + encodeURIComponent(want), { method: "POST", headers: { "Content-Type": "text/plain" }, body: res.preprocessed_player }));
-    say(q.signedIn ? "Done. YouTube Music on the Walkman now plays signed in. You can close this page."
-                   : "The player is ready, but the Walkman is not signed in: paste your cookies and try again.", q.signedIn ? "good" : "bad");
+    say(q.signedIn ? t("done", "Done. YouTube Music on the Walkman now plays signed in. You can close this page.")
+                   : t("notsigned", "The player is ready, but the Walkman is not signed in: paste your cookies and try again."), q.signedIn ? "good" : "bad");
   } catch (e) {
-    say("Not done: " + e.message, "bad");
+    say(t("notdone", "Not done: {0}", [answerText(e.message)]), "bad");
   } finally {
     $("go").disabled = false;
   }

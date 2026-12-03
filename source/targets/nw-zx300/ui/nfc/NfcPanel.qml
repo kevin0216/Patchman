@@ -4,6 +4,9 @@ import "qrc:/parts"
 import "qrc:/framework"
 import "NfcText.js" as Tn
 import "NfcTypes.js" as Ty
+import "../common"
+import "../common/ListEdges.js" as Edges
+import "../common/OptionMarks.js" as Marks
 import "../net" as Net
 
 // NW-ZX300 port r43: Settings ▸ Card emulator, laid out as Sony's own list screens (the Bluetooth /
@@ -21,6 +24,10 @@ import "../net" as Net
 // stays emulated after the page closes (the status bar shows the card emulator's mark), with the
 // Walkman's own NFC reader off meanwhile; tap the card again to stop it. A local build may add a page
 // of its own (NfcTypes.js extraPage), told when the title is tapped.
+// r45 (owner's request): Sony's Options button on the page (NetHome's catcher over it, from Home)
+// opens the page's options, in Sony's own option menu as Now Playing's do: "Emulate with screen off",
+// with a radio mark on while it is set. Set, a card emulated stays answering readers while the screen
+// is off, and the Walkman does not sleep meanwhile (nfcemu.cpp, r45).
 Rectangle {
     id: page
     objectName: "patchmanNfcPanel"
@@ -45,6 +52,60 @@ Rectangle {
     function editCard(name) { addForm.startEdit(name); adding = true }
 
     NfcState { id: nfc }
+
+    // r45: the page's options (Sony's Options button): Sony's option menu, kMid9211, with a model
+    // Sony's OptionMenu reads (its rows come back as listIndex through the dialog manager's
+    // selected()), else Patchman's own menu (`options`)
+    property var dialogs: null
+    property bool sonyMenuOpen: false
+    QtObject {
+        id: sonyMenu
+        property var rows: []
+        function count() { return rows.length }
+        function level(i) { return 1 }
+        function listData(i) { return rows[i] ? rows[i].label : "" }
+        function listIndex(i) { return 100 + i }
+        function parentIndex(i) { return -1 }
+        function type(i) { return 0 }
+        function coverIcon(i) { return rows[i] ? rows[i].icon : "" }
+    }
+    function optionRows() {
+        return [{ label: Tn.t("Emulate with screen off"), action: "screen-off:",
+                  icon: nfc.screenOff ? Marks.radioOn : Marks.radioOff }]
+    }
+    function showOptions() {
+        if (sonyMenuOpen || options.open || confirm.open) return
+        var rows = optionRows()
+        if (dialogs && typeof dialogs.open === "function") {
+            sonyMenu.rows = rows
+            var shown = dialogs.open("kMid9211", "", "", sonyMenu)
+            if (shown && shown !== "NoneDialog") {
+                sonyMenuOpen = true
+                dialogs.selected.connect(sonySelected)
+                dialogs.closed.connect(sonyClosed)
+                dialogs.accepted.connect(sonyClosed)
+                dialogs.rejected.connect(sonyClosed)
+                return
+            }
+        }
+        options.show(Tn.t("Options"), rows)
+    }
+    function sonySelected(id) {
+        var row = sonyMenu.rows[parseInt(id) - 100]
+        sonyClosed()
+        if (row) option(row.action)
+    }
+    function sonyClosed() {
+        if (!sonyMenuOpen) return
+        sonyMenuOpen = false
+        dialogs.selected.disconnect(sonySelected)
+        dialogs.closed.disconnect(sonyClosed)
+        dialogs.accepted.disconnect(sonyClosed)
+        dialogs.rejected.disconnect(sonyClosed)
+    }
+    function option(action) {
+        if (action === "screen-off:") nfc.setScreenOff(!nfc.screenOff)
+    }
 
     MouseArea { anchors.fill: parent }   // taps never reach Settings underneath
 
@@ -103,9 +164,57 @@ Rectangle {
         }
     }
 
+    // The status, as Sony shows a connection state: the card being emulated and the prompt to hold
+    // the reader to the N mark, or that NFC is off. r45 (owner's request): under Add a card, staying
+    // while the list scrolls as Add a card does.
+    Item {
+        id: statusArea
+        objectName: "patchmanNfcStatusArea"
+        anchors.top: addRow.bottom
+        width: 480
+        height: status.text.length ? statusCol.height + 24 : 0
+        clip: true
+        z: 4
+        Rectangle { anchors.fill: parent; color: viewstyle.bgcolor.D1 }
+        Column {
+            id: statusCol
+            x: page.leftMargin
+            y: 12
+            SCmnLabel {
+                id: status
+                objectName: "patchmanNfcStatus"
+                width: 440
+                wrapMode: Text.WordWrap
+                text: (nfc.radioOff ? Tn.t("NFC is off")
+                       : nfc.emulating ? Tn.t("Emulating %1", nfc.activeCard)
+                       : nfc.message.length ? Tn.t(nfc.message) : "") + viewstyle.empty_string
+                color: nfc.phase === "error" ? Tn.errorColor : viewstyle.textcolor.L1
+                font.pixelSize: viewstyle.textsize.L
+                font.weight: Font.Light
+            }
+            SCmnLabel {
+                objectName: "patchmanNfcHint"
+                width: 440
+                visible: text.length > 0
+                wrapMode: Text.WordWrap
+                text: (nfc.radioOff ? Tn.t("Turn on NFC in Settings")
+                       : nfc.emulating ? Tn.t("Hold the reader to the N mark") : "") + viewstyle.empty_string
+                color: viewstyle.textcolor.L2
+                font.pixelSize: viewstyle.textsize.S
+                font.weight: Font.Light
+            }
+        }
+        // r45 (owner's request): Sony's row separator under it, as under Add a card
+        Image {
+            objectName: "patchmanNfcStatusLine"
+            anchors.bottom: parent.bottom
+            source: "qrc:/assets/images/separator_sub2.png"
+        }
+    }
+
     Flickable {
         id: flick
-        anchors.top: addRow.bottom
+        anchors.top: statusArea.bottom
         anchors.bottom: parent.bottom
         width: 480
         contentHeight: column.height
@@ -117,41 +226,6 @@ Rectangle {
         Column {
             id: column
             width: 480
-
-            // The status, as Sony shows a connection state: the card being emulated and the prompt to
-            // hold the reader to the N mark, or that NFC is off.
-            Item {
-                width: 480
-                height: status.text.length ? statusCol.height + 24 : 0
-                Column {
-                    id: statusCol
-                    x: page.leftMargin
-                    y: 12
-                    SCmnLabel {
-                        id: status
-                        objectName: "patchmanNfcStatus"
-                        width: 440
-                        wrapMode: Text.WordWrap
-                        text: (nfc.radioOff ? Tn.t("NFC is off")
-                               : nfc.emulating ? Tn.t("Emulating %1", nfc.activeCard)
-                               : nfc.message.length ? Tn.t(nfc.message) : "") + viewstyle.empty_string
-                        color: nfc.phase === "error" ? Tn.errorColor : viewstyle.textcolor.L1
-                        font.pixelSize: viewstyle.textsize.L
-                        font.weight: Font.Light
-                    }
-                    SCmnLabel {
-                        objectName: "patchmanNfcHint"
-                        width: 440
-                        visible: text.length > 0
-                        wrapMode: Text.WordWrap
-                        text: (nfc.radioOff ? Tn.t("Turn on NFC in Settings")
-                               : nfc.emulating ? Tn.t("Hold the reader to the N mark") : "") + viewstyle.empty_string
-                        color: viewstyle.textcolor.L2
-                        font.pixelSize: viewstyle.textsize.S
-                        font.weight: Font.Light
-                    }
-                }
-            }
 
             // The card list, under Sony's category label and sub separator.
             Item {
@@ -246,6 +320,11 @@ Rectangle {
                     }
                     MouseArea {
                         id: rowArea
+                        // the finger, for the list's edge glow (ui/common)
+                        onPressed: Edges.press(rowArea, mouse.y)
+                        onPositionChanged: Edges.move(rowArea, mouse.y)
+                        onReleased: Edges.release(rowArea)
+                        onCanceled: Edges.release(rowArea)
                         anchors.fill: parent
                         onClicked: parent.isActive ? nfc.stop() : nfc.emulate(modelData.name)
                         // r43 (owner's request): the card's menu
@@ -272,6 +351,8 @@ Rectangle {
             }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: flick }
     SCmnScrollIndicator {
         anchors { top: flick.top; bottom: flick.bottom; right: flick.right; rightMargin: 4 }
         z: 10
@@ -297,6 +378,7 @@ Rectangle {
         onChosen: {
             var i = action.indexOf(":"), what = action.substr(0, i), name = action.substr(i + 1)
             if (what === "edit") page.editCard(name)
+            else if (what === "screen-off") page.option(action)     // r45: the page's options
             else if (what === "remove")
                 confirm.show(Tn.t("Remove %1?", name), [{ label: Tn.t("Remove"), action: "remove:" + name },
                                                         { label: Tn.t("Cancel"), action: "cancel:" }])

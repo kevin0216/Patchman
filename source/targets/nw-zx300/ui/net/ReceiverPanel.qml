@@ -4,6 +4,8 @@ import "qrc:/parts"
 import "qrc:/framework"
 import "qrc:/"
 import "NetText.js" as Tn
+import "../common"
+import "../common/ListEdges.js" as Edges
 
 // NW-ZX300 port r16: the DLNA receiver. While it is on and Wi-Fi is connected, the Walkman shows
 // up in DLNA/UPnP apps (BubbleUPnP, Hi-Fi Cast, Windows "Cast to device", …) as a renderer, and
@@ -68,6 +70,11 @@ Rectangle {
             id: column
             width: 480
             SettingItemCheckbox {
+                id: dlnaSwitch
+                onPressedYPosition: Edges.press(dlnaSwitch, posY)
+                onMovedYPosition: Edges.move(dlnaSwitch, posY)
+                onEdgeReleased: Edges.release(dlnaSwitch)
+                onEdgeCanceled: Edges.release(dlnaSwitch)
                 objectName: "patchmanNetDlnaSwitch"
                 title: Tn.t("DLNA receiver") + viewstyle.empty_string
                 description: (!panel.net ? "" : !panel.net.dlnaOn ? Tn.t("Off")
@@ -105,6 +112,8 @@ Rectangle {
             }
         }
     }
+    // Sony's edge glow (ui/common/ListEdges.qml)
+    ListEdges { list: flick }
     SCmnScrollIndicator {
         anchors { top: flick.top; bottom: flick.bottom; right: flick.right; rightMargin: 4 }
         z: 10

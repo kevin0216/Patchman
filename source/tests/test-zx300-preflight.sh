@@ -120,10 +120,14 @@ for name, m in ov['members'].items():
 loop = [l for l in install.splitlines() if l.strip().startswith('for member in ')][0]
 loop = loop.split(' in ', 1)[1].replace('; do', ' ').split()
 zx500 = os.environ.get('ZX500_DSEE')   # Sony's ZX500 files (tools/zx500-dsee.py) are never in the tree
+cassette = os.environ.get('CASSETTE_ART')
 for n in ov.get('new_members', []):
     if n['source'].startswith('$ZX500/'):
         if zx500:
             assert SHA((pathlib.Path(zx500) / n['source'][7:]).read_bytes()) == n['sha256'], n['name']
+    elif n['source'].startswith('$CASSETTE/'):   # r45: Wampy's tapes and reels (tools/cassette-art.py), never in the tree
+        if cassette:
+            assert SHA((pathlib.Path(cassette) / n['source'][10:]).read_bytes()) == n['sha256'], n['name']
     else:
         assert SHA((here / n['source']).read_bytes()) == n['sha256'], n['name']
     assert f'hash_is "$TMP/files/{n["name"]}" "{n["sha256"]}"' in install, n['name']
@@ -145,8 +149,19 @@ for text in (install, remove):
 PY
 ok "overlay: patches and sources rebuild their pinned files; installer and remover pin the overlay player, bundle and files"
 
+# r45: the cassette's first cassette-skins.txt (install.sh) is Wampy's choices as ui/cassette/Tapes.js has them.
+python3 -I -B - "$HERE" <<'PY' || die "install.sh's cassette-skins.txt differs from Tapes.js"
+import pathlib, re, shlex, sys
+here = pathlib.Path(sys.argv[1])
+js = (here / 'targets/nw-zx300/ui/cassette/Tapes.js').read_text()
+want = ["%s %s %s" % m for m in re.findall(r'\{ key: "(\w+)", label: "[^"]*", tape: "(\w+)", reel: "(\w+)" \}', js)]
+assert len(want) == 9, want
+line = [l for l in (here / 'targets/nw-zx300/install.sh').read_text().splitlines() if 'cassette-skins.txt" ||' in l and 'printf' in l]
+assert len(line) == 1 and shlex.split(line[0].split('>')[0])[2:] == want, line
+PY
+ok "cassette: install.sh writes Wampy's tape for each format, as Tapes.js"
 # r41: every file under ui/ and bin/ ships once, staged as overlay.json says, and every pin matches its file.
-python3 -I -B "$HERE/tools/check-zx300-members.py" ${ZX500_DSEE:+--zx500-dsee "$ZX500_DSEE"} > "$WORK/members.log" 2>&1 ||
+python3 -I -B "$HERE/tools/check-zx300-members.py" ${ZX500_DSEE:+--zx500-dsee "$ZX500_DSEE"} ${CASSETTE_ART:+--cassette-art "$CASSETTE_ART"} > "$WORK/members.log" 2>&1 ||
     { cat "$WORK/members.log"; die "check-zx300-members"; }
 ok "$(tail -1 "$WORK/members.log")"
 
@@ -185,7 +200,7 @@ for q in qmltestrunner /opt/homebrew/opt/qt@5/bin/qmltestrunner /usr/lib/qt5/bin
     if command -v "$q" >/dev/null 2>&1; then QMLTEST=$q; break; fi
 done
 if [ -n "$QMLTEST" ]; then
-    for t in tst_listsearch tst_zhuyin tst_battery tst_btreceiver; do
+    for t in tst_listsearch tst_zhuyin tst_battery tst_btreceiver tst_listedges; do   # r45: tst_listedges, Sony's list edge glow (ui/common)
         QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
             "$QMLTEST" -input "$HERE/tests/zx300-qml/$t.qml" > "$WORK/$t.log" 2>&1 || { cat "$WORK/$t.log"; die "$t"; }
         ok "$t: $(grep '^Totals' "$WORK/$t.log" | cut -d, -f1-2)"
@@ -215,6 +230,12 @@ if [ -n "$QMLTEST" ]; then
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
         "$QMLTEST" -input "$WORK/nfc/tst_nfc.qml" > "$WORK/nfcqml.log" 2>&1 || { cat "$WORK/nfcqml.log"; die "tst_nfc"; }
     ok "tst_nfc: $(grep '^Totals' "$WORK/nfcqml.log" | cut -d, -f1-2)"
+    # r45: the cassette screen's tape for each format, its choices, the network player's song on it,
+    # and Settings > Cassette Screen as a page (ui/cassette).
+    python3 -I -B "$HERE/tests/zx300-qml/prepare-cassette.py" "$WORK/cassette" >/dev/null
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/cassette/tst_cassette.qml" > "$WORK/cassette.log" 2>&1 || { cat "$WORK/cassette.log"; die "tst_cassette"; }
+    ok "tst_cassette: $(grep '^Totals' "$WORK/cassette.log" | cut -d, -f1-2)"
     # r16: the network player (Home tiles, YouTube Music and DLNA pages, the hand-off with Sony's player).
     python3 -I -B "$HERE/tests/zx300-qml/prepare-net.py" "$WORK/net" >/dev/null
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
