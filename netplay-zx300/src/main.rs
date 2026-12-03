@@ -11,6 +11,7 @@ mod jsc;
 mod library;
 mod logq;
 mod net;
+mod offline;
 mod output;
 mod pair;
 mod renew;

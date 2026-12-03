@@ -16,6 +16,12 @@ net_wifi_large.png  r40: the network pages' "Wi-Fi needed" panel (ui/net/NetNoWi
                     fan, 2.5 times as large, white on clear (112 x 92, grey+alpha)
 nfc_large.png       r43: the card emulator's "NFC is off" panel (ui/nfc/NfcOffNotice.qml; copied to
                     ui/nfc/images/): the card, 2.5 times as large, as net_wifi_large.png
+
+    python3 -I source/targets/nw-zx300/native/gen-net-icons.py --option-marks
+
+prints r46's option-menu icons as data URIs for ui/common/OptionMarks.js: white on clear at Sony's
+option icon size (66 x 88), as its radio marks: Download (an arrow down into a tray) and Remove
+download (a cross over the tray).
 """
 import math, pathlib, struct, sys, zlib
 
@@ -110,6 +116,32 @@ CARD_LARGE = minus(rounded(6, 11, 106, 81, 10),
                    wave(28.5, 46, 15.8 * K, 2.4 * K, 45))
 
 
+# r46: the option menu's download marks (66 x 88), strokes 4 px as Sony's option icons' lines
+def segment(x0, y0, x1, y1, w):
+    def inside(x, y):
+        dx, dy = x1 - x0, y1 - y0
+        L = dx * dx + dy * dy
+        u = max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / L))
+        px, py = x0 + u * dx, y0 + u * dy
+        return (x - px) ** 2 + (y - py) ** 2 <= (w / 2) ** 2
+    return inside
+
+
+TRAY = union(segment(15, 50, 15, 62, 4), segment(15, 62, 51, 62, 4), segment(51, 62, 51, 50, 4))
+DOWNLOAD = union(TRAY, segment(33, 24, 33, 52, 4), segment(22, 41, 33, 52, 4), segment(44, 41, 33, 52, 4))
+REMOVE = union(TRAY, segment(23, 28, 43, 48, 4), segment(43, 28, 23, 48, 4))
+
+
+def option_marks():
+    import base64, io
+    for name, glyph in (('download', DOWNLOAD), ('removeDownload', REMOVE)):
+        tmp = pathlib.Path(sys.argv[0]).with_name('.option-mark.png')
+        png(tmp, render_white(glyph, 66, 88))
+        data = base64.b64encode(tmp.read_bytes()).decode()
+        tmp.unlink()
+        print(f'var {name} = "data:image/png;base64,{data}"')
+
+
 def coverage(f, x, y):
     n = 0
     for j in range(SS):
@@ -159,6 +191,9 @@ def png(path, rows):
 
 
 def main():
+    if sys.argv[1:] == ['--option-marks']:
+        option_marks()
+        return
     out = pathlib.Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, glyph in (('net_music', MUSIC), ('net_receiver', RECEIVER), ('net_card', CARD)):

@@ -234,18 +234,19 @@ Item {
             compare(files["cmd.0"], "page\n" + id + "\nhome\n\n")
             put("page-" + id + ".json", homePage(id))
             tryVerify(function () { return p.page && !p.page.loading }, 4000)
-            // search row, the account row (r19), Recently played and Favorites (r24), a label, two
-            // songs, a label, an album
-            compare(p.rows.length, 9)
+            // search row, the account row (r19), Recently played and Favorites (r24), Downloads (r46),
+            // a label, two songs, a label, an album
+            compare(p.rows.length, 10)
             compare(p.rows[0].type, "search")
             compare(p.rows[1].type, "account")
             compare(p.rows[2].type, "lib")
             compare(p.rows[2].key, "recent")
             compare(p.rows[3].key, "favorites")
+            compare(p.rows[4].key, "downloads")
             compare(findChild(p, "patchmanNetMusicTitle").visibleMusicLibraryTopicon, false)
-            compare(p.rows[4].type, "h")
-            compare(p.rows[4].title, "Quick picks")
-            compare(p.rows[6].item.t, "Song B")
+            compare(p.rows[5].type, "h")
+            compare(p.rows[5].title, "Quick picks")
+            compare(p.rows[7].item.t, "Song B")
             // a song plays (radio of it, from Home) and Now Playing opens
             p.openItem(0, 1)
             tryVerify(function () { return cmd(1) === "play\n" + id + "\n0\n1\n" }, 3000)
@@ -272,7 +273,7 @@ Item {
             var id = files["cmd.0"].split("\n")[1]
             put("page-" + id + ".json", JSON.stringify({ id: id, kind: "home", error: "timed out" }))
             tryVerify(function () { return p.page && !!p.page.error }, 4000)
-            compare(p.rows.length, 4)   // the search, account, Recently played and Favorites rows only
+            compare(p.rows.length, 5)   // the search, account, Recently played, Favorites and Downloads rows only
             // r40: Try again asks for the same page again (it did nothing on Home: reload read the page
             // after taking it off the stack)
             var again = findChild(p, "patchmanNetTryAgain")
@@ -310,11 +311,13 @@ Item {
             var icon = findChild(cover, "patchmanNetNoWifiIcon")
             tryCompare(icon, "status", Image.Ready, 2000)
             compare(icon.width, 112)
-            compare(icon.y, 64)
+            // (r46: under YouTube Music's Downloads entry, DownloadsEntry: 85 px, then 32, or less
+            // over the bar of what plays)
+            verify(icon.y >= 85 + 8 && icon.y <= 85 + 32)
             compare(icon.x + icon.width / 2, cover.width / 2)
             verify(icon.y + icon.height + 24 <= findChild(cover, "patchmanNetNoWifiText").y - 28)
             compare(cover.y, findChild(p, "patchmanNetMusicTitle").y + findChild(p, "patchmanNetMusicTitle").height)
-            compare(cover.height, p.height - cover.y)
+            compare(cover.height, p.height - cover.y - cover.bottomInset)   // (r46: the bar of what plays uncovered)
             // the button: the panel asks NetHome for the Wi-Fi page
             var asked = 0
             p.openWifi.connect(function () { asked++ })
@@ -637,9 +640,10 @@ Item {
             var menu = findChild(p, "patchmanNetRowOptions")
             p.showOptions(0, 1)
             verify(menu.open)
-            compare(menu.options.length, 3)
+            compare(menu.options.length, 4)
             compare(menu.options[0].label, "Play next")
             compare(menu.options[2].label, "Add to favorites")
+            compare(menu.options[3].label, "Download")      // r46
             p.chooseOption("fav")
             tryVerify(function () { return cmd(1) === "fav\n" + id + "\n0\n1\n" }, 3000)
             verify(p.page.sections[0].items[1].fav)
@@ -652,7 +656,7 @@ Item {
             tryVerify(function () { return cmd(2) === "queue-add\n" + id + "\n0\n1\nnext\n" }, 3000)
             // an album: its songs are queued
             p.showOptions(1, 0)
-            compare(menu.options.length, 3)
+            compare(menu.options.length, 4)     // (r46: and Download)
             p.chooseOption("queue")
             tryVerify(function () { return cmd(3) === "queue-add\n" + id + "\n1\n0\nend\n" }, 3000)
             verify(!p.back())
@@ -667,6 +671,8 @@ Item {
                 }
                 return null
             }
+            // (r46: Home's Downloads row put it lower: in view first)
+            list.positionViewAtIndex(7, ListView.Contain)
             tryVerify(function () { var r = songB(list.contentItem); return r !== null && r.options }, 3000)
             var ctx = findChild(songB(list.contentItem), "patchmanNetRowContext")
             verify(ctx.visible)
@@ -2988,7 +2994,7 @@ Item {
             verify(p.rows.every(function (r) { return r.type === "i" }))
             // the same rows (NetRow: the title, the line under it, the row's options)
             tryVerify(function () { return list.count === 32 }, 2000)
-            compare(p.optionsOf(p.rows[0].item).length, 3)
+            compare(p.optionsOf(p.rows[0].item).length, 4)   // (r46: and Download)
             // a row opens its album; Back comes back to the whole list, then to the artist
             p.openItem(0, 31)
             tryVerify(function () { var c = cmd(2); return c !== undefined && c.indexOf("\nbrowse\nMPREb_31\n") > 0 }, 3000)
@@ -3485,7 +3491,7 @@ Item {
             compare(p.pages.length, 1)
             verify(!p.page.cached)
             compare(p.page.title, "YouTube Music")
-            compare(p.rows.length, 4 + 1 + 14)
+            compare(p.rows.length, 5 + 1 + 14)
             compare(list.contentY, 250)
             // a later version while the list is flicked: it waits for the list to stop (the flick is not
             // cut short), then takes Home's place where the list stopped
@@ -4002,9 +4008,9 @@ Item {
             verify(!p.reloadOnShow)
             var aid2 = waitPage("browse")
             verify(!p.page.loading, "the album's rows stay while it is read again")
-            compare(p.rows.length, 2)
+            compare(p.rows.length, 1 + 2)       // (r46: its download row, then its songs)
             put("page-" + aid2 + ".json", albumPage(aid2, 3))
-            tryVerify(function () { return p.page.id === aid2 && p.rows.length === 3 }, 4000)
+            tryVerify(function () { return p.page.id === aid2 && p.rows.length === 1 + 3 }, 4000)
             compare(p.pages.length, 2)
             // Back: Home, read again in its place
             verify(p.pages[0].netStale)
@@ -4025,7 +4031,7 @@ Item {
             put("page-" + hid + ".json", JSON.stringify({ id: hid, kind: "home", error: "timed out" }))
             tryVerify(function () { return p.page.stale === true }, 4000)
             verify(!p.page.error)
-            compare(p.rows.length, 9)
+            compare(p.rows.length, 10)
             // netplayd started again (its pages are gone): read again
             put("state.json", stateJson({ st: "stopped", netEpoch: 0, run: "r2" }))
             tryCompare(h, "netChanges", 3, 4000)
@@ -4296,11 +4302,12 @@ Item {
             var it = t.line(i), c = it.mapToItem(t.flick, 0, it.height / 2).y
             return Math.abs(c - t.flick.height * 0.5) < 3
         }
-        // r45 (owner: "make the current lyrics bold, bigger"): the line being sung shows its bold
-        // text in Sony's large size, white; the others only their plain one, Sony's middle size, L3
+        // r45 (owner: "make the current lyrics bold, bigger", then "can be more bigger"): the line
+        // being sung shows its bold text in Sony's largest size (36), white; the others only their
+        // plain one, Sony's middle size (26), L3
         function sung(line) {
             var b = findChild(line, "patchmanNetLyricsLineSung"), pl = findChild(line, "patchmanNetLyricsLinePlain")
-            return line.k === 1 && !!b && b.font.bold && b.font.pixelSize === 30 && String(b.color) === "#ffffff"
+            return line.k === 1 && !!b && b.font.bold && b.font.pixelSize === 36 && String(b.color) === "#ffffff"
                 && b.parent.opacity === 1 && !pl.visible
         }
         function plain(line) {
@@ -4333,12 +4340,12 @@ Item {
             // grows (its room too) while the one before shrinks back
             tryCompare(view, "current", 1, 2500)
             var grew = false, h0 = t.line(1).height
-            for (var g = 0; g < 20 && !grew; g++) { wait(16); grew = t.line(1).k > 0 && t.line(1).k < 1 && t.line(1).height > h0 && t.line(1).height < 60 }
+            for (var g = 0; g < 20 && !grew; g++) { wait(16); grew = t.line(1).k > 0 && t.line(1).k < 1 && t.line(1).height > h0 && t.line(1).height < 68 }
             verify(grew, "grows over a few frames")
             tryCompare(view, "current", 2, 2500)
             tryVerify(function () { return sung(t.line(2)) }, 1000)
             tryVerify(function () { return plain(t.line(1)) && plain(t.line(0)) }, 1000)
-            compare(t.line(2).height, 60)
+            compare(t.line(2).height, 68)
             compare(t.line(1).height, 52)
             // a reading: from it; the line scrolled to a little above the middle
             t.putState({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 20.0 })
@@ -4519,6 +4526,254 @@ Item {
             verify(!btn.enable)
             tryVerify(function () { return np.lp === 0 }, 1000)
             verify(p.showNow, "Now Playing stays")
+            // (owner: "when lyrics animation played, stop spectrum or digital meter when
+            // transitioning"): the level meter and the spectrum gone as the slide starts, back (fading
+            // in) only once it has ended
+            for (var d = 0; d < 2; d++) {
+                var kind = d === 0 ? "meter" : "spectrum", inst = findChild(np, d === 0 ? "patchmanNetMeter" : "patchmanNetSpectrum")
+                put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, lyricsNow: "yes", display: kind }))
+                tryVerify(function () { return btn.enable && net.display === kind && inst.visible && inst.opacity === 1 }, 3000)
+                btn.clicked()
+                tryVerify(function () { return np.lp > 0 }, 300)
+                verify(np.lp < 1)
+                verify(!inst.visible, kind + " gone at once")
+                tryVerify(function () { return np.lp === 1 }, 1000)
+                verify(!p.back())
+                wait(120)
+                verify(np.lp > 0 && !inst.visible, kind + " not back during the slide")
+                tryVerify(function () { return np.lp === 0 }, 1000)
+                verify(inst.visible, kind + " back")
+                verify(inst.opacity < 1, kind + " fading in")
+                tryCompare(inst, "opacity", 1, 1000)
+            }
+        }
+
+        // r46 (owner: "add a feature that can offline play, add an option to download music for
+        // offline listening"; "Download can be whole album download or single song download. If
+        // download as whole album, then make it have album view")
+        function downloadsPage(id) {
+            return JSON.stringify({ id: id, kind: "library", arg: "downloads", title: "Downloads", subtitle: "", th: "", art: "",
+                sections: [
+                    { title: "Waiting to download", items: [ { k: "song", t: "Song W", s: "Artist W", th: "", art: "", v: "vidW" } ] },
+                    { title: "Albums", items: [ { k: "album", t: "Album K", s: "Artist K", th: "", art: "", b: "offline:MPREb_K" } ] },
+                    { title: "Songs", items: [ { k: "song", t: "Song D", s: "Artist D", th: "", art: "", v: "vidD" } ] } ] })
+        }
+        function offlineState(extra) {
+            var o = { st: "stopped", offlineV: 5, offlineN: 4, offlineMb: 31, dl: { n: 1, v: "vidW", got: 524288, len: 1048576, wait: "" } }
+            for (var k in extra) o[k] = extra[k]
+            var text = stateJson(o)
+            while (text.length < 700) text += " "
+            return text
+        }
+        function labels(opts) { return opts.map(function (o) { return o.label }).join(", ") }
+        function test_82_downloads() {
+            clearCmds()
+            put("offline.json", JSON.stringify({ v: 5, done: ["vidD", "vidK1", "vidK2", "vidA"], wait: ["vidW"], albums: ["MPREb_K"] }))
+            put("state.json", offlineState({}))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            tryVerify(function () { return net.downloadState("vidD") === "done" }, 3000)
+            compare(net.downloadState("vidW"), "wait")
+            compare(net.downloadState("vidB"), "")
+            verify(net.albumDownloaded("MPREb_K") && net.albumDownloaded("offline:MPREb_K") && !net.albumDownloaded("MPREb_C"))
+            // Home: its Downloads row. A song's options: Download (its own), or Remove download
+            p.shown()
+            var id = waitPage("home")
+            put("page-" + id + ".json", homePage(id))
+            tryVerify(function () { return p.page && !p.page.loading }, 4000)
+            compare(p.rows[4].key, "downloads")
+            var menu = findChild(p, "patchmanNetRowOptions")
+            p.showOptions(0, 1)                  // Song B
+            compare(labels(menu.options), "Play next, Add to queue, Add to favorites, Download")
+            p.chooseOption("dl")
+            tryVerify(function () { return sent("dl\n" + id + "\n0\n1\n") }, 3000)
+            compare(net.downloadState("vidB"), "wait")    // (marked at once)
+            p.showOptions(0, 1)
+            compare(menu.options[3].label, "Cancel download")
+            menu.close()
+            p.showOptions(0, 0)                  // Song A: downloaded
+            compare(menu.options[3].label, "Remove download")
+            p.chooseOption("dl-rm")
+            tryVerify(function () { return sent("dl-rm\nvidA\n") }, 3000)
+            compare(net.downloadState("vidA"), "")
+            // an album's row: Download, the album whole
+            p.showOptions(1, 0)
+            compare(menu.options[3].label, "Download")
+            p.chooseOption("dl")
+            tryVerify(function () { return sent("dl\n" + id + "\n1\n0\n") }, 3000)
+            verify(net.albumDownloaded("MPREb_C"))
+            // Downloads (Home's row): what downloads, the albums, the songs on their own
+            findChild(p, "patchmanNetLib_downloads").clicked(null)
+            var did = waitPage("library")
+            verify(sent("page\n" + did + "\nlibrary\ndownloads\n"))
+            put("page-" + did + ".json", downloadsPage(did))
+            tryVerify(function () { return p.page.id === did }, 4000)
+            verify(p.offlinePage)
+            compare(NetText.tm(p.page.title), "Downloads")
+            compare(p.rows.length, 1 + 2 + 2 + 2)
+            compare(p.rows[0].type, "dlstate")
+            compare(p.rows[1].title, "Waiting to download")
+            compare(p.rows[3].title, "Albums")
+            var state = findChild(p, "patchmanNetDownloadsState")
+            tryCompare(state, "text", "Downloading…", 2000)
+            compare(findChild(p, "patchmanNetDownloadsStateLine").text, "Song W · 50%")
+            // why nothing downloads while songs wait; how much is here when none does
+            put("state.json", offlineState({ dl: { n: 2, v: "vidW", got: 0, len: 0, wait: "network" } }))
+            tryCompare(state, "text", "Waiting for the Internet", 3000)
+            compare(findChild(p, "patchmanNetDownloadsStateLine").text, "2 songs waiting")
+            put("state.json", offlineState({ dl: { n: 0, v: "", got: 0, len: 0, wait: "" } }))
+            tryCompare(state, "text", "Downloaded", 3000)
+            compare(findChild(p, "patchmanNetDownloadsStateLine").text, "4 songs · 31 MB")
+            // the rows' marks: downloaded (whole), waiting (dimmed)
+            var marks = findAll(findChild(p, "patchmanNetMusicList"), "patchmanNetRowSaved").filter(function (l) { return l.active })
+            compare(marks.length, 3)
+            compare(marks.filter(function (l) { return l.item.filled }).length, 2)
+            // an album downloaded: no favourites (its row is the Downloads page's), Remove download
+            compare(labels(p.optionsOf(p.page.sections[1].items[0])), "Play next, Add to queue, Remove download")
+            // a song removed: its row goes at once, netplayd told
+            p.showOptions(2, 0)
+            p.chooseOption("dl-rm")
+            tryVerify(function () { return sent("dl-rm\nvidD\n") }, 3000)
+            compare(p.page.sections[2].items.length, 0)
+            // the list changed (offlineV): the page read again in its place
+            put("offline.json", JSON.stringify({ v: 6, done: ["vidK1", "vidK2"], wait: ["vidW"], albums: ["MPREb_K"] }))
+            put("state.json", offlineState({ offlineV: 6, offlineN: 2, dl: { n: 1, v: "vidW", got: 0, len: 0, wait: "" } }))
+            var did2 = waitPage("library")
+            put("page-" + did2 + ".json", downloadsPage(did2))
+            tryVerify(function () { return p.page.id === did2 }, 4000)
+            compare(p.pages.length, 2)
+            tryVerify(function () { return !net.albumDownloaded("MPREb_C") }, 3000)   // (netplayd's list now)
+            // the album opens its own page, as an album's: its header, its download row, its songs
+            p.openItem(1, 0)
+            var aid = waitPage("browse")
+            verify(sent("page\n" + aid + "\nbrowse\noffline:MPREb_K\n"))
+            var songs = []
+            for (var i = 1; i <= 3; i++) songs.push({ k: "song", t: "K" + i, s: "Artist K", th: "", art: "", v: "vidK" + i })
+            put("page-" + aid + ".json", JSON.stringify({ id: aid, kind: "browse", arg: "offline:MPREb_K", title: "Album K", subtitle: "Artist K",
+                                                         th: "", art: "", sections: [{ title: "", items: songs }] }))
+            tryVerify(function () { return p.page.id === aid }, 4000)
+            compare(p.rows[0].type, "top")
+            compare(p.rows[1].type, "dlalbum")
+            compare(p.rows.length, 2 + 3)
+            verify(p.offlinePage)
+            tryCompare(findChild(p, "patchmanNetAlbumDownloadText"), "text", "Downloading…", 2000)   // (2 of 3 here)
+            compare(findChild(p, "patchmanNetAlbumDownloadLine").text, "2 of 3 songs")
+            // its song plays from the page (netplayd plays it from the Walkman)
+            p.openItem(0, 0)
+            tryVerify(function () { return sent("play\n" + aid + "\n0\n0\n") }, 3000)
+            p.showNow = false
+            // Remove download: asked first (one option), then removed and its page goes
+            p.albumDownload()
+            verify(menu.open)
+            compare(labels(menu.options), "Remove download")
+            p.chooseOption("dl-rm")
+            tryVerify(function () { return sent("dl-rm\nMPREb_K\n") }, 3000)
+            tryVerify(function () { return p.pages.length === 2 && p.page.arg === "downloads" }, 3000)
+            verify(!net.albumDownloaded("MPREb_K"))
+            // YouTube Music's album page: Download album, the album whole as it is on the page
+            p.load("browse", "MPREb_C", "Album C")
+            var cid = waitPage("browse")
+            put("page-" + cid + ".json", albumPage(cid, 3))
+            tryVerify(function () { return p.page.id === cid }, 4000)
+            compare(p.rows[0].type, "dlalbum")
+            var text = findChild(p, "patchmanNetAlbumDownloadText")
+            tryCompare(text, "text", "Download album", 2000)
+            compare(findChild(p, "patchmanNetAlbumDownloadLine").text, "3 songs, to listen without the Internet")
+            p.albumDownload()
+            tryVerify(function () { return sent("dl-page\n" + cid + "\n") }, 3000)
+            verify(!menu.open)
+            tryCompare(text, "text", "Downloading…", 2000)
+            compare(findChild(p, "patchmanNetAlbumDownloadLine").text, "0 of 3 songs")
+            compare(net.downloadState("vidC2"), "wait")
+        }
+
+        // r46 (owner: "when Internet is not available, add a entry that can access offline music above
+        // no internet notice"): Downloads above NetNoWifi's notice and above a page that did not come;
+        // Now Playing's Options download the song playing
+        function test_83_downloads_without_the_network() {
+            clearCmds()
+            put("wifi.json", JSON.stringify({ installed: true, enabled: true, state: "on" }))
+            put("offline.json", JSON.stringify({ v: 5, done: ["vidD", "vidK1", "vidK2", "vidA"], wait: [], albums: [] }))
+            put("state.json", offlineState({ st: "playing", dlNow: "", dl: { n: 0, v: "", got: 0, len: 0, wait: "" } }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            var cover = findChild(p, "patchmanNetNoWifi")
+            cover.wifi.stateUrl = dir + "wifi.json"
+            cover.wifi.interval = 200
+            tryCompare(net, "installed", true, 3000)
+            p.shown()
+            tryVerify(function () { return cover.visible }, 3000)
+            // the entry above the notice: its songs and their size
+            var entry = findChild(cover, "patchmanNetNoWifiDownloads")
+            verify(entry.visible)
+            compare(entry.y, 0)
+            tryCompare(findChild(entry, "patchmanNetDownloadsEntryCount"), "text", "4 songs · 31 MB", 3000)
+            var icon = findChild(cover, "patchmanNetNoWifiIcon")
+            verify(icon.y >= entry.height)
+            // the bar of what plays stays uncovered, the notice's button above it
+            var bar = findChild(p, "patchmanNetNowBar")
+            verify(bar.visible)
+            compare(cover.height, p.height - cover.y - bar.height)
+            var button = findChild(cover, "patchmanNetNoWifiButton")
+            verify(button.y + button.height <= cover.height, "the Wi-Fi button above the bar: " + (button.y + button.height) + " > " + cover.height)
+            // Downloads: its page over the notice (it plays without the network); Back: the notice again
+            var home = waitPage("home")
+            put("page-" + home + ".json", JSON.stringify({ id: home, kind: "home", error: "no network" }))
+            tryVerify(function () { return p.page && !!p.page.error }, 4000)
+            entry.tapped()
+            var did = waitPage("library")
+            verify(sent("page\n" + did + "\nlibrary\ndownloads\n"))
+            verify(!cover.visible)
+            put("page-" + did + ".json", downloadsPage(did))
+            tryVerify(function () { return p.page.id === did }, 4000)
+            verify(!cover.visible)
+            entry.tapped()                         // (already there: not again)
+            verify(noNewPage("library"))
+            verify(!p.back())
+            compare(p.pages.length, 1)
+            verify(cover.visible)
+            // Wi-Fi connected but the page did not come: Downloads above its message
+            put("wifi.json", JSON.stringify({ installed: true, enabled: true, state: "connected", ssid: "x", ip: "10.0.0.2" }))
+            tryVerify(function () { return !cover.visible }, 3000)
+            tryVerify(function () { return p.page && p.page.loading }, 3000)     // (read again: connectedAgain)
+            tryVerify(function () {
+                var nid = newPage("home")
+                if (nid) put("page-" + nid + ".json", JSON.stringify({ id: nid, kind: "home", error: "timed out" }))
+                return p.page && !p.page.loading && !!p.page.error
+            }, 5000)
+            var onError = findChild(p, "patchmanNetDownloadsOnError")
+            verify(onError.visible)
+            var status = findChild(p, "patchmanNetMusicStatus")
+            verify(onError.y + onError.height <= status.y)
+            compare(findChild(onError, "patchmanNetDownloadsEntryCount").text, "4 songs · 31 MB")
+            onError.tapped()
+            var did2 = waitPage("library")
+            put("page-" + did2 + ".json", downloadsPage(did2))
+            tryVerify(function () { return p.page.id === did2 }, 4000)
+            verify(!onError.visible)
+            // Now Playing's Options: Download the song playing; then Cancel download
+            p.showNow = true
+            p.showPlayerOptions()
+            var menu = findChild(p, "patchmanNetPlayerOptions")
+            verify(menu.open)
+            compare(labels(menu.options), "Sound settings, Change Playback Screen, Download, Settings")
+            menu.chosen("dl-now")
+            tryVerify(function () { return sent("dl-now\n") }, 3000)
+            compare(net.downloadNowState, "wait")
+            menu.close()
+            p.showPlayerOptions()
+            compare(menu.options[2].label, "Cancel download")
+            menu.chosen("dl-rm-now")
+            tryVerify(function () { return sent("dl-now\nrm\n") }, 3000)
+            menu.close()
+            // not YouTube's (DLNA): none
+            put("state.json", offlineState({ st: "playing", src: "url", dlNow: "-" }))
+            tryVerify(function () { return net.downloadNowState === "-" }, 4000)
+            p.showPlayerOptions()
+            compare(labels(menu.options), "Sound settings, Change Playback Screen, Settings")
         }
     }
 }

@@ -84,6 +84,67 @@ Item {
     // r45 (owner: Lyrics disabled for a song without lyrics): whether the song playing has lyrics,
     // as netplayd knows it once the song plays: "yes", "no" or "" (not known)
     readonly property string lyricsNow: s.lyricsNow === "yes" || s.lyricsNow === "no" ? s.lyricsNow : ""
+    // r46 (owner: "add an option to download music for offline listening"; "Download can be whole
+    // album download or single song download"): netplayd's downloads (offline.rs), kept on the
+    // Walkman's storage: how many songs and MB, what downloads now (dl: { v, got, len, n waiting,
+    // wait: why nothing downloads }), and the list's version: offline.json (the songs downloaded,
+    // waiting, and the albums and playlists downloaded whole) is read again when it changes
+    readonly property int offlineV: s.offlineV || 0
+    readonly property int offlineN: s.offlineN || 0
+    readonly property int offlineMb: s.offlineMb || 0
+    readonly property var dl: s.dl || ({})
+    // the song playing: "done", "wait", "" or (not YouTube's) "-"
+    readonly property string downloadNowState: s.dlNow === "done" || s.dlNow === "wait" || s.dlNow === "" ? s.dlNow : "-"
+    property var offline: ({ done: {}, wait: {}, albums: {} })
+    onOfflineVChanged: readOffline()
+    property var offlineReader: null
+    function readOffline() {
+        if (!offlineReader) offlineReader = reader()
+        var x = offlineReader
+        x.onreadystatechange = function () {
+            if (x.readyState !== XMLHttpRequest.DONE) return
+            var o
+            try { o = JSON.parse(x.responseText) } catch (e) { return }
+            var m = { done: {}, wait: {}, albums: {} }, k
+            for (k = 0; k < (o.done || []).length; k++) m.done[o.done[k]] = true
+            for (k = 0; k < (o.wait || []).length; k++) m.wait[o.wait[k]] = true
+            for (k = 0; k < (o.albums || []).length; k++) m.albums[o.albums[k]] = true
+            net.offline = m
+        }
+        x.open("GET", dir + "offline.json?r=" + Date.now())
+        x.send()
+    }
+    // "done", "wait" (waiting or downloading) or ""
+    function downloadState(v) { return !v ? "" : offline.done[v] ? "done" : offline.wait[v] ? "wait" : "" }
+    function albumDownloaded(b) { return !!b && !!offline.albums[String(b).replace(/^offline:/, "")] }
+    // (marked here at once; netplayd's list follows)
+    function markOffline(vs, albumId) {
+        var m = { done: offline.done, wait: {}, albums: {} }, k
+        for (k in offline.wait) m.wait[k] = true
+        for (k in offline.albums) m.albums[k] = true
+        for (k = 0; k < vs.length; k++) if (vs[k] && !m.done[vs[k]]) m.wait[vs[k]] = true
+        if (albumId) m.albums[albumId] = true
+        offline = m
+    }
+    function unmarkOffline(id) {
+        var m = { done: {}, wait: {}, albums: {} }, k
+        for (k in offline.done) if (k !== id) m.done[k] = true
+        for (k in offline.wait) if (k !== id) m.wait[k] = true
+        for (k in offline.albums) if (k !== id) m.albums[k] = true
+        offline = m
+    }
+    // a row's song on its own, or an album's or playlist's songs as that album (netplayd fetches its page)
+    function rowDownload(pageId, section, item, it) {
+        send("dl\n" + pageId + "\n" + section + "\n" + item)
+        if (it && it.v) markOffline([it.v], "")
+        else if (it && it.b) markOffline([], it.b)
+    }
+    // the album or playlist page open (`songs`: its songs' ids)
+    function downloadPage(pageId, albumId, songs) { send("dl-page\n" + pageId); markOffline(songs || [], albumId) }
+    function downloadNow() { send("dl-now"); patch({ dlNow: "wait" }, true) }
+    function removeDownloadNow() { send("dl-now\nrm"); patch({ dlNow: "" }, true) }
+    // a song, or an album or playlist (its id, or "offline:<id>"), with its songs kept for no other
+    function removeDownload(id) { send("dl-rm\n" + id); unmarkOffline(String(id).replace(/^offline:/, "")) }
     // r33: shuffle (the songs after the current one) and repeat (0 off, 1 the song, 2 all)
     readonly property bool shuffle: !!s.shuffle
     readonly property int repeatMode: s.repeat || 0

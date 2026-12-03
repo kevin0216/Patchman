@@ -11,11 +11,20 @@ import "NetText.js" as Tn
 // (openWifi; NetHome opens it over the page). Inside the page (as its child), so it moves and fades
 // with it; Now Playing stays above it. Wi-Fi's state is read (ui/wifi/WifiState.qml) only while the
 // page is shown; without Patchman's Wi-Fi (no wifid state) nothing is covered.
+// r46 (owner: "when Internet is not available, add a entry that can access offline music above no
+// internet notice"): on YouTube Music's page (`downloads`), Downloads above the notice
+// (DownloadsEntry: the songs downloaded, which play without the network; openDownloads), the notice
+// under it; `bottomInset` leaves the bar of what plays (MusicPanel's NowBar) uncovered.
 Item {
     id: cover
     objectName: "patchmanNetNoWifi"
     signal openWifi()
     signal connectedAgain()
+    signal openDownloads()
+    property bool downloads: false
+    property int downloadsSongs: 0
+    property int downloadsMb: 0
+    property real bottomInset: 0
     property alias wifi: state
     // under the page's title (Sony's ScreenTitleArea, found by its titleText)
     property Item title: null
@@ -27,7 +36,7 @@ Item {
     onParentChanged: findTitle()
     y: title ? title.y + title.height : 0
     width: parent ? parent.width : 480
-    height: parent ? parent.height - y : 0
+    height: parent ? parent.height - y - bottomInset : 0
     z: 16
     WifiState { id: state; active: !!cover.parent && cover.parent.visible }
     readonly property bool shown: state.installed && !state.connected
@@ -42,17 +51,29 @@ Item {
     visible: shown
     Rectangle { anchors.fill: parent; color: viewstyle.bgcolor.D1 }
     MouseArea { anchors.fill: parent }    // (the page's rows under it take nothing)
+    DownloadsEntry {
+        id: entry
+        objectName: "patchmanNetNoWifiDownloads"
+        visible: cover.downloads
+        songs: cover.downloadsSongs
+        mb: cover.downloadsMb
+        onTapped: cover.openDownloads()
+    }
+    // (the notice under the entry: the mark 32 px under it, the rest as before; less, down to 8 px,
+    // when the notice would not fit above the bar of what plays)
+    readonly property real noticeHeight: 92 + 24 + heading.height + 28 + message.height + 12 + status.height + 32 + 58
+    readonly property real noticeTop: !downloads ? 64 : Math.max(entry.height + 8, Math.min(entry.height + 32, height - noticeHeight - 12))
     // r40: a Wi-Fi mark above the heading (the DLNA tile's fan, 2.5 times as large:
     // native/gen-net-icons.py, images/net_wifi_large.png, 112 x 92)
     Image {
         id: mark
         objectName: "patchmanNetNoWifiIcon"
-        anchors { top: parent.top; topMargin: 64; horizontalCenter: parent.horizontalCenter }
+        anchors { top: parent.top; topMargin: cover.noticeTop; horizontalCenter: parent.horizontalCenter }
         source: Qt.resolvedUrl("images/net_wifi_large.png")
     }
     SCmnLabel {
         id: heading
-        anchors { top: parent.top; topMargin: 64 + 92 + 24; left: parent.left; leftMargin: 20; right: parent.right; rightMargin: 20 }
+        anchors { top: parent.top; topMargin: cover.noticeTop + 92 + 24; left: parent.left; leftMargin: 20; right: parent.right; rightMargin: 20 }
         text: "Wi-Fi"
         font { pixelSize: viewstyle.textsize.LL; weight: Font.Light }
         color: viewstyle.textcolor.L1

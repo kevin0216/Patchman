@@ -541,10 +541,21 @@ fn page_songs<'a>(page: &yt::Page, items: impl Iterator<Item = &'a yt::Item>, al
     items.filter(|i| !i.v.is_empty()).map(|i| {
         let mut q = player::yt_item(i);
         if q.art.is_empty() { q.art = yt::art_url(if page.th.is_empty() { th } else { &page.th }, 544); }
+        // r46: a downloaded song's artwork is kept with it
+        if let Some(u) = crate::offline::store().art_of(&q.v) { q.art = u; }
         if q.al.is_empty() && album { q.al = page.title.clone(); }
         if q.a.is_empty() { q.a = page.artist.clone(); }
         q
     }).collect()
+}
+
+/// r46: album or playlist `b`'s songs (its page `p`) downloaded as that album; how many joined
+fn want_album(b: &str, k: &str, p: &yt::Page, th: &str) -> usize {
+    let album = b.starts_with("MPREb_");
+    let songs = page_songs(p, p.sections.iter().flat_map(|s| s.items.iter()), album, th);
+    let kind = if !k.is_empty() { k.to_string() } else if album { "album".into() } else { "playlist".into() };
+    let a = crate::offline::Album { b: b.to_string(), k: kind, t: p.title.clone(), a: p.artist.clone(), th: if p.th.is_empty() { th.to_string() } else { p.th.clone() }, ..Default::default() };
+    crate::offline::store().want_album(a, &songs)
 }
 
 /// The tracks a row stands for: the song itself, or an album's or playlist's songs (fetched).
@@ -554,6 +565,12 @@ fn row_tracks(yt: &yt::Client, row: &yt::Item, page: &yt::Page, what: &str) -> V
     }
     if row.b.is_empty() {
         return vec![];
+    }
+    // r46: an album or playlist downloaded (the Downloads page's rows): its songs as kept here
+    if let Some(b) = row.b.strip_prefix("offline:") {
+        let off = crate::offline::store();
+        let vs: Vec<String> = off.album_page(b).map(|p| p.sections.iter().flat_map(|s| s.items.iter().map(|i| i.v.clone())).collect()).unwrap_or_default();
+        return off.queue_of(&vs);
     }
     match crate::net::retry("songs", || yt.browse(&row.b)) {
         Ok(p) => page_songs(&p, p.sections.iter().flat_map(|s| s.items.iter()), row.b.starts_with("MPREb_"), &row.th),
@@ -620,6 +637,10 @@ impl Daemon {
                         "browse" if !arg.is_empty() => yt.browse(&arg),
                         // r41: an artist page shelf's whole list (its section's "more": Show all)
                         "more" if !arg.is_empty() => yt.more(&arg),
+                        // r46: the songs downloaded (offline.rs), and an album or playlist downloaded
+                        // whole ("offline:<id>"): from the Walkman's own storage, no network
+                        "library" if arg == "downloads" => Ok(crate::offline::store().page()),
+                        "browse" if arg.starts_with("offline:") => crate::offline::store().album_page(&arg["offline:".len()..]).ok_or_else(|| "not downloaded".to_string()),
                         // the owner's own lists (library.rs): recent, favorites, searches
                         "library" => lib.page(&arg).ok_or_else(|| "unknown list".to_string()),
                         _ => Err("unknown page".into()),
@@ -638,7 +659,9 @@ impl Daemon {
                             // QML's 30 s with its continuations; covers not fetched by then show
                             // Sony's substitute jacket)
                             let budget = Duration::from_secs(if what == "more" { 10 } else { 6 });
-                            let local = fetch_page_art(&art, &mut page, budget);
+                            // r46: the downloads' artwork is kept with them (no network asked)
+                            let downloads = (what == "library" && arg == "downloads") || arg.starts_with("offline:");
+                            let local = if downloads { crate::offline::store().local_art() } else { fetch_page_art(&art, &mut page, budget) };
                             let (rows, arts) = (page.sections.iter().map(|s| s.items.len()).sum::<usize>(), local.len());
                             let v = publish_page(page, &local, &lib, &pages, &id, &what, &arg, None);
                             if what == "home" {
@@ -668,7 +691,16 @@ impl Daemon {
                 }
                 let list_page = what.starts_with("browse:MPREb_") || what.starts_with("browse:VL") || what.starts_with("browse:PL") || what.starts_with("browse:OLAK")
                     || what == "library:recent" || what == "library:favorites";
-                let cmd = if list_page {
+                // r46: the downloads' songs as they are kept (their artwork here): the section's
+                let downloads = what == "library:downloads" || what.starts_with("browse:offline:");
+                let cmd = if downloads {
+                    // (without the network, only the songs here: an album's still waiting are left out)
+                    let off = crate::offline::store();
+                    let online = crate::net::up();
+                    let vs: Vec<String> = sec.items.iter().filter(|i| !i.v.is_empty() && (online || i.v == row.v || off.has(&i.v))).map(|i| i.v.clone()).collect();
+                    let start = vs.iter().position(|v| *v == row.v).unwrap_or(0);
+                    Cmd::Play { items: crate::offline::store().queue_of(&vs), start, radio: false }
+                } else if list_page {
                     let items: Vec<&yt::Item> = sec.items.iter().filter(|i| !i.v.is_empty()).collect();
                     let start = items.iter().position(|i| i.v == row.v).unwrap_or(0);
                     // album rows carry no artwork, album name or artist of their own: the page's
@@ -679,6 +711,57 @@ impl Daemon {
                     Cmd::Play { items: vec![player::yt_item(row)], start: 0, radio: true }
                 };
                 let _ = self.tx.send(cmd);
+            }
+            // r46 (owner: "add an option to download music for offline listening", "Download can be
+            // whole album download or single song download"): dl PAGE SECTION ITEM, a row's song on
+            // its own, or an album's or playlist's songs as that album (its page fetched); dl-page
+            // PAGE, the album or playlist page open; dl-now, the song playing; dl-rm ID, a song or
+            // (offline:<id>, or its page's id) an album or playlist removed
+            "dl" | "dl-page" => {
+                let page_id = a(1).to_string();
+                let found = self.pages.lock().unwrap().get(&page_id).cloned();
+                let Some((what, page)) = found else { return };
+                let (si, ii) = (a(2).parse::<usize>().unwrap_or(0), a(3).parse::<usize>().unwrap_or(0));
+                let row = if a(0) == "dl" {
+                    let Some(r) = page.sections.get(si).and_then(|s| s.items.get(ii)).cloned() else { return };
+                    Some(r)
+                } else {
+                    None
+                };
+                let yt = self.yt.clone();
+                std::thread::spawn(move || {
+                    let n = match row {
+                        Some(r) if !r.v.is_empty() => crate::offline::store().want(&page_songs(&page, std::iter::once(&r), what.starts_with("browse:MPREb_"), "")),
+                        Some(r) if !r.b.is_empty() && !r.b.starts_with("offline:") => match crate::net::retry("songs", || yt.browse(&r.b)) {
+                            Ok(p) => want_album(&r.b, &r.k, &p, &r.th),
+                            Err(e) => { log(&format!("downloads: {e}")); 0 }
+                        },
+                        Some(_) => 0,
+                        None => match what.strip_prefix("browse:") {
+                            Some(b) if !b.starts_with("offline:") => want_album(b, "", &page, ""),
+                            _ => 0,
+                        },
+                    };
+                    log(&format!("downloads: {n} songs asked for"));
+                });
+            }
+            "dl-now" => {
+                let idx = self.sh.state.lock().unwrap().idx;
+                let it = self.sh.queue.lock().unwrap().get(idx).cloned();
+                if let Some(it) = it.filter(|it| it.src == "yt") {
+                    if a(1) == "rm" {
+                        crate::offline::store().remove(&it.v);
+                    } else {
+                        crate::offline::store().want(&[it]);
+                    }
+                }
+            }
+            "dl-rm" => {
+                let id = a(1);
+                let b = id.strip_prefix("offline:").unwrap_or(id);
+                if !crate::offline::store().remove_album(b) {
+                    crate::offline::store().remove(id);
+                }
             }
             "playq" => {
                 let i = a(1).parse::<usize>().unwrap_or(0);
@@ -980,7 +1063,10 @@ impl Daemon {
             if na.0 != st.art {
                 na.0 = st.art.clone();
                 na.1.clear();
-                if !st.art.is_empty() {
+                // r46: a downloaded song's artwork is here already
+                if st.art.starts_with("file://") {
+                    na.1 = st.art.clone();
+                } else if !st.art.is_empty() {
                     let (art, url, slot) = (self.art.clone(), st.art.clone(), self.now_art.clone());
                     std::thread::spawn(move || {
                         if let Some(p) = art.get(&url, 544) {
@@ -1015,11 +1101,21 @@ impl Daemon {
         // r45 (owner: Lyrics disabled for a song without): its lyrics page looked up once it plays
         // (not while it loads: its stream comes first)
         let song = if st.src == "yt" { cur.as_str() } else { "" };
-        if st.st == "playing" {
+        if st.st == "playing" && crate::net::up() {
             let (yt, vid) = (self.yt.clone(), song.to_string());
             look_up_lyrics(&self.lyrics, song, move || crate::net::retry("lyrics", || yt.lyrics_page(&vid)));
         }
         v["lyricsNow"] = json!(self.lyrics.lock().unwrap().now(song));
+        // r46 (owner: downloads for offline listening, offline.rs): the downloads' list version
+        // (offline.json), how many and how large, and what downloads now
+        let off = crate::offline::store();
+        let (n, mb, _) = off.stats();
+        v["offlineV"] = json!(off.version());
+        v["offlineN"] = json!(n);
+        v["offlineMb"] = json!(mb);
+        v["dl"] = json!(off.progress());
+        // the song playing: downloaded ("done"), waiting ("wait"), neither (""), or not YouTube's ("-")
+        v["dlNow"] = json!(if song.is_empty() { "-" } else { off.state_of(song) });
         v["dlnaName"] = json!(crate::NAME);
         v["net"] = json!(own_ip_up());
         // r43: bumped on each change of network netplayd handled (net.rs), and this run of netplayd
@@ -1116,6 +1212,9 @@ pub fn run() {
     crate::net::spawn();
     let sh = player::spawn_with(yt.clone(), rx, tx.clone(), cache);
     crate::cache::spawn_prefetch(yt.clone(), sh.clone());
+    // r46: the downloads (offline.rs), and their list for the QML
+    crate::offline::store().set_list_path(Path::new(ui_dir()).join("offline.json"));
+    crate::offline::spawn(yt.clone(), sh.clone());
     // r45: the sign-in renewed as a browser renews it (renew.rs)
     crate::renew::spawn(yt.clone());
     let dl = dlna::spawn(tx.clone(), sh.clone(), crate::NAME, conf.get("dlna").map(String::as_str) != Some("off"));

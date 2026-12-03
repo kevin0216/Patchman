@@ -30,7 +30,7 @@ import "../common"
 // slides it in; its own title, the song's line and the swipe away are gone: the header shows the
 // song, Back or a tap on it goes back). (owner: "Timed Lyrics should make the current lyrics bold,
 // bigger, and add transition when lyrics scroll and change to next one", "Make the current lyrics
-// align in center"): the line being sung is bold, in Sony's large size, white; as the next line
+// align in center"): the line being sung is bold, in Sony's largest size, white; as the next line
 // comes it grows into that (320 ms: the line's plain text grows and fades as its bold one, made
 // for the line sung and the one before only, fades in from the smaller size, and its room grows
 // with it) while the one before shrinks back, and the words scroll (400 ms) to keep it in the
@@ -55,9 +55,11 @@ Rectangle {
     readonly property bool timed: lines !== null
     property int current: -1
     color: viewstyle.bgcolor.D1
-    // r45 (owner): the line being sung, bold in Sony's large size; the others in its middle size
+    // r45 (owner): the line being sung, bold in the size of Now Playing's title (Sony's largest,
+    // 36 px; owner: "current lyrics can be more bigger, having distinct difference to other lyrics":
+    // Sony's large, 30, was too close to the others'); the others in Sony's middle size (26)
     readonly property int lineSize: viewstyle.textsize.M
-    readonly property int currentSize: viewstyle.textsize.L
+    readonly property int currentSize: viewstyle.textsize.LL || (viewstyle.textsize.L + 6)
     readonly property real grow: currentSize / lineSize
     // r45 (owner): no lyrics: closed
     onAnswerChanged: if (open && answer && answer.st === "none") open = false
@@ -250,7 +252,7 @@ Rectangle {
                             x: 20
                             anchors.verticalCenter: parent.verticalCenter
                             width: 440
-                            opacity: 1 - row.k
+                            opacity: Math.max(0, 1 - row.k * 1.6)
                             visible: row.k < 1
                             scale: 1 + (view.grow - 1) * row.k
                             horizontalAlignment: Text.AlignHCenter
@@ -269,7 +271,7 @@ Rectangle {
                             x: 20
                             anchors.verticalCenter: parent.verticalCenter
                             active: row.sung || row.k > 0
-                            opacity: row.k
+                            opacity: Math.min(1, row.k * 1.6)
                             scale: 1 / view.grow + (1 - 1 / view.grow) * row.k
                             sourceComponent: SCmnLabel {
                                 objectName: "patchmanNetLyricsLineSung"
@@ -278,7 +280,7 @@ Rectangle {
                                 wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
                                 lineHeightMode: Text.FixedHeight
-                                lineHeight: 60
+                                lineHeight: 68
                                 text: row.text
                                 color: viewstyle.textcolor.L1
                                 font.pixelSize: view.currentSize

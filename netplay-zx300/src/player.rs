@@ -830,8 +830,11 @@ impl Engine {
         }
         // r43: the network as the song is asked for (a change meanwhile: wait_for_network)
         let epoch = crate::net::epoch();
-        // r42: the song from this queue's cache (cache.rs): no YouTube request, no solve, no download
-        let cached = if it.src == "yt" { self.sh.cache.hit(&it.v) } else { None };
+        // r42: the song from this queue's cache (cache.rs): no YouTube request, no solve, no download;
+        // r46 (owner: offline play): a downloaded song first (offline.rs), no network at all
+        let downloaded = if it.src == "yt" { crate::offline::store().hit(&it.v) } else { None };
+        let from_downloads = downloaded.is_some();
+        let cached = downloaded.or_else(|| if it.src == "yt" { self.sh.cache.hit(&it.v) } else { None });
         let from_cache = cached.and_then(|h| {
             match Track::open_streaming(Box::new(crate::cache::FileSource::new(&h)), hint_from(&h.meta.mime, ""), &h.meta.mime) {
                 Ok(tr) => {
@@ -842,12 +845,12 @@ impl Engine {
                     if meta.d == 0 { meta.d = h.meta.seconds; }
                     let gain = h.meta.meter_gain();
                     self.set(|st| st.meter_gain = gain);
-                    eprintln!("[netplayd] track {}: from the cache", i + 1);
+                    eprintln!("[netplayd] track {}: from the {}", i + 1, if from_downloads { "downloads" } else { "cache" });
                     Some((tr, meta, Some(h.len)))
                 }
                 Err(e) => {
-                    eprintln!("[netplayd] cache: a kept song did not open ({e})");
-                    self.sh.cache.forget(&it.v);
+                    eprintln!("[netplayd] {}: a kept song did not open ({e})", if from_downloads { "downloads" } else { "cache" });
+                    if from_downloads { crate::offline::store().broken(&it.v); } else { self.sh.cache.forget(&it.v); }
                     None
                 }
             }

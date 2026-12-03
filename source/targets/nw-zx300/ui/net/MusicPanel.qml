@@ -6,6 +6,7 @@ import "qrc:/"
 import "NetText.js" as Tn
 import "../common"
 import "../common/ListEdges.js" as Edges
+import "../common/OptionMarks.js" as Marks
 
 // NW-ZX300 port r16: YouTube Music, in Sony's list style (r19: optionally signed in, see SignInView). netplayd reads YouTube
 // Music's own page layout (home, search, albums, playlists, artists) and this page shows it as
@@ -21,6 +22,15 @@ import "../common/ListEdges.js" as Edges
 // r42: a search's results under "Search Result", the search pinned over them (searchField); Home at
 // once from netplayd's cache, then its fresh versions in its place (arrived); the sign-in view made
 // when it first opens.
+// r46 (owner: "add a feature that can offline play, add an option to download music for offline
+// listening"; "Download can be whole album download or single song download. If download as whole
+// album, then make it have album view"): a row's options download its song, or an album's or
+// playlist's songs as that album; an album or playlist page has a row to download it whole. Home's
+// Downloads (netplayd's offline.rs, on the Walkman's storage) lists what is downloading, the albums
+// and playlists (each opening its own page, as the album's: its artwork, title and artist over its
+// songs) and the songs downloaded on their own; they play without the network. Without the network
+// (owner: "add a entry that can access offline music above no internet notice"), Downloads is above
+// NetNoWifi's notice and above a page's "did not answer" (DownloadsEntry).
 Rectangle {
     id: panel
     objectName: "patchmanNetMusic"
@@ -232,6 +242,30 @@ Rectangle {
         return n
     }
     function openSearch() { load("library", "searches", "Search", true) }
+    // r46: the downloads' pages: Downloads, and an album or playlist downloaded ("offline:<id>")
+    readonly property bool offlinePage: !!page && isOffline(page)
+    function isOffline(pg) {
+        return (pg.kind === "library" && pg.arg === "downloads") || (pg.kind === "browse" && String(pg.arg).indexOf("offline:") === 0)
+    }
+    function openDownloads() { if (!offlinePage || page.kind !== "library") openLibrary("downloads", "Downloads") }
+    // an album's or playlist's page (YouTube Music's, or one downloaded): its id, else ""
+    function albumOf(pg) {
+        if (!pg || pg.kind !== "browse") return ""
+        var a = String(pg.arg)
+        if (a.indexOf("offline:") === 0) a = a.substring(8)
+        return /^(MPREb_|VL|PL|OLAK)/.test(a) ? a : ""
+    }
+    function songsOf(pg) {
+        var vs = [], secs = pg && pg.sections || []
+        for (var s = 0; s < secs.length; s++)
+            for (var i = 0; i < (secs[s].items || []).length; i++) if (secs[s].items[i].v) vs.push(secs[s].items[i].v)
+        return vs
+    }
+    // the downloads' pages are read again as the downloads change (a song downloaded or removed)
+    Connections {
+        target: panel.net
+        onOfflineVChanged: if (panel.offlinePage && !panel.page.loading && panel.visible) panel.refreshTop()
+    }
     function openLibrary(which, title) { load("library", which, title) }
     // r41: a shelf's whole list (netplayd's "more" page: the artist's discography), titled as the shelf
     function showAll(si) {
@@ -270,11 +304,16 @@ Rectangle {
             r.push({ type: "account" })
             r.push({ type: "lib", key: "recent", title: "Recently played" })
             r.push({ type: "lib", key: "favorites", title: "Favorites" })
+            r.push({ type: "lib", key: "downloads", title: "Downloads" })     // r46
         }
+        // r46: on Downloads, what downloads now (or why it waits), or how much is here
+        if (page.kind === "library" && page.arg === "downloads") r.push({ type: "dlstate" })
         var searches = page.kind === "library" && page.arg === "searches"
         if (searches) r.push({ type: "newsearch" })
         // (r42: a search's results have the search itself pinned over them: searchField)
         if (page.kind === "browse" && (page.art || page.subtitle)) r.push({ type: "top" })
+        // r46: an album's or playlist's page: download it whole, or how much of it is here
+        if (albumOf(page) && songsOf(page).length) r.push({ type: "dlalbum" })
         var secs = page.sections || []
         for (var s = 0; s < secs.length; s++) {
             if (secs[s].title) r.push({ type: "h", title: secs[s].title })
@@ -299,7 +338,20 @@ Rectangle {
                 opts.push({ label: Tn.t("Play next"), action: "next", icon: "qrc:/ic_option_add_to_playlists.png" })
                 opts.push({ label: Tn.t("Add to queue"), action: "queue", icon: "qrc:/ic_option_add_to_playlists.png" })
             }
-            if (it.v || it.b) opts.push({ label: Tn.t(it.fav ? "Remove from favorites" : "Add to favorites"), action: "fav", icon: "qrc:/ic_option_add_to_bookmark.png" })
+            var kept = String(it.b || "").indexOf("offline:") === 0
+            if ((it.v || it.b) && !kept) opts.push({ label: Tn.t(it.fav ? "Remove from favorites" : "Add to favorites"), action: "fav", icon: "qrc:/ic_option_add_to_bookmark.png" })
+            // r46: a song on its own, or an album or playlist whole (YouTube Music's row, or the
+            // Downloads page's)
+            if (net && typeof net.downloadState === "function") {
+                if (it.v) {
+                    var st = net.downloadState(it.v)
+                    opts.push(st === "" ? { label: Tn.t("Download"), action: "dl", icon: Marks.download }
+                              : { label: Tn.t(st === "done" ? "Remove download" : "Cancel download"), action: "dl-rm", icon: Marks.removeDownload })
+                } else if (playable && it.b) {
+                    opts.push(kept || net.albumDownloaded(it.b) ? { label: Tn.t("Remove download"), action: "dl-rm", icon: Marks.removeDownload }
+                              : { label: Tn.t("Download"), action: "dl", icon: Marks.download })
+                }
+            }
         }
         return opts
     }
@@ -318,12 +370,19 @@ Rectangle {
     function chooseOption(action) {
         var o = optionsFor
         if (!o) return
+        // r46: the album page's download row: the album or playlist removed (its own page goes)
+        if (o.album) {
+            if (action === "dl-rm") { net.removeDownload(o.album); options.close(); if (offlinePage && page.id === o.pageId) back() }
+            return
+        }
         var own = !!page && page.id === o.pageId
         var pg = own ? page : o.page
         var it = pg.sections[o.si].items[o.ii]
         if (action === "next" || action === "queue") net.rowQueue(pg.id, o.si, o.ii, action === "next")
         else if (action === "fav") net.rowFavorite(pg.id, o.si, o.ii)
         else if (action === "forget") net.forgetSearch(it.t)
+        else if (action === "dl") net.rowDownload(pg.id, o.si, o.ii, it)
+        else if (action === "dl-rm") net.removeDownload(it.v || it.b)
         if (!own) {
             if (o.done) o.done(action, it)
             return
@@ -334,7 +393,46 @@ Rectangle {
             replaceItem(o.si, o.ii, onFavorites && it.fav ? null : mark(it, !it.fav))
         } else if (action === "forget") {
             replaceItem(o.si, o.ii, null)
+        } else if (action === "dl-rm" && offlinePage) {
+            // (on the downloads' pages the row goes at once; netplayd's page follows)
+            replaceItem(o.si, o.ii, null)
         }
+    }
+    // r46: the album page's download row tapped: downloaded (or downloading), its Remove download;
+    // else the album or playlist downloaded whole
+    function albumDownload() {
+        var id = albumOf(page)
+        if (!id) return
+        if (offlinePage || net.albumDownloaded(id)) {
+            optionsFor = { album: id, pageId: page.id }
+            options.show(page.title || "", [{ label: Tn.t("Remove download"), action: "dl-rm", icon: Marks.removeDownload }])
+        } else {
+            net.downloadPage(page.id, id, songsOf(page))
+        }
+    }
+    // r46: the Downloads page's first row: what downloads (its title from the page's rows), why
+    // nothing does while songs wait, or how much is here
+    function downloadStatus() {
+        var d = net && net.dl || {}
+        var n = d.n || 0
+        var title = function (v) {
+            var secs = page && page.sections || []
+            for (var s = 0; s < secs.length; s++)
+                for (var i = 0; i < (secs[s].items || []).length; i++) if (secs[s].items[i].v === v) return secs[s].items[i].t
+            return ""
+        }
+        var waiting = n > 1 ? " · " + Tn.t("%1 waiting", n - 1) : ""
+        if (n > 0 && d.v && !d.wait) {
+            var pct = d.len > 0 ? Math.floor(100 * d.got / d.len) + "%" : ""
+            return [Tn.t("Downloading…"), [title(d.v), pct].filter(function (x) { return !!x }).join(" · ") + waiting]
+        }
+        var why = { network: "Waiting for the Internet", busy: "Waiting while a song loads", signin: "Waiting for YouTube's sign-in",
+                    refused: "YouTube asked to wait: going on later", memory: "Waiting for free memory", full: "Not enough free storage",
+                    storage: "The storage is in use by a computer", failed: "Some songs could not be downloaded" }[d.wait]
+        if (n > 0) return [Tn.t(why || "Waiting to download"), Tn.t(n === 1 ? "1 song waiting" : "%1 songs waiting", n)]
+        var have = net ? net.offlineN : 0
+        if (have === 0) return [Tn.t("No downloads yet"), Tn.t("Hold a song or an album, then choose Download.")]
+        return [Tn.t("Downloaded"), Tn.t(have === 1 ? "1 song · %1 MB" : "%1 songs · %2 MB", have === 1 ? net.offlineMb : have, net.offlineMb)]
     }
     function mark(it, fav) { var c = {}; for (var k in it) c[k] = it[k]; c.fav = fav; return c }
     // a changed (or, with null, removed) row of the current page
@@ -461,7 +559,7 @@ Rectangle {
             width: 480
             sourceComponent: modelData.type === "top" ? topRow : modelData.type === "search" || modelData.type === "newsearch" ? searchRow
                 : modelData.type === "account" ? accountRow : modelData.type === "lib" ? libRow : modelData.type === "clearsearch" ? clearRow
-                : modelData.type === "more" ? moreRow : itemRow
+                : modelData.type === "more" ? moreRow : modelData.type === "dlstate" ? dlStateRow : modelData.type === "dlalbum" ? dlAlbumRow : itemRow
             property var row: modelData
         }
     }
@@ -478,6 +576,84 @@ Rectangle {
             onHeld: panel.showOptions(row.si, row.ii)
             options: row.type !== "h" && panel.optionsOf(row.item).length > 0
             onContext: panel.showOptions(row.si, row.ii)
+            // r46: downloaded or waiting (a song; an album or playlist downloaded whole)
+            saved: row.type === "h" || !panel.net || typeof panel.net.downloadState !== "function" ? ""
+                   : row.item.v ? panel.net.downloadState(row.item.v)
+                   : String(row.item.b || "").indexOf("offline:") === 0 || panel.net.albumDownloaded(row.item.b) ? "done" : ""
+        }
+    }
+    // r46: the Downloads page's status (downloadStatus), and an album page's download row
+    Component {
+        id: dlStateRow
+        Item {
+            width: 480
+            height: 85
+            readonly property var lines: panel.downloadStatus()
+            DownloadMark { x: 26; anchors.verticalCenter: parent.verticalCenter; filled: !(panel.net && panel.net.dl && panel.net.dl.n > 0) }
+            SCmnLabel {
+                id: dlTitle
+                objectName: "patchmanNetDownloadsState"
+                x: 104; y: 8; width: 356; height: 36
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: parent.lines[0] + viewstyle.empty_string
+                color: viewstyle.textcolor.L1
+                font.pixelSize: viewstyle.textsize.L
+                font.weight: Font.Light
+            }
+            SCmnLabel {
+                objectName: "patchmanNetDownloadsStateLine"
+                x: 104; anchors.top: dlTitle.bottom; width: 356; height: 32
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: parent.lines[1] + viewstyle.empty_string
+                color: viewstyle.textcolor.L2
+                font.pixelSize: viewstyle.textsize.S
+                font.weight: Font.Light
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
+        }
+    }
+    Component {
+        id: dlAlbumRow
+        Item {
+            width: 480
+            height: 85
+            readonly property string id: panel.albumOf(panel.page)
+            readonly property bool kept: panel.offlinePage || (!!panel.net && panel.net.albumDownloaded(id))
+            readonly property var songs: panel.songsOf(panel.page)
+            readonly property int here: {
+                var n = 0
+                for (var i = 0; i < songs.length; i++) if (panel.net && panel.net.downloadState(songs[i]) === "done") n++
+                return n
+            }
+            Image { anchors.fill: parent; visible: dlAlbumArea.pressed; source: "qrc:/list_full_pressed.png" }
+            DownloadMark { x: 26; anchors.verticalCenter: parent.verticalCenter; filled: !parent.kept || parent.here === parent.songs.length }
+            SCmnLabel {
+                id: dlAlbumTitle
+                objectName: "patchmanNetAlbumDownloadText"
+                x: 104; y: 8; width: 356; height: 36
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: Tn.t(!parent.kept ? (/^MPREb_/.test(parent.id) ? "Download album" : "Download playlist")
+                           : parent.here === parent.songs.length ? "Downloaded" : "Downloading…") + viewstyle.empty_string
+                color: viewstyle.textcolor.L1
+                font.pixelSize: viewstyle.textsize.L
+                font.weight: Font.Light
+            }
+            SCmnLabel {
+                objectName: "patchmanNetAlbumDownloadLine"
+                x: 104; anchors.top: dlAlbumTitle.bottom; width: 356; height: 32
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: (parent.kept ? Tn.t("%1 of %2 songs", parent.here, parent.songs.length)
+                       : Tn.t(parent.songs.length === 1 ? "1 song, to listen without the Internet" : "%1 songs, to listen without the Internet", parent.songs.length)) + viewstyle.empty_string
+                color: viewstyle.textcolor.L2
+                font.pixelSize: viewstyle.textsize.S
+                font.weight: Font.Light
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#333333" }
+            MouseArea { id: dlAlbumArea; objectName: "patchmanNetAlbumDownload"; anchors.fill: parent; onClicked: panel.albumDownload(); onPressed: Edges.press(dlAlbumArea, mouse.y); onPositionChanged: Edges.move(dlAlbumArea, mouse.y); onReleased: Edges.release(dlAlbumArea); onCanceled: Edges.release(dlAlbumArea) }
         }
     }
     Component {
@@ -510,6 +686,12 @@ Rectangle {
                         c.arc(18, 18, 13, Math.PI * 1.15, Math.PI * 2.9, false); c.stroke()
                         c.beginPath(); c.moveTo(18, 11); c.lineTo(18, 18); c.lineTo(23, 22); c.stroke()
                         c.beginPath(); c.moveTo(2, 9); c.lineTo(10, 9); c.lineTo(5, 16); c.closePath(); c.fill()
+                    } else if (key === "downloads") {
+                        // r46: an arrow down into a tray (DownloadMark's)
+                        c.lineJoin = "round"
+                        c.moveTo(17, 3); c.lineTo(17, 21); c.stroke()
+                        c.beginPath(); c.moveTo(9, 13); c.lineTo(17, 21); c.lineTo(25, 13); c.stroke()
+                        c.beginPath(); c.moveTo(4, 22); c.lineTo(4, 30); c.lineTo(30, 30); c.lineTo(30, 22); c.stroke()
                     } else {
                         // a heart: the classic curve (x = 16 sin³t, y = 13 cos t − 5 cos 2t − 2 cos 3t
                         // − cos 4t) as one closed outline (r25's four curves left a stroke down the middle)
@@ -731,6 +913,17 @@ Rectangle {
         opacity: levelHeld.opacity
     }
 
+    // r46 (owner: "when Internet is not available, add a entry that can access offline music above
+    // no internet notice"): Downloads at the top of a page that did not come (its message under it)
+    DownloadsEntry {
+        objectName: "patchmanNetDownloadsOnError"
+        anchors.top: searchField.bottom
+        opacity: levelHeld.opacity
+        visible: !panel.nowAlone && !panel.showSignIn && !!panel.page && !!panel.page.error && !panel.offlinePage
+        songs: panel.net ? panel.net.offlineN : 0
+        mb: panel.net ? panel.net.offlineMb : 0
+        onTapped: panel.openDownloads()
+    }
     // loading, empty and error states
     Column {
         objectName: "patchmanNetMusicStatus"
@@ -827,7 +1020,14 @@ Rectangle {
     // that failed meanwhile is read again once Wi-Fi is back
     NetNoWifi {
         id: noWifi
-        visible: shown && !panel.nowAlone   // r41
+        // r41; r46: not over the downloads' pages (they play without the network), nor over the
+        // bar of what plays (Now Playing from there)
+        visible: shown && !panel.nowAlone && !panel.offlinePage
+        downloads: true
+        downloadsSongs: panel.net ? panel.net.offlineN : 0
+        downloadsMb: panel.net ? panel.net.offlineMb : 0
+        onOpenDownloads: panel.openDownloads()
+        bottomInset: nowBar.visible ? nowBar.height : 0
         onOpenWifi: panel.openWifi()
         // (r42: or one shown from netplayd's cache whose fresh version failed: stale)
         onConnectedAgain: if (panel.page && (panel.page.error || panel.page.stale)) panel.reload()

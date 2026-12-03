@@ -455,9 +455,9 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   lyrics as YouTube Music has them, with where they come from (such as Musixmatch). Now Playing
   turns into it: the artwork moves to the top left with the song's title and artist beside it and
   the play button at the right, and the lyrics fill the rest. Back, or a tap on the artwork or the
-  title, turns it back.
-  - **Timed lyrics**: when YouTube has the song's lines timed, the line being sung is bold, larger
-    and white, in the middle; each next line grows into it as the words scroll with the song. Tap
+  title, turns it back. The level meter or spectrum analyzer steps aside while it moves.
+  - **Timed lyrics**: when YouTube has the song's lines timed, the line being sung is bold, much
+    larger (the size of the song's title) and white, in the middle; each next line grows into it as the words scroll with the song. Tap
     a line to play from it. Scroll the words yourself and they follow the song again about 4
     seconds after you stop.
   - **No lyrics**: Lyrics is greyed out for a song that has none (netplayd looks this up once as
@@ -527,6 +527,31 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
 - While the network player has the output, Sony's own meter screens (the digital and analog level
   meters, the spectrum) do not start Sony's analyzer: they cannot be seen then, and they cost the
   sound service and the app (Patchman's hook in Sony's app holds their calls back).
+
+### Downloads for offline listening (r46)
+
+- **Download** a song, or an album or playlist whole: hold its row (or tap its three dots) and
+  choose **Download**. An album's or playlist's page has a **Download album** / **Download
+  playlist** row under its header. On Now Playing, **Options** has **Download** for the song
+  playing.
+- **Downloads** on YouTube Music's Home lists them: at the top what is downloading (the song and how
+  far) or why it waits; then the songs waiting, the **Albums** (an album or playlist downloaded
+  whole opens its own page, as an album's: its artwork, title and artist over its songs, with how
+  many are here) and the **Songs** downloaded on their own. A small download mark under a song's
+  title anywhere in YouTube Music shows it is downloaded (dimmed while it waits).
+- Downloaded songs play from the Walkman's storage: no network and nothing asked of YouTube, with
+  their artwork. **Without the Internet**, **Downloads** is at the top of the "Wi-Fi" notice and of
+  a page that did not come, so they can still be reached and played.
+- **Remove download** (or **Cancel download** while one waits) in the same options takes it away;
+  removing an album takes its songs that were not also downloaded on their own or in another album.
+- One song downloads at a time, about 1 MB/s, and only while nothing else needs the network: not
+  while a song loads or is being fetched for playback, not while YouTube refuses the sign-in or asks
+  to wait (15 minutes after its bot check), and never filling the storage (512 MB stay free). A
+  download interrupted goes on from where it stopped. A song already fetched for playback is copied,
+  not downloaded again.
+- They are kept in `/contents/.nextman-offline` on the internal storage (a hidden folder Sony's
+  library does not list), and stay until removed. While a computer has the storage (USB mass
+  storage), they cannot be played or downloaded.
 
 ### Signing in to YouTube (r19)
 

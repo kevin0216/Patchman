@@ -14,6 +14,9 @@ Item {
     property string kind: ""         // song, video, album, playlist, artist, …
     property bool header: false
     property bool playing: false     // the row of what is playing now
+    // r46: downloaded ("done": the download mark before the line under the title) or waiting to be
+    // ("wait": the mark dimmed); made only for such rows (most rows have none)
+    property string saved: ""
     signal tapped()
     signal held()      // r24: press and hold opens the row's options
     // r39: rows with options show Sony's context button at the right (as Sony's own lists,
@@ -85,11 +88,18 @@ Item {
         font.pixelSize: viewstyle.textsize.L
         font.weight: row.playing ? Font.Normal : Font.Light
     }
+    Loader {
+        objectName: "patchmanNetRowSaved"
+        active: !row.header && row.saved !== ""
+        x: 104
+        y: row.subtitle.length ? titleLabel.y + titleLabel.height + 7 : row.height - 26
+        sourceComponent: DownloadMark { size: 18; color: viewstyle.textcolor.L2; filled: row.saved === "done" }
+    }
     SCmnLabel {
         visible: !row.header && row.subtitle.length > 0
-        x: 104
+        x: row.saved !== "" ? 128 : 104
         anchors.top: titleLabel.bottom
-        width: row.options ? 292 : 340
+        width: (row.options ? 292 : 340) - (x - 104)
         height: 32
         text: row.subtitle
         elide: Text.ElideRight

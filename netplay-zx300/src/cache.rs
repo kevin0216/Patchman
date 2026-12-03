@@ -592,10 +592,17 @@ fn prefetch_moment(sh: &crate::player::Shared) -> Option<(String, Vec<String>)> 
     }
     let q = sh.queue.lock().unwrap();
     let cur = q.get(idx).filter(|it| it.src == "yt").map(|it| it.v.clone())?;
-    if !sh.cache.is_complete(&cur) {
+    // r46: a downloaded song (offline.rs) plays from its file too
+    if !sh.cache.is_complete(&cur) && !crate::offline::store().has(&cur) {
         return None;   // the song playing still downloads (or is not kept): nothing in parallel
     }
-    Some((cur, ahead(&q, idx, repeat == 2, AHEAD)))
+    // r46: nor while a download fetches (one download at a time over the Walkman's radio), and not
+    // the songs downloaded
+    if crate::offline::store().fetching() {
+        return None;
+    }
+    let targets = ahead(&q, idx, repeat == 2, AHEAD).into_iter().filter(|k| !crate::offline::store().has(k)).collect();
+    Some((cur, targets))
 }
 
 fn prefetch_loop(yt: Arc<crate::yt::Client>, sh: Arc<crate::player::Shared>) {

@@ -429,8 +429,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "348dd6d113fab423c9e6c83b7e1c83f34f6fe3b1868d0bc57f04c33dbda5e6be",
-  "bundle_size": 20650458,
+  "bundle_sha256": "09c4ae4ab92a083750ff04f36476d18e25a879aa38193e8e92098a2f21700f82",
+  "bundle_size": 20705992,
   "new_members": [
     {
       "name": "list-search",
@@ -641,14 +641,14 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "13af39909cc72a07ff065266723476dfa354102d343a896235b23377f14d18ab"
+      "sha256": "5a6f81b7acd43ee5de102e3b2799e0d0c9dd9a0c1d16a9302de331548fea134e"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "130dbbe5703570723ff10a718f6dcc463e5af1623630d2604c45334038f5bdb7"
+      "sha256": "2799591839b9211c07568ea4300ddbd6ba4749b558aaef0d0072ca32b783c564"
     },
     {
       "name": "net-home",
@@ -669,7 +669,7 @@
       "source": "targets/nw-zx300/ui/net/NetRow.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetRow.qml",
-      "sha256": "6c160344c34cbed57d8de8e87157269ecbcdcf0447e017cbc047e5a74c528cf8"
+      "sha256": "ffb96d022c3e8aa70675ec1a22948cb1aaf722911fde1020fa37f58a520df346"
     },
     {
       "name": "net-nowbar",
@@ -683,14 +683,14 @@
       "source": "targets/nw-zx300/ui/net/NowPlaying.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowPlaying.qml",
-      "sha256": "5cbb4695aacb9023c94ef198e0c9604a735004f825f532e110f1676289a72819"
+      "sha256": "3a2b496121ee8605ef356f2de1edfa1b09d4bad61fd4f7c26033e5a51401e55a"
     },
     {
       "name": "net-music",
       "source": "targets/nw-zx300/ui/net/MusicPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/MusicPanel.qml",
-      "sha256": "b236b993099881b11244a1c20fedbf289cb8649808210ac587777905ccc7d2ca"
+      "sha256": "0ea2a900faf78e56fd60e98506943f45cef124b6d2a9317c0d25b9f52244387d"
     },
     {
       "name": "net-receiver",
@@ -865,7 +865,7 @@
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "541aeb037172b26e4054a6527d4e8400838a3e8a4739cf778e3cf6f67edce8fd"
+      "sha256": "472ca81842113fcf49e4a7b49c353ef8c1b952a560f4083f38630466dc532ab2"
     },
     {
       "name": "net-swipe",
@@ -914,7 +914,7 @@
       "source": "targets/nw-zx300/ui/net/NetNoWifi.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetNoWifi.qml",
-      "sha256": "74332c4b39e74cbf9c421f5ed4063ec1415251c48d01bca727afbdb81bb1d854"
+      "sha256": "ecef46971cf4253389ee66d98f8a0db3336041b33c99bb5792ab242fc89d428c"
     },
     {
       "name": "net-shuffle",
@@ -1097,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "46cc401fa996e54bd5e75ec4bf3926524a8951bf09a4cf10d1df57b50c2c32b3"
+      "sha256": "d8a02965b263a65454004148d3b6961521e7fb0f82c6633122669f14e88f37f6"
     },
     {
       "name": "info-art",
@@ -1413,7 +1413,7 @@
       "source": "targets/nw-zx300/ui/common/OptionMarks.js",
       "mode": "644",
       "destination": "$ROOT/ui/common/OptionMarks.js",
-      "sha256": "03506ab758cd719cdf8fb9e7e399ce9fa6af17edcf895ba6be1bd8c12ad33f44"
+      "sha256": "f905b6b570968803c49f7e38110f3e31657d8af4f0fa1763f417429ed8857bbf"
     },
     {
       "name": "choice-row",
@@ -1441,7 +1441,21 @@
       "source": "targets/nw-zx300/ui/net/LyricsView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LyricsView.qml",
-      "sha256": "bd8a3f41ba9111fd2a6e7e8392a32ece96005ff6d8531965df10c44df5d9d212"
+      "sha256": "1f64ec967dd8d16bc895d5d459b87f45fb24164da088517d6e3207cd1c9c4882"
+    },
+    {
+      "name": "net-downloads-entry",
+      "source": "targets/nw-zx300/ui/net/DownloadsEntry.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/DownloadsEntry.qml",
+      "sha256": "2f05521c21bc2feea71c58c081f72ff7ae6cdfc16ac13d539ad4822f3b30a234"
+    },
+    {
+      "name": "net-download-mark",
+      "source": "targets/nw-zx300/ui/net/DownloadMark.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/net/DownloadMark.qml",
+      "sha256": "6b4eb44a0ae566ed12d71c5a4fc6d507755d09d66825f3916143e2ec9d04de00"
     }
   ]
 }

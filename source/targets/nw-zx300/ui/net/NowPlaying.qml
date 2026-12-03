@@ -25,7 +25,8 @@ import "../common/OptionMarks.js" as Marks
 // (Now Playing) to 1 (Lyrics) in 380 ms and back on Back: the artwork shrinks into the top left
 // corner (72 px), the play button flies to the top right, the title and artist slide up and fade
 // as the header's (the song's title and artist beside the artwork) fade in, the seek bar and the
-// other buttons fade and sink, and the lyrics rise into the rest of the screen. A tap on the
+// other buttons fade and sink, and the lyrics rise into the rest of the screen. The level meter and
+// the spectrum analyzer are gone during the slide (they cost frames on the Walkman). A tap on the
 // header's artwork or words goes back too. (owner: "if lyrics is not available for this song,
 // disable the lyrics button, if lyrics UI is active, then close it up"): netplayd says whether the
 // song has lyrics (state.json lyricsNow, looked up as each song plays); Lyrics is Sony's disabled
@@ -85,6 +86,10 @@ Rectangle {
     // (what fades out fades in the first part of the slide, what fades in in the last)
     readonly property real fadeOut: Math.max(0, 1 - lp * 1.6)
     readonly property real fadeIn: Math.max(0, lp * 1.6 - 0.6)
+    // r45 (owner: "when lyrics animation played, stop spectrum or digital meter when transitioning"):
+    // the level meter and the spectrum analyzer go at once as Lyrics starts opening (nothing of
+    // theirs read or drawn during the slide), and fade back in (150 ms) once Now Playing is back
+    readonly property bool instruments: lp === 0
     // r45 (owner): whether the song has lyrics; Lyrics closes when it turns out to have none
     readonly property bool lyricsAvailable: (!net || net.lyricsNow !== "no") && !lyrics.none
     onLyricsAvailableChanged: if (!lyricsAvailable && lyrics.open) lyrics.open = false
@@ -234,8 +239,9 @@ Rectangle {
     DigitalMeter {
         y: 8
         net: np.net
-        visible: !!np.net && np.meterShown && np.lp < 1
-        opacity: np.fadeOut
+        visible: !!np.net && np.meterShown && np.instruments
+        opacity: np.instruments ? 1 : 0
+        Behavior on opacity { enabled: !lyrics.open; NumberAnimation { duration: 150 } }   // (only back)
     }
     // r41: Sony's spectrum analyzer in the artwork's place
     SpectrumView {
@@ -244,8 +250,9 @@ Rectangle {
         y: jacketSlot.y
         room: jacketSlot.height
         net: np.net
-        visible: !!np.net && np.spectrumShown && np.lp < 1
-        opacity: np.fadeOut
+        visible: !!np.net && np.spectrumShown && np.instruments
+        opacity: np.instruments ? 1 : 0
+        Behavior on opacity { enabled: !lyrics.open; NumberAnimation { duration: 150 } }   // (only back)
         frozen: np.moving
     }
     // r41: something here moving or over the spectrum: Up next or Favorites (coming, over it, going;
@@ -678,6 +685,11 @@ Rectangle {
               icon: "qrc:/ic_option_select_player_style.png" },
             { label: Tn.t("Settings"), action: "settings", icon: "qrc:/ic_option_settings.png" }
         ]
+        // r46 (owner: downloads for offline listening): the song playing downloaded, or removed
+        var dl = net.downloadNowState
+        if (dl !== "-")
+            rows.splice(2, 0, dl === "" ? { label: Tn.t("Download"), action: "dl-now", icon: Marks.download }
+                                        : { label: Tn.t(dl === "done" ? "Remove download" : "Cancel download"), action: "dl-rm-now", icon: Marks.removeDownload })
         if (openSonyMenu(rows)) return
         playerMenu = true
         playerOptions.show(Tn.t("Options"), rows)
@@ -710,6 +722,8 @@ Rectangle {
         else if (action.indexOf("display-") === 0) np.net.setDisplay(action.substring(8))
         else if (action === "sound") np.soundSettings()
         else if (action === "settings") np.systemSettings()
+        else if (action === "dl-now") np.net.downloadNow()
+        else if (action === "dl-rm-now") np.net.removeDownloadNow()
     }
     // r39: Sony has no sound icon for its option menu: equalizer sliders, drawn as Sony's option icons
     // are (white, 66 x 88), as Patchman's own "Go to" row has its own
@@ -765,7 +779,7 @@ Rectangle {
         anchors.fill: parent
         z: 40
         onChosen: {
-            if (action === "display" || action.indexOf("display-") === 0 || action === "sound" || action === "settings") np.playerOption(action)
+            if (action === "display" || action.indexOf("display-") === 0 || action === "sound" || action === "settings" || action === "dl-now" || action === "dl-rm-now") np.playerOption(action)
             else if (action.indexOf("q-") === 0) {
                 queue.choose(np.queueRow, np.queueItem, action.substring(2))
                 if (action === "q-fav") favorites.refresh()

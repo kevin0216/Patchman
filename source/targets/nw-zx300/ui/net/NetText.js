@@ -141,7 +141,35 @@ var T = {
     "This song can't be played: its format is not supported.": ["無法播放這首歌曲：不支援此音訊格式。", "この曲は再生できません：この形式には対応していません。"],
     "This song can't be played: it is DRM-protected.": ["無法播放這首歌曲：此歌曲受 DRM 保護。", "この曲は再生できません：DRM で保護されています。"],
     "Can't play DRM-protected audio": ["無法播放受 DRM 保護的音訊", "DRM で保護された音声は再生できません"],
-    "Can't play %1 audio": ["無法播放 %1 音訊", "%1 の音声は再生できません"]
+    "Can't play %1 audio": ["無法播放 %1 音訊", "%1 の音声は再生できません"],
+    // r46: downloads for offline listening (YouTube Music's app: 下載/ダウンロード, 已下載/ダウンロード済み)
+    "Downloads": ["下載項目", "ダウンロード"],
+    "Download": ["下載", "ダウンロード"],
+    "Download album": ["下載專輯", "アルバムをダウンロード"],
+    "Download playlist": ["下載播放清單", "プレイリストをダウンロード"],
+    "Remove download": ["移除下載項目", "ダウンロードを削除"],
+    "Cancel download": ["取消下載", "ダウンロードをキャンセル"],
+    "Downloaded": ["已下載", "ダウンロード済み"],
+    "Downloading…": ["正在下載…", "ダウンロード中…"],
+    "Waiting to download": ["等待下載", "ダウンロード待ち"],
+    "No downloads yet": ["尚未下載任何歌曲", "ダウンロードした曲はありません"],
+    "Hold a song or an album, then choose Download.": ["按住歌曲或專輯，再選擇「下載」。", "曲やアルバムを長押しして「ダウンロード」を選びます。"],
+    "1 song · %1 MB": ["1 首歌曲 · %1 MB", "1 曲 · %1 MB"],
+    "%1 songs · %2 MB": ["%1 首歌曲 · %2 MB", "%1 曲 · %2 MB"],
+    "%1 of %2 songs": ["%1/%2 首歌曲", "%1/%2 曲"],
+    "1 song, to listen without the Internet": ["1 首歌曲，不需網路即可聆聽", "1 曲、インターネットなしで聴けます"],
+    "%1 songs, to listen without the Internet": ["%1 首歌曲，不需網路即可聆聽", "%1 曲、インターネットなしで聴けます"],
+    "1 song waiting": ["1 首歌曲等待中", "1 曲が待機中"],
+    "%1 songs waiting": ["%1 首歌曲等待中", "%1 曲が待機中"],
+    "%1 waiting": ["%1 首等待中", "%1 曲待機中"],
+    "Waiting for the Internet": ["等待網際網路連線", "インターネット接続を待っています"],
+    "Waiting while a song loads": ["歌曲載入時暫停", "曲の読み込み中は待機します"],
+    "Waiting for YouTube's sign-in": ["等待 YouTube 登入", "YouTube のサインインを待っています"],
+    "YouTube asked to wait: going on later": ["YouTube 要求稍候：稍後繼續", "YouTube の要求で待機中：後で再開します"],
+    "Waiting for free memory": ["等待可用記憶體", "空きメモリを待っています"],
+    "Not enough free storage": ["儲存空間不足", "ストレージの空きが足りません"],
+    "The storage is in use by a computer": ["儲存空間正由電腦使用中", "ストレージはコンピューターで使用中です"],
+    "Some songs could not be downloaded": ["部分歌曲無法下載", "一部の曲をダウンロードできませんでした"]
 }
 
 // t("English", args...): the player's own text
