@@ -4774,6 +4774,26 @@ Item {
             tryVerify(function () { return net.downloadNowState === "-" }, 4000)
             p.showPlayerOptions()
             compare(labels(menu.options), "Sound settings, Change Playback Screen, Settings")
+            menu.close()
+            // r47 (owner: "autoplay option should be disabled when network unavailable"): Up next's
+            // Autoplay greyed out and off without the network, saying why; a tap does nothing, and
+            // the choice is kept for when the network is back
+            put("state.json", offlineState({ st: "playing", src: "yt", dlNow: "", net: false }))
+            tryVerify(function () { return !net.online }, 4000)
+            findChild(p, "patchmanNetUpNext").clicked()
+            verify(findChild(p, "patchmanNetQueue").open)
+            var auto = findChild(p, "patchmanNetAutoplay")
+            verify(!auto.enabled)
+            verify(!auto.checked)
+            compare(auto.description, "Off without the Internet")
+            auto.clicked()
+            wait(300)
+            verify(net.autoplay, "the choice is kept")
+            verify(!sent("autoplay\noff\n") && !sent("autoplay\non\n"))
+            put("state.json", offlineState({ st: "playing", src: "yt", dlNow: "", net: true }))
+            tryVerify(function () { return auto.enabled }, 4000)
+            verify(auto.checked)
+            compare(auto.description, "Similar songs play when\nthe queue ends")
         }
     }
 }

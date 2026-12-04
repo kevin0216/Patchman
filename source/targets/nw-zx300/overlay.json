@@ -429,8 +429,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "09c4ae4ab92a083750ff04f36476d18e25a879aa38193e8e92098a2f21700f82",
-  "bundle_size": 20705992,
+  "bundle_sha256": "b561fc597b0c21f8ad2cb42977b1de1ede852a302ad966da38e5e8daecdc2603",
+  "bundle_size": 20716596,
   "new_members": [
     {
       "name": "list-search",
@@ -641,7 +641,7 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "5a6f81b7acd43ee5de102e3b2799e0d0c9dd9a0c1d16a9302de331548fea134e"
+      "sha256": "5dd28741167a2f518132aa1b8fa0a4ac4c4e41d01e2f0e566f70895a4c0d80fc"
     },
     {
       "name": "net-state",
@@ -767,7 +767,7 @@
       "source": "targets/nw-zx300/ui/net/QueueView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/QueueView.qml",
-      "sha256": "bd48ae2194bee0546ce228c95433358345b6cae61b742a6545f3c02c3453041b"
+      "sha256": "ea9a6d5b78602d828f96391e86861f11b74a74da4d4dfc1d3b6d6f2b8706d3f9"
     },
     {
       "name": "sstrack",
@@ -865,7 +865,7 @@
       "source": "targets/nw-zx300/ui/net/NetText.js",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetText.js",
-      "sha256": "472ca81842113fcf49e4a7b49c353ef8c1b952a560f4083f38630466dc532ab2"
+      "sha256": "10ccba5c099eb25afee837ab5ba09fc816eabfb6d219b1de7f912e560920578f"
     },
     {
       "name": "net-swipe",
@@ -1097,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "d8a02965b263a65454004148d3b6961521e7fb0f82c6633122669f14e88f37f6"
+      "sha256": "0cb590fc8efca4661e25651a8d4172c5d6b1f14ee9e8027eaeec67ce76e41360"
     },
     {
       "name": "info-art",
@@ -1413,7 +1413,7 @@
       "source": "targets/nw-zx300/ui/common/OptionMarks.js",
       "mode": "644",
       "destination": "$ROOT/ui/common/OptionMarks.js",
-      "sha256": "f905b6b570968803c49f7e38110f3e31657d8af4f0fa1763f417429ed8857bbf"
+      "sha256": "5b7bf4a9ee77379cb89677f9155db2fdb7d87c17777f727577bf09f2174b94fb"
     },
     {
       "name": "choice-row",

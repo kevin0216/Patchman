@@ -116,7 +116,9 @@ CARD_LARGE = minus(rounded(6, 11, 106, 81, 10),
                    wave(28.5, 46, 15.8 * K, 2.4 * K, 45))
 
 
-# r46: the option menu's download marks (66 x 88), strokes 4 px as Sony's option icons' lines
+# r46: the option menu's download marks (66 x 88). (owner, 2026-12-04: "Download icon is a little too
+# big in popup menus": first drawn 40 x 42 px; now in the box of the other option icons, the
+# equalizer and radio marks, about 30 x 28 px around x 33, y 43, with 3.5 px strokes)
 def segment(x0, y0, x1, y1, w):
     def inside(x, y):
         dx, dy = x1 - x0, y1 - y0
@@ -127,9 +129,10 @@ def segment(x0, y0, x1, y1, w):
     return inside
 
 
-TRAY = union(segment(15, 50, 15, 62, 4), segment(15, 62, 51, 62, 4), segment(51, 62, 51, 50, 4))
-DOWNLOAD = union(TRAY, segment(33, 24, 33, 52, 4), segment(22, 41, 33, 52, 4), segment(44, 41, 33, 52, 4))
-REMOVE = union(TRAY, segment(23, 28, 43, 48, 4), segment(43, 28, 23, 48, 4))
+S = 3.5
+TRAY = union(segment(19, 48, 19, 56, S), segment(19, 56, 47, 56, S), segment(47, 56, 47, 48, S))
+DOWNLOAD = union(TRAY, segment(33, 31, 33, 50, S), segment(26, 43, 33, 50, S), segment(40, 43, 33, 50, S))
+REMOVE = union(TRAY, segment(27, 32, 39, 44, S), segment(39, 32, 27, 44, S))
 
 
 def option_marks():

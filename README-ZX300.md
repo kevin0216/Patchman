@@ -540,7 +540,9 @@ Home, Search, albums, playlists and artists as Sony's lists: a label per section
   many are here) and the **Songs** downloaded on their own. A small download mark under a song's
   title anywhere in YouTube Music shows it is downloaded (dimmed while it waits).
 - Downloaded songs play from the Walkman's storage: no network and nothing asked of YouTube, with
-  their artwork. **Without the Internet**, **Downloads** is at the top of the "Wi-Fi" notice and of
+  their artwork and (r47) their lyrics, timed when YouTube has them so: each download keeps the
+  song's lyrics, and Lyrics opens from them without the Internet. Without the Internet, Lyrics is
+  greyed out for a song whose lyrics are not kept. **Without the Internet**, **Downloads** is at the top of the "Wi-Fi" notice and of
   a page that did not come, so they can still be reached and played.
 - **Remove download** (or **Cancel download** while one waits) in the same options takes it away;
   removing an album takes its songs that were not also downloaded on their own or in another album.
@@ -935,6 +937,10 @@ to it. Moving between access points of the same network is not a change and does
     downloading. It needs no setting: a song is kept only while the storage keeps 512 MB free
     (otherwise it just plays from the network). A new queue clears the old songs.
   - Turning Autoplay off removes its suggested songs at once; turning it on adds suggestions at once.
+  - (r47) Without the Internet, Autoplay is greyed out in Up next ("Off without the Internet") and
+    rests: no suggestions are asked for, and the queue ends before suggested songs that cannot play
+    offline (they stay in Up next). Your choice is kept, and suggestions follow again once the
+    network is back.
   - Fewer "short of memory" refusals: a song waits for memory instead of failing, and the player no
     longer grows over a long session (Qt 5.3 kept every failed file read; the readers now reuse one
     request each).

@@ -566,6 +566,10 @@ impl Engine {
     /// it added after the current one go at once (the current one plays on; those played stay)
     fn autoplay(&mut self, on: bool) {
         if on {
+            // (r47: without the network, once it is back: end_early)
+            if !crate::net::up() {
+                return;
+            }
             if let Some(last) = self.autoplay_after() {
                 self.suggest_after(last);
             }
@@ -596,11 +600,14 @@ impl Engine {
     /// r42: the queue's last song started: the songs to follow it (Autoplay's, or a radio's more)
     /// asked for now, on a thread, rather than when it ends (the song after it can then be fetched
     /// ahead, and Up next shows them meanwhile); at its end only if they did not come
+    /// r47 (owner: "autoplay option should be disabled when network unavailable (function should also
+    /// disable temporary under disconnect of network)"): nothing asked while the network is down; the
+    /// playback loop calls this every 2 s, so it is asked once the network is back
     fn end_early(&mut self) {
         let repeat = self.sh.repeat.load(std::sync::atomic::Ordering::SeqCst);
         let autoplay = self.sh.autoplay.load(std::sync::atomic::Ordering::SeqCst);
         let (n, last) = { let q = self.sh.queue.lock().unwrap(); (q.len(), q.last().filter(|q| q.src == "yt").map(|q| q.v.clone()).unwrap_or_default()) };
-        if self.idx + 1 >= n && (self.radio || autoplay) && repeat == 0 && !last.is_empty() && last != self.ended_after {
+        if self.idx + 1 >= n && (self.radio || autoplay) && repeat == 0 && !last.is_empty() && last != self.ended_after && crate::net::up() {
             self.ended_after = last.clone();
             self.suggest_after(last);
         }
@@ -725,6 +732,12 @@ impl Engine {
             if i >= n {
                 break;
             }
+            // r47: Autoplay is off while the network is down: the queue ends before its songs that
+            // cannot play without it (neither downloaded nor kept whole); they stay in Up next
+            if self.offline_auto(i, crate::net::up()) {
+                eprintln!("[netplayd] track {}: Autoplay's, without the network: the queue ends here", i + 1);
+                break;
+            }
             self.idx = i;
             let flow = self.play_one(i);
             // r39: Up next may have moved the current song meanwhile (a song before it moved or removed)
@@ -760,6 +773,16 @@ impl Engine {
             o.finish();
         }
         self.set(|s| { s.st = "stopped".into(); s.pos = 0.0; s.msg.clear(); });
+    }
+
+    /// r47: the song at `i` is Autoplay's and cannot play now: the network is down (`online` false)
+    /// and it is neither downloaded (offline.rs) nor kept whole in the cache
+    fn offline_auto(&self, i: usize, online: bool) -> bool {
+        let it = match self.sh.queue.lock().unwrap().get(i) {
+            Some(it) if it.auto && it.src == "yt" => it.v.clone(),
+            _ => return false,
+        };
+        !online && !crate::offline::store().has(&it) && !self.sh.cache.is_complete(&it)
     }
 
     /// The stream's address, its headers, its length, the entry with what the stream says filled in,
@@ -1039,6 +1062,7 @@ impl Engine {
         let mut block = Vec::with_capacity(8192);
         let mut pcm = Vec::with_capacity(16384);
         let mut last_pub = Instant::now();
+        let mut pubs = 0u32;
         loop {
             // commands first
             loop {
@@ -1204,6 +1228,11 @@ impl Engine {
                 let pos = base + frames as f64 / tr.rate as f64;
                 self.set(|s| s.pos = pos);
                 last_pub = Instant::now();
+                // r47: the last song's followers, asked once the network is back (end_early)
+                pubs = pubs.wrapping_add(1);
+                if pubs % 8 == 0 {
+                    self.end_early();
+                }
             }
         }
     }
@@ -1985,6 +2014,17 @@ mod autoplay_tests {
 
     fn keys(e: &Engine) -> String {
         e.sh.queue.lock().unwrap().iter().map(|q| q.v.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// r47 (owner: Autoplay "disable temporary under disconnect of network"): without the network the
+    /// queue ends before Autoplay's songs (the owner's play on); with it, they play
+    #[test]
+    fn without_the_network_the_queue_ends_before_its_songs() {
+        let e = engine(vec![song("a", false), song("b", false), song("c1", true), song("c2", true)], 0);
+        assert!(!e.offline_auto(1, false), "the owner's song");
+        assert!(e.offline_auto(2, false), "Autoplay's, nothing here");
+        assert!(!e.offline_auto(2, true), "with the network");
+        assert!(!e.offline_auto(9, false), "past the end");
     }
 
     #[test]

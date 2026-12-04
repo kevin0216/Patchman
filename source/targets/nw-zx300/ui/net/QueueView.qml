@@ -152,6 +152,7 @@ Rectangle {
     // takes the list away too, a tap is the checkbox's
     // (r42: the queue's songs are kept on the Walkman without a switch, as far as there is room:
     // netplayd's cache.rs; the first r42 builds had one under Autoplay)
+    readonly property bool autoplayOffline: !!view.net && !view.net.online
     Item {
         id: autoplayBar
         anchors.top: title.bottom
@@ -163,14 +164,19 @@ Rectangle {
             objectName: "patchmanNetAutoplay"
             title: Tn.t("Autoplay") + viewstyle.empty_string
             // Sony's rows do not wrap: the line break is the text's own (as DSEE's row does)
-            description: Tn.t("Similar songs play when\nthe queue ends") + viewstyle.empty_string
-            checked: !!view.net && view.net.autoplay
-            onClicked: view.net.setAutoplay(!view.net.autoplay)
+            // r47 (owner: "autoplay option should be disabled when network unavailable (function
+            // should also disable temporary under disconnect of network)"): Sony's disabled row
+            // (its text in L3) while netplayd has no network, saying why; netplayd's Autoplay rests
+            // meanwhile (player.rs end_early, offline_auto) and the choice is kept
+            description: Tn.t(view.autoplayOffline ? "Off without the Internet" : "Similar songs play when\nthe queue ends") + viewstyle.empty_string
+            enabled: !view.autoplayOffline
+            checked: !!view.net && view.net.autoplay && !view.autoplayOffline
+            onClicked: if (enabled) view.net.setAutoplay(!view.net.autoplay)
         }
         SwipeArea {
             width: parent.width
             height: autoplayRow.height
-            onTapped: autoplayRow.clicked()
+            onTapped: if (autoplayRow.enabled) autoplayRow.clicked()
             onSwipingChanged: view.tracking = swiping
             onDxChanged: view.dragX = swiping ? dx : 0
             onSwiped: if (direction < 0) view.open = false

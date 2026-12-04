@@ -429,6 +429,19 @@ where
     }))
 }
 
+/// r47: whether the song playing has lyrics (state.json's lyricsNow): as kept with its download
+/// (`kept`), else as looked up (`looked`); without the network, a song whose lyrics are neither kept
+/// nor already here has none to show ("no": Lyrics greyed out)
+fn lyrics_now(kept: &'static str, looked: &'static str, song: &str, online: bool) -> &'static str {
+    if !kept.is_empty() {
+        kept
+    } else if looked == "yes" || online || song.is_empty() {
+        looked
+    } else {
+        "no"
+    }
+}
+
 /// r45: lyrics.json's text: ask `id`, song `v`, state `st`, and the lyrics when "ok"
 fn lyrics_json(id: &str, v: &str, st: &str, got: Option<&yt::Lyrics>) -> String {
     let mut j = json!({ "id": id, "v": v, "st": st });
@@ -794,6 +807,12 @@ impl Daemon {
                 let song = v.clone();
                 // r45: the page looked up while the song plays, if it has been
                 let known = self.lyrics.lock().unwrap().page_of(&v);
+                // r47 (owner: "download also save timed-lyrics if available"): a downloaded song's
+                // lyrics kept with it (offline.rs): from the file, nothing asked
+                if let Some(saved) = crate::offline::store().lyrics_of(&v) {
+                    ask_lyrics(PathBuf::from(ui_dir()), self.lyrics.clone(), id, v, self.yt.hl(), move |_| Ok(saved));
+                    return;
+                }
                 // (r43: each request asked again once if the network changed meanwhile, net.rs)
                 ask_lyrics(PathBuf::from(ui_dir()), self.lyrics.clone(), id, v, self.yt.hl(), move |newest| {
                     let page = match known {
@@ -1101,11 +1120,13 @@ impl Daemon {
         // r45 (owner: Lyrics disabled for a song without): its lyrics page looked up once it plays
         // (not while it loads: its stream comes first)
         let song = if st.src == "yt" { cur.as_str() } else { "" };
-        if st.st == "playing" && crate::net::up() {
+        // r47: a downloaded song's lyrics are known from its download (offline.rs): nothing looked up
+        let kept = crate::offline::store().lyrics_known(song);
+        if st.st == "playing" && crate::net::up() && kept.is_empty() {
             let (yt, vid) = (self.yt.clone(), song.to_string());
             look_up_lyrics(&self.lyrics, song, move || crate::net::retry("lyrics", || yt.lyrics_page(&vid)));
         }
-        v["lyricsNow"] = json!(self.lyrics.lock().unwrap().now(song));
+        v["lyricsNow"] = json!(lyrics_now(kept, self.lyrics.lock().unwrap().now(song), song, crate::net::up()));
         // r46 (owner: downloads for offline listening, offline.rs): the downloads' list version
         // (offline.json), how many and how large, and what downloads now
         let off = crate::offline::store();
@@ -1771,6 +1792,23 @@ mod lyrics_tests {
         ask(&d, &k, "t3", "vidU", "en", |_| Ok(Some(words("Untimed")))).unwrap().join().unwrap();
         assert!(read(&d).get("lines").is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// r47: Lyrics' availability: as kept with a download, else as looked up; without the network,
+    /// only lyrics already here
+    #[test]
+    fn lyrics_now_from_downloads_and_without_the_network() {
+        // kept with a download: as kept, online or not
+        assert_eq!(lyrics_now("yes", "", "vidA", false), "yes");
+        assert_eq!(lyrics_now("no", "yes", "vidA", true), "no");
+        // looked up while it plays
+        assert_eq!(lyrics_now("", "yes", "vidA", true), "yes");
+        assert_eq!(lyrics_now("", "", "vidA", true), "");
+        // without the network: only lyrics already here
+        assert_eq!(lyrics_now("", "yes", "vidA", false), "yes");
+        assert_eq!(lyrics_now("", "", "vidA", false), "no");
+        // nothing of YouTube's playing
+        assert_eq!(lyrics_now("", "", "", false), "");
     }
 
     /// r45 (owner: "if lyrics is not available for this song, disable the lyrics button"): each

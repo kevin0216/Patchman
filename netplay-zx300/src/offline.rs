@@ -21,6 +21,14 @@
 //! on their own. A song stays while it is on its own or in an album kept; removing an album takes
 //! its songs that are neither.
 //!
+//! r47 (owner, 2026-12-04: "download also save timed-lyrics if available"): each song's lyrics are
+//! kept with it as "<hex>.lyr" (JSON: text, source, and the timed lines when YouTube has them
+//! timed), asked as Now Playing's Lyrics asks (serve.rs: its lyrics page, then YouTube Music's
+//! Android app's answer, signed out, else the web client's words) once the song is downloaded, or
+//! later once the network is there; a song without lyrics is marked so (`ly`: "yes", "no", "" not
+//! looked up yet). Lyrics then opens from the file, and Lyrics is greyed out from it, without the
+//! network.
+//!
 //! Downloading (`spawn`): one song at a time, on a thread of its own, as the queue's next songs are
 //! fetched ahead (cache.rs): a 256 KiB range at most every 250 ms (about 1 MB/s), the song's
 //! address asked of YouTube as for playing it (signed in: the TV client with the sign-in; else the
@@ -89,6 +97,9 @@ pub struct Song {
     /// downloaded on its own (not only as one of an album's songs)
     #[serde(default)]
     pub single: bool,
+    /// r47: its lyrics kept ("yes", in "<hex>.lyr"), none ("no"), or not looked up yet ("")
+    #[serde(default)]
+    pub ly: String,
 }
 
 /// An album or playlist downloaded whole
@@ -236,6 +247,9 @@ impl Offline {
     }
     fn art_path(&self, v: &str) -> PathBuf {
         self.dir.join(format!("{}.jpg", hex(v)))
+    }
+    fn lyrics_path(&self, v: &str) -> PathBuf {
+        self.dir.join(format!("{}.lyr", hex(v)))
     }
     fn art_url_of(&self, s: &Song) -> String {
         if s.art { format!("file://{}", self.art_path(&s.v).display()) } else { String::new() }
@@ -474,9 +488,70 @@ impl Offline {
         if self.progress.lock().unwrap().v == v {
             self.cancel.lock().unwrap().push(v.to_string());
         }
-        for p in [self.audio_path(v), self.part_path(v), self.art_path(v)] {
+        for p in [self.audio_path(v), self.part_path(v), self.art_path(v), self.lyrics_path(v)] {
             let _ = std::fs::remove_file(p);
         }
+    }
+
+    /// r47: downloaded song `v`'s lyrics: Some(Some) kept, Some(None) it has none, None not known
+    /// (not downloaded, or not looked up yet)
+    pub fn lyrics_of(&self, v: &str) -> Option<Option<crate::yt::Lyrics>> {
+        let mut g = self.inner.lock().unwrap();
+        if !crate::cache::valid_key(v) || !self.load(&mut g) {
+            return None;
+        }
+        let ly = g.songs.iter().find(|s| s.v == v)?.ly.clone();
+        drop(g);
+        match ly.as_str() {
+            "no" => Some(None),
+            "yes" => {
+                let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(self.lyrics_path(v)).ok()?).ok()?;
+                let lines = j["lines"].as_array().map(|a| a.iter().filter_map(|l| {
+                    Some((l.get(0)?.as_u64()? as u32, l.get(1)?.as_str()?.to_string()))
+                }).collect()).unwrap_or_default();
+                Some(Some(crate::yt::Lyrics { text: j["text"].as_str()?.to_string(), source: j["source"].as_str().unwrap_or("").to_string(), lines }))
+            }
+            _ => None,
+        }
+    }
+
+    /// r47: whether downloaded song `v` has lyrics kept ("yes"), has none ("no"), or "" (not known),
+    /// without reading them (state.json's lyricsNow)
+    pub fn lyrics_known(&self, v: &str) -> &'static str {
+        let mut g = self.inner.lock().unwrap();
+        if v.is_empty() || !self.load(&mut g) {
+            return "";
+        }
+        match g.songs.iter().find(|s| s.v == v).map(|s| s.ly.as_str()) {
+            Some("yes") => "yes",
+            Some("no") => "no",
+            _ => "",
+        }
+    }
+
+    /// r47: song `v`'s lyrics kept (or that it has none)
+    fn set_lyrics(&self, v: &str, got: Option<&crate::yt::Lyrics>) {
+        let mut g = self.inner.lock().unwrap();
+        let Some(i) = g.songs.iter().position(|s| s.v == v) else { return };
+        let ly = match got {
+            Some(l) => {
+                let j = serde_json::json!({ "text": l.text, "source": l.source, "lines": l.lines });
+                if !write_atomic(&self.lyrics_path(v), j.to_string().as_bytes()) {
+                    return;
+                }
+                "yes"
+            }
+            None => "no",
+        };
+        g.songs[i].ly = ly.to_string();
+        self.save(&g);
+    }
+
+    /// r47: a downloaded song whose lyrics were not looked up yet (not one of `tried`)
+    fn missing_lyrics(&self, tried: &[String]) -> Option<String> {
+        let mut g = self.inner.lock().unwrap();
+        self.load(&mut g);
+        g.songs.iter().find(|s| s.ly.is_empty() && !tried.contains(&s.v)).map(|s| s.v.clone())
     }
 
     /// Album or playlist `b` removed, with its songs that are neither downloaded on their own nor in
@@ -756,6 +831,26 @@ fn copy_from(hit: &crate::cache::Hit, part: &Path, still: &dyn Fn() -> bool) -> 
     fetch_to(&read, part, hit.len, Duration::ZERO, still, &|_| {})
 }
 
+/// r47: song `v`'s lyrics, asked as Now Playing's Lyrics asks them (serve.rs "lyrics"): its lyrics
+/// page (signed out), then YouTube Music's Android app's answer (timed, or the words), else the web
+/// client's words; Ok(None) when it has none
+fn fetch_lyrics(yt: &crate::yt::Client, v: &str) -> Result<Option<crate::yt::Lyrics>, String> {
+    let Some(page) = crate::net::retry("lyrics", || yt.lyrics_page(v))? else { return Ok(None) };
+    if let Some(l) = crate::net::retry("lyrics", || yt.lyrics_timed(&page))? {
+        return Ok(Some(l));
+    }
+    crate::net::retry("lyrics", || yt.lyrics(&page))
+}
+
+/// r47: downloaded song `v`'s lyrics looked up and kept (said in the log when it failed: tried again
+/// once the next time netplayd starts)
+fn keep_lyrics(st: &Offline, yt: &crate::yt::Client, v: &str) {
+    match fetch_lyrics(yt, v) {
+        Ok(got) => st.set_lyrics(v, got.as_ref()),
+        Err(e) => eprintln!("[netplayd] downloads: lyrics not had ({e})"),
+    }
+}
+
 fn fetch_art(agent: &ureq::Agent, th: &str) -> Option<Vec<u8>> {
     use std::io::Read;
     if th.is_empty() || th.starts_with("file:") {
@@ -797,6 +892,7 @@ fn run(yt: &crate::yt::Client, sh: &crate::player::Shared) {
     let mut last_ask: Option<Instant> = None;
     let mut address: Option<Address> = None;
     let mut art_tried: Vec<String> = vec![];
+    let mut lyrics_tried: Vec<String> = vec![];
     loop {
         st.cancel.lock().unwrap().clear();
         let Some(song) = st.next_wanted() else {
@@ -809,6 +905,12 @@ fn run(yt: &crate::yt::Client, sh: &crate::player::Shared) {
                     if let Some(b) = fetch_art(yt.agent(), &th) {
                         st.set_art(&id, &b);
                     }
+                    continue;
+                }
+                // r47: and its lyrics
+                if let Some(v) = st.missing_lyrics(&lyrics_tried) {
+                    lyrics_tried.push(v.clone());
+                    keep_lyrics(st, yt, &v);
                     continue;
                 }
             }
@@ -845,6 +947,10 @@ fn run(yt: &crate::yt::Client, sh: &crate::player::Shared) {
                     let art = if crate::net::up() { fetch_art(yt.agent(), if song.th.is_empty() { &h.meta.th } else { &song.th }) } else { None };
                     if st.finish(&song, h.len, &h.meta, art.as_deref()) {
                         eprintln!("[netplayd] downloads: a song kept from the cache ({} KiB)", h.len / 1024);
+                        if crate::net::up() {
+                            lyrics_tried.push(v.clone());
+                            keep_lyrics(st, yt, &v);
+                        }
                     }
                 }
                 Ok(false) => {}
@@ -921,6 +1027,8 @@ fn run(yt: &crate::yt::Client, sh: &crate::player::Shared) {
                 let art = fetch_art(yt.agent(), if song.th.is_empty() { &a.s.th } else { &song.th });
                 if st.finish(&song, len, &meta, art.as_deref()) {
                     eprintln!("[netplayd] downloads: a song kept ({} KiB)", len / 1024);
+                    lyrics_tried.push(v.clone());
+                    keep_lyrics(st, yt, &v);
                 }
                 address = None;
             }
@@ -1063,6 +1171,37 @@ mod tests {
         let s = o.inner.lock().unwrap().waiting.iter().find(|s| s.v == v).cloned().unwrap();
         fetch_to(&bytes(1000), &o.part_path(v), 1000, Duration::ZERO, &|| true, &|_| {}).unwrap();
         assert!(o.finish(&s, 1000, &meta(), None));
+    }
+
+    /// r47 (owner: "download also save timed-lyrics if available"): kept with the song, read back as
+    /// they were (timed lines too), "none" kept as such, and gone with the song
+    #[test]
+    fn lyrics_kept_with_the_song() {
+        let d = dir("lyrics");
+        let o = Offline::new(d.clone(), None);
+        o.want(&[song("vidA"), song("vidB")]);
+        download(&o, "vidA");
+        download(&o, "vidB");
+        assert_eq!((o.lyrics_of("vidA"), o.lyrics_known("vidA")), (None, ""), "not looked up yet");
+        assert_eq!(o.missing_lyrics(&[]), Some("vidA".to_string()));
+        assert_eq!(o.missing_lyrics(&["vidA".to_string()]), Some("vidB".to_string()));
+        let timed = crate::yt::Lyrics { text: "First line\nSecond line".into(), source: "Source: Fixture".into(), lines: vec![(1200, "First line".into()), (4800, "Second line".into())] };
+        o.set_lyrics("vidA", Some(&timed));
+        o.set_lyrics("vidB", None);
+        assert_eq!(o.lyrics_of("vidA"), Some(Some(timed.clone())));
+        assert_eq!(o.lyrics_of("vidB"), Some(None));
+        assert_eq!((o.lyrics_known("vidA"), o.lyrics_known("vidB"), o.lyrics_known("vidC")), ("yes", "no", ""));
+        assert_eq!(o.lyrics_of("vidC"), None);
+        assert_eq!(o.missing_lyrics(&[]), None);
+        // kept across a restart
+        let o2 = Offline::new(d.clone(), None);
+        assert_eq!(o2.lyrics_of("vidA"), Some(Some(timed)));
+        assert_eq!(o2.lyrics_of("vidB"), Some(None));
+        // gone with the song
+        assert!(o2.remove("vidA"));
+        assert!(!o2.lyrics_path("vidA").exists());
+        assert_eq!(o2.lyrics_of("vidA"), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// (owner: "Download can be whole album download or single song download. If download as whole

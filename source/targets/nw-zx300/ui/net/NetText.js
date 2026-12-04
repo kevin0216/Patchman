@@ -169,7 +169,9 @@ var T = {
     "Waiting for free memory": ["等待可用記憶體", "空きメモリを待っています"],
     "Not enough free storage": ["儲存空間不足", "ストレージの空きが足りません"],
     "The storage is in use by a computer": ["儲存空間正由電腦使用中", "ストレージはコンピューターで使用中です"],
-    "Some songs could not be downloaded": ["部分歌曲無法下載", "一部の曲をダウンロードできませんでした"]
+    "Some songs could not be downloaded": ["部分歌曲無法下載", "一部の曲をダウンロードできませんでした"],
+    // r47: Up next's Autoplay without the network
+    "Off without the Internet": ["沒有網路時關閉", "インターネット未接続のためオフ"]
 }
 
 // t("English", args...): the player's own text
