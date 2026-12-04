@@ -10,7 +10,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NATIVE="$(cd "$HERE/../../targets/nw-zx300/native" && pwd)"
 IMAGE=patchman-zx300-wifi-build:1
-SCEN="${*:-move blackhole notjoined strong backoff bt5g stall}"
+SCEN="${*:-move blackhole notjoined strong backoff bt5g stall away}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/zx300-roam.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/net/wlan0"
@@ -20,7 +20,8 @@ for s in $SCEN; do
     docker run --rm --network none --platform linux/amd64 -v "$NATIVE:/src:ro" -v "$HERE:/h:ro" \
         -v "$WORK/net:/sys/class/net:ro" "$IMAGE" sh -c \
         'gcc -std=gnu11 -O1 -Wall -Wextra -D_GNU_SOURCE -DDIR_="\"/tmp/simwifi\"" -DDATA="\"/tmp/simdata\"" \
-             -DCONTENTS="\"/tmp/simcontents\"" -o /tmp/wifid /src/wifid.c && python3 -I /h/roam-sim.py "$0" /tmp/wifid' "$s" \
+             -DCONTENTS="\"/tmp/simcontents\"" -DBACKLIGHT="\"/tmp/simbacklight\"" \
+             -DNETSTATE="\"/tmp/simnetstate.json\"" -DSEEK_FAST_S=8 -DSEEK_GROW=1 -o /tmp/wifid /src/wifid.c && python3 -I /h/roam-sim.py "$0" /tmp/wifid' "$s" \
         >"$WORK/$s.txt" 2>&1 &
 done
 wait

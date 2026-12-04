@@ -89,6 +89,8 @@ int read(int, void *, unsigned);
 int write(int, const void *, unsigned);
 int close(int);
 int rename(const char *, const char *);
+int access(const char *, int);
+long lseek(int, long, int);
 int unlink(const char *);
 int mkdir(const char *, unsigned);
 int mkfifo(const char *, unsigned);
@@ -729,10 +731,70 @@ const char *const kQtLog = "/tmp/patchman-app/qt.log";
 MsgHandler volatile g_sony_handler;
 unsigned g_qt_logs;
 
+// r48 (owner, 2026-12-05: the Walkman lagged, hung and restarted, and qt.log, in /tmp, went with it):
+// while debugging (/contents/Nextman-debug or Patchman-debug at the app's start, as the launcher's
+// other logs) each line also goes to /data/sony-peq/runtime/qt.log, which outlives a restart: the
+// launcher exports it at the next start as /contents/sony_qt.log (and deletes it when not debugging).
+// Each line has the time in seconds since 1970 (as netplayd's and wifid's logs) before the time since
+// boot; a line marks each start of the app. Not capped by count, so the last lines before a hang are
+// there: past 128 KB it becomes qt.log.1 (the one before goes), and at most 60 lines a minute are
+// written (a message repeating every frame would otherwise write the flash without end), the next
+// line saying how many were left out.
+const char *const kQtKeep = "/data/sony-peq/runtime/qt.log";
+const char *const kQtKeepOld = "/data/sony-peq/runtime/qt.log.1";
+const long kQtKeepMax = 131072;
+const int kQtKeepPerMinute = 60;
+bool g_keep;
+long g_keep_bytes = -1;  // qt.log's size (-1: not read yet)
+long g_keep_minute = -1, g_keep_dropped;
+int g_keep_count;
+
+long wall_s() {
+    long ts[2] = {0, 0};
+    clock_gettime(0 /* CLOCK_REALTIME */, ts);
+    return ts[0];
+}
+
+// line: as qt.log has it, "[ 1234.567] text\n"
+void keep(const char *line) {
+    if (!g_keep) return;
+    long minute = now_ms() / 60000;
+    if (minute != g_keep_minute) {
+        g_keep_minute = minute;
+        g_keep_count = 0;
+    }
+    if (g_keep_count >= kQtKeepPerMinute) {
+        g_keep_dropped++;
+        return;
+    }
+    g_keep_count++;
+    if (g_keep_bytes < 0) {
+        int fd = open(kQtKeep, O_RDONLY | O_CLOEXEC);
+        g_keep_bytes = fd >= 0 ? lseek(fd, 0, 2 /* SEEK_END */) : 0;
+        if (fd >= 0) close(fd);
+        if (g_keep_bytes < 0) g_keep_bytes = 0;
+    }
+    if (g_keep_bytes > kQtKeepMax) {
+        rename(kQtKeep, kQtKeepOld);
+        g_keep_bytes = 0;
+    }
+    char text[480];
+    int n;
+    if (g_keep_dropped) {
+        n = snprintf(text, sizeof text, "[%ld] (%ld more messages left out)\n", wall_s(), g_keep_dropped);
+        put(kQtKeep, text, O_APPEND);
+        g_keep_bytes += n > 0 ? n : 0;
+        g_keep_dropped = 0;
+    }
+    n = snprintf(text, sizeof text, "[%ld %s", wall_s(), line[0] == '[' ? line + 1 : line);
+    put(kQtKeep, text, O_APPEND);
+    g_keep_bytes += n > 0 ? n : 0;
+}
+
 void qt_message(int type, const void *context, const void *message) {
     // a QString is a pointer to its QArrayData: ref, size, alloc, offset (32-bit), UTF-16 at d + offset
     const char *d = message ? *(const char *const *)message : nullptr;
-    if (d && g_qt_logs < 300) {
+    if (d && (g_qt_logs < 300 || g_keep)) {
         int size = *(const int *)(d + 4);
         long offset = *(const long *)(d + 12);
         const unsigned short *u = (const unsigned short *)(d + offset);
@@ -746,11 +808,14 @@ void qt_message(int type, const void *context, const void *message) {
         }
         text[n] = 0;
         if (strstr(text, "/sony-peq/") || !strncmp(text, "patchman:", 9)) {
-            g_qt_logs++;
             char line[420];
             long ms = now_ms();
             snprintf(line, sizeof line, "[%5ld.%03ld] %s%s\n", ms / 1000, ms % 1000, type == 0 ? "" : type == 1 ? "warning: " : "error: ", text);
-            put(kQtLog, line, O_APPEND);
+            if (g_qt_logs < 300) {
+                g_qt_logs++;
+                put(kQtLog, line, O_APPEND);
+            }
+            keep(line);  // r48
         }
     }
     MsgHandler sony = g_sony_handler;
@@ -861,6 +926,14 @@ __attribute__((constructor)) void init() {
     mkdir(kDir, 0770);
     unlink(kLog);
     unlink(kQtLog);  // r45
+    // r48: the persistent copy while debugging, and the start of this run in it
+    g_keep = access("/contents/Nextman-debug", 0) == 0 || access("/contents/Patchman-debug", 0) == 0;
+    if (g_keep) {
+        char line[64];
+        long ms = now_ms();
+        snprintf(line, sizeof line, "[%5ld.%03ld] patchman: the player started\n", ms / 1000, ms % 1000);
+        keep(line);
+    }
     log("loaded");
     unsigned long t;
     if (pthread_create(&t, nullptr, serve, nullptr) == 0) pthread_detach(t);

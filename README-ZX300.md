@@ -1180,6 +1180,31 @@ Japanese.
 With the cassette screen showing, a button HOLD locks no longer makes it flash: the cassette stays,
 and Sony's own HOLD mark blinks in the tape's top-left corner instead, as it blinks in the status bar.
 
+## After a hang and restart (r48)
+
+On 2026-12-04 the Walkman grew slow, hung and restarted by itself. Its logs showed three things,
+and r48 deals with them:
+
+- **Wi-Fi searches less when no saved network is around.** Away from home, Wi-Fi looked for the
+  saved networks every 7 seconds for as long as it was on, even with the screen off, on the chip it
+  shares with Bluetooth (that chip then failed to switch Bluetooth off, and Sony's system
+  restarted). The search now slows down: every 5 seconds for the first 40 seconds, then every 10,
+  20 and at most 30 seconds while the screen is on. With the screen off it pauses, unless the
+  network player is playing or downloads are waiting (then it looks at most every 5 minutes). When
+  you turn the screen on it looks again within a few seconds, and once connected the next search
+  starts fast again. Opening the Wi-Fi page and tapping search still searches at once.
+- **The cassette screen reads the screen's state less often.** While HOLD shows the cassette it
+  checked the backlight seven times a second with the screen off (twice with it on), with a new
+  request each time; now twice a second with the screen off and once with it on, reusing one
+  request. The reels still start within half a second of the screen waking.
+- **The player's own messages survive a restart.** With `Nextman-debug` on the internal storage,
+  Nextman's messages from the player (errors in its pages, and its own notes) are also kept on the
+  data partition and copied to the internal storage as `sony_qt.log` at the next start, with the
+  time of each, so the last ones before a hang can be read. Without that file nothing changes.
+
+The slowness itself was the player running short of memory after a long day of use (Sony's memory
+monitor warned of it); that is being looked into separately.
+
 ## Cortex-A7 builds (r41)
 
 Every program and library Patchman compiles itself is now built for the ZX300's processor, the

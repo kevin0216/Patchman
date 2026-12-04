@@ -379,5 +379,34 @@ Item {
             tryCompare(t, "visible", false, 500)
             t.destroy(); header.destroy(); icons.destroy()
         }
+
+        // 9. r48 (owner, 2026-12-05): the backlight read with one request object, a failed read
+        // included (Qt 5.3 keeps every request whose read fails); every half second with the screen
+        // off, every second with it on
+        function test_9_backlight_reads() {
+            root.cassetteSettings = prefsWith("on", root.defaults)
+            put("brightness", "0\n")
+            controls.playState = true
+            var t = Qt.createComponent("cassette/Cassette.qml").createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen })
+            t.nativeHold = true
+            verify(t.visible)
+            var poll = null                                    // (a Timer: among its resources, not its children)
+            for (var i = 0; i < t.resources.length; i++) if (t.resources[i].objectName === "cassetteDisplayPoll") poll = t.resources[i]
+            verify(poll.running)
+            compare(poll.interval, 500)
+            wait(1700)                                         // three or four reads, the screen off
+            compare(t.displayAwake, false)
+            compare(t.readers, 1)
+            put("brightness", "120\n")                        // the screen wakes: within half a second
+            tryCompare(t, "displayAwake", true, 700)
+            compare(poll.interval, 1000)
+            t.brightnessUrl = root.dir + "missing"             // a read that fails: the same object
+            tryCompare(t, "brightnessWarned", true, 1500)
+            compare(t.displayAwake, false)
+            t.brightnessUrl = root.dir + "brightness"
+            tryCompare(t, "displayAwake", true, 1000)
+            compare(t.readers, 1)
+            t.destroy()
+        }
     }
 }

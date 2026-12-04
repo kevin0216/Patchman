@@ -22,6 +22,10 @@ Scenarios (each runs in its own container, in parallel):
   bt5g        Bluetooth is the output and the link is on 5 GHz: only a 5 GHz access point is taken
   stall       r45: wpa_supplicant gave up at start (DISCONNECTED, no scan, no event): REASSOCIATE about
               15 s later, joined, and asked no more (the other scenarios never send it)
+  away        r48: no saved network in range: wpa_supplicant's scans slowed (5 s, then 10, 20 s with the
+              screen on), paused with the screen off, 10 s and a scan 3 s after it comes on, not paused
+              while the network player plays or downloads wait, and 5 s again once joined. wifid is
+              built with its search 5x faster here (SEEK_FAST_S 8, SEEK_GROW 1)
 """
 import json
 import os
@@ -35,6 +39,8 @@ CTRL_DIR = RUN + "/ctrl"
 CTRL = CTRL_DIR + "/wlan0"
 UI = "/tmp/patchman-wifi/ui"
 SSID = "Home Net"
+BACKLIGHT = "/tmp/simbacklight"     # (wifid built with these paths: run-roam-sim.sh)
+NETSTATE = "/tmp/simnetstate.json"
 
 
 class AP:
@@ -50,6 +56,9 @@ class Fake:
         self.aps = {a.bssid: a for a in aps}
         self.cur, self.state, self.pin = cur, "COMPLETED", None
         self.disconnected, self.connect_at = False, None
+        # r48: while SCANNING, its own scans every scan_interval + 2 s (the scan's time), joining a
+        # joinable access point of the network once one is heard; SCAN starts one at once
+        self.interval, self.next_scan, self.scans = 5, None, []
         self.log = []            # (time, command) in the order received
         self.attached = set()
         self.t0 = time.monotonic()
@@ -99,6 +108,11 @@ class Fake:
             ap = self.aps[self.cur]
             return "RSSI=%d\nLINKSPEED=65\nNOISE=9999\nFREQUENCY=%d\n" % (ap.sig, ap.freq)
         if cmd == "SCAN":
+            if self.state == "SCANNING":
+                self.next_scan = time.monotonic() + 2.0
+            return "OK\n"
+        if w[0] == "SCAN_INTERVAL" and len(w) == 2:
+            self.interval = int(w[1])      # (for the next wait, as wpa_supplicant)
             return "OK\n"
         if cmd == "SCAN_RESULTS":
             return self.scan_results()
@@ -136,6 +150,16 @@ class Fake:
         return "UNKNOWN COMMAND\n"
 
     def step(self):
+        if self.state == "SCANNING":
+            mono = time.monotonic()
+            if self.next_scan is None:
+                self.next_scan = mono + 2.0
+            elif mono >= self.next_scan:
+                self.scans.append(self.t())
+                if any(a.ssid == SSID and a.joinable for a in self.aps.values()):
+                    self.state, self.next_scan, self.connect_at = "ASSOCIATING", None, mono + 1.0
+                else:
+                    self.next_scan = mono + self.interval + 2.0
         if self.connect_at and time.monotonic() >= self.connect_at:
             if self.pin:
                 target = self.pin if self.pin in self.aps else None
@@ -215,6 +239,10 @@ def run(scenario, wifid):
     elif scenario == "bt5g":
         fake = Fake([AP(A1, 5180, -80), AP(A2, 2437, -55), AP(A3, 5745, -70)] + others, A1)
         length = 30
+    elif scenario == "away":    # r48: away from the network (only others in range); it comes back at 51 s
+        fake = Fake(others, None)
+        fake.state = "SCANNING"
+        length = 85
     elif scenario == "stall":   # r45: wpa_supplicant 2.12 after the driver's own choice was rejected
         fake = Fake([AP(A1, 2412, -40), AP(A2, 5745, -65)] + others, None)
         fake.state = "DISCONNECTED"
@@ -222,6 +250,24 @@ def run(scenario, wifid):
     else:
         sys.exit("unknown scenario " + scenario)
 
+    def screen(on):
+        with open(BACKLIGHT, "w") as f:
+            f.write("120\n" if on else "0\n")
+
+    def netstate(owner, st, waiting):
+        with open(NETSTATE + ".tmp", "w") as f:
+            json.dump({"owner": owner, "st": st, "dl": {"got": 0, "len": 0, "n": waiting, "v": "", "wait": ""}}, f,
+                      separators=(",", ":"))
+        os.rename(NETSTATE + ".tmp", NETSTATE)
+
+    screen(True)
+    netstate("sony", "stopped", 0)
+    # (the search begins after wifid's start-up scan is read, about 4 s in: 10 s at 12 s, 20 s at 24 s)
+    steps = {27: lambda: screen(False),                         # (nothing needs the network: paused)
+             33: lambda: screen(True),                          # 10 s, and a scan 3 s later
+             43: lambda: (screen(False), netstate("net", "playing", 0)),
+             47: lambda: netstate("sony", "stopped", 2),        # downloads wait: still not paused
+             51: lambda: fake.aps.update({A1: AP(A1, 2412, -50)})} if scenario == "away" else {}
     logf = open("/tmp/wifid.log", "w")
     p = subprocess.Popen([wifid], stdout=subprocess.DEVNULL, stderr=logf)
     samples = []        # (time, state, switching, wpa) from wifi.json
@@ -231,6 +277,8 @@ def run(scenario, wifid):
     while fake.t() < length:
         fake.serve()
         now = fake.t()
+        for at in [k for k in steps if now >= k]:
+            steps.pop(at)()
         if scenario == "bt5g" and not bt_sent and os.path.isdir(UI):
             with open(UI + "/.c.tmp", "w") as f:
                 f.write("bluetooth\n1\n")
@@ -322,6 +370,27 @@ def run(scenario, wifid):
     elif scenario == "bt5g":
         check("bt5g: moved to the 5 GHz access point, not the stronger 2.4 GHz one",
               [c for _, c in pins] == ["SET_NETWORK 0 bssid " + A3] and fake.cur == A3)
+    elif scenario == "away":
+        iv = [(round(t, 1), int(c.split()[1])) for t, c in fake.log if c.startswith("SCAN_INTERVAL ")]
+        print("# SCAN_INTERVAL: %s; its own scans at %s" % (iv, [round(s, 1) for s in fake.scans]))
+        before = [v for t, v in iv if t < 27]
+        check("away: 5 s for the first 8 s of the search, then 10 and 20 s with the screen on (%s)" % before,
+              before == [10, 20] and 11 <= iv[0][0] <= 14 and 23 <= iv[1][0] <= 26)
+        paused = [t for t, v in iv if v == 3600]
+        check("away: paused within 2 s of the screen going off", len(paused) == 1 and 27 <= paused[0] <= 29)
+        back = [(t, v) for t, v in iv if 33 <= t < 43]
+        rescans = [t for t, c in fake.log if c == "SCAN" and t >= 33]
+        check("away: the screen on: 10 s again at once (%s), a scan 3 s later (%s)" % (back, rescans),
+              back and back[0][1] == 10 and back[0][0] <= 35 and rescans and 35.5 <= rescans[0] <= 38.5)
+        check("away: not paused while the network player plays or downloads wait",
+              all(v <= 300 for t, v in iv if 43 <= t))
+        gaps = [round(b - a, 1) for a, b in zip(fake.scans, fake.scans[1:])]
+        check("away: its own scans 7 s apart at first, at most the one already due in the pause (%s)" % gaps,
+              gaps[:2] == [7.0, 7.0] and len([s for s in fake.scans if paused and paused[0] < s < 36]) <= 1)
+        check("away: joined when the network came back, then 5 s again (%s)" % iv[-1:],
+              fake.state == "COMPLETED" and fake.cur == A1 and iv and iv[-1][1] == 5)
+        check("away: logged the pause and the screen's resume, naming nothing",
+              "search: no saved network in range; scans paused" in log and "search: scans again (the screen is on)" in log)
     kicks = [t for t, c in fake.log if c == "REASSOCIATE"]
     if scenario == "stall":
         check("stall: REASSOCIATE once, 15 to 20 s in (%s)" % ["%.1f" % k for k in kicks], len(kicks) == 1 and 15 <= kicks[0] <= 20)

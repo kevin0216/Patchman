@@ -50,6 +50,10 @@
  * When it has been DISCONNECTED for 15 s with networks saved and nothing of wifid's own under
  * way, wifid asks it to join again, then after 30, 60... s, at most every 5 minutes, until a link
  * is up. See "A join wpa_supplicant gave up on" below.
+ *
+ * r48, fewer scans away from the saved networks: wpa_supplicant looked for them every 7 s for as long
+ * as Wi-Fi was on; wifid now slows that search down, and pauses it while the screen is off and
+ * nothing needs the network. See "Searching" below.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -1252,12 +1256,14 @@ static void kick_reset(void)
     S.kicks = 0;
 }
 
+static int seek_paused(void);          /* r48 (Searching, below) */
+
 static void kick_tick(const char* wpa)
 {
     char st[512], w[40], r[32];
     if (!strcmp(wpa, "COMPLETED")) { kick_reset(); return; }
     if (strcmp(wpa, "DISCONNECTED") || !S.enabled || S.join_hex[0] || S.busy[0] || S.scan_at > 0 || S.sw_until > 0
-        || roam_busy() || B.pin[0] || B.scan_at > 0 || !is_saved_any()) {
+        || roam_busy() || B.pin[0] || B.scan_at > 0 || !is_saved_any() || seek_paused()) {     /* r48: paused */
         S.idle_at = 0;
         return;
     }
@@ -1276,6 +1282,138 @@ static void kick_tick(const char* wpa)
     S.kick_wait = S.kick_wait * 2 < KICK_MAX_S ? S.kick_wait * 2 : KICK_MAX_S;
 }
 
+/* ---- r48, searching -----------------------------------------------------------------------------
+ * (owner, 2026-12-05, after the Walkman lagged, hung and restarted: Wi-Fi had looked for the saved
+ * network every 7 s for over an hour away from it, on the chip Bluetooth shares, which then failed
+ * to switch Bluetooth off; "go ahead".) With no saved network in range wpa_supplicant scans every
+ * 5 s (its scan_interval) plus the scan's 2 s, as long as Wi-Fi is on. wifid sets that interval
+ * (SCAN_INTERVAL, which wpa_supplicant takes for its next wait; on the Walkman, 30 turned the 7 s
+ * into 32 s) from how long the search has gone on and what the Walkman is doing:
+ *   - the first SEEK_FAST_S (40 s) of a search, 5 s as before: Wi-Fi just turned on, the link lost;
+ *   - then doubling from 10 s with the time searched (the largest of 10, 20, 40... s not over a
+ *     quarter of it, SEEK_GROW): 20 s from 80 s, 40 s from 160 s...;
+ *   - at most 30 s while the screen is on (the backlight above 0), at most 5 minutes while it is off
+ *     and the network player needs the network (netplayd's state.json: it has the output and plays
+ *     or loads, or downloads wait); with the screen off and nothing needing it, an hour: paused.
+ * When the screen comes on, or the network player comes to need the network, during a slowed
+ * search: 10 s again, growing as before, and a scan at once (3 s after the screen came on: not in
+ * the moment Sony powers Bluetooth up). A link, the page's join or scan, or Wi-Fi off and on ends
+ * the search: 5 s again for the next one. While paused, the r45 join-again (which scans) waits too.
+ * The log says when the search pauses and when it resumes, naming nothing. */
+#ifndef BACKLIGHT
+#define BACKLIGHT "/sys/class/leds/lcd-backlight/brightness"
+#endif
+#ifndef NETSTATE
+#define NETSTATE "/tmp/patchman-net/state.json"
+#endif
+#ifndef SEEK_FAST_S
+#define SEEK_FAST_S 40
+#endif
+#ifndef SEEK_GROW
+#define SEEK_GROW 4
+#endif
+#define SEEK_BASE_S 5          /* wpa_supplicant's own */
+#define SEEK_SLOW_S 10
+#define SEEK_SCREEN_S 30
+#define SEEK_NEEDED_S 300
+#define SEEK_PAUSE_S 3600
+#define SEEK_WAKE_S 3
+
+static struct {
+    double since;              /* searching since (0: not searching) */
+    int sent;                  /* the interval wpa_supplicant has */
+    int screen, needed;        /* at the last tick of the search */
+    double rescan_at;          /* a scan to ask for at this time (0: none) */
+} Q = { 0, SEEK_BASE_S, 1, 0, 0 };
+
+static void seek_reset(void)   /* (wpa_supplicant started again: its own interval) */
+{
+    Q.since = 0;
+    Q.sent = SEEK_BASE_S;
+    Q.rescan_at = 0;
+}
+
+/* the backlight above 0; a backlight that cannot be read counts as on */
+static int screen_on(void)
+{
+    char b[16];
+    int fd = open(BACKLIGHT, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 1;
+    ssize_t n = read(fd, b, sizeof b - 1);
+    close(fd);
+    if (n <= 0) return 1;
+    b[n] = 0;
+    return atoi(b) > 0;
+}
+
+/* netplayd needs the network: it has the output and plays or loads, or downloads wait ("dl"'s n) */
+static int net_needed(void)
+{
+    static char j[16384];
+    int fd = open(NETSTATE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, j, sizeof j - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    j[n] = 0;
+    if (strstr(j, "\"owner\":\"net\"") && (strstr(j, "\"st\":\"playing\"") || strstr(j, "\"st\":\"loading\""))) return 1;
+    const char* d = strstr(j, "\"dl\":{");
+    const char* e = d ? strchr(d, '}') : NULL;
+    const char* k = d ? strstr(d, "\"n\":") : NULL;
+    return k && e && k < e && atoi(k + 4) > 0;
+}
+
+static void seek_set(int s)
+{
+    char cmd[32], r[32];
+    if (s == Q.sent) return;
+    snprintf(cmd, sizeof cmd, "SCAN_INTERVAL %d", s);
+    if (ctrl(cmd, r, sizeof r) || strncmp(r, "OK", 2)) return;
+    if (s == SEEK_PAUSE_S) logf_("search: no saved network in range; scans paused while the screen is off and nothing needs the network");
+    else if (Q.sent == SEEK_PAUSE_S) logf_("search: scans again (%s)", Q.screen ? "the screen is on" : "the network player needs the network");
+    else dlogf_("search: a scan every %d s", s);
+    Q.sent = s;
+}
+
+static int seek_paused(void) { return Q.since > 0 && Q.sent == SEEK_PAUSE_S; }
+
+/* Once a tick while wpa_supplicant runs. Returns the ms to the scan it is to ask for (0: none). */
+static int seek_tick(const char* wpa)
+{
+    double t = now();
+    if (!strcmp(wpa, "COMPLETED") || !S.enabled || !is_saved_any() || S.join_hex[0] || S.busy[0] || S.scan_at > 0) {
+        Q.since = 0;
+        Q.rescan_at = 0;
+        seek_set(SEEK_BASE_S);
+        return 0;
+    }
+    int scr = screen_on(), need = net_needed();
+    if (Q.since == 0) {
+        Q.since = t;
+    } else if (((scr && !Q.screen) || (need && !Q.needed)) && Q.sent > SEEK_SLOW_S) {
+        Q.since = t - SEEK_FAST_S;     /* (10 s, growing again) */
+        Q.rescan_at = t + (scr && !Q.screen ? SEEK_WAKE_S : 0);
+    }
+    Q.screen = scr;
+    Q.needed = need;
+    double searched = t - Q.since;
+    int want = SEEK_BASE_S;
+    if (searched >= SEEK_FAST_S) {
+        int cap = scr ? SEEK_SCREEN_S : need ? SEEK_NEEDED_S : SEEK_PAUSE_S;
+        want = SEEK_SLOW_S;
+        while (want * 2 <= searched / SEEK_GROW && want < cap) want *= 2;
+        if (want > cap || cap == SEEK_PAUSE_S) want = cap;
+    }
+    seek_set(want);
+    if (Q.rescan_at > 0 && t >= Q.rescan_at) {
+        char r[32];
+        Q.rescan_at = 0;
+        ctrl("SCAN", r, sizeof r);
+        dlogf_("search: a scan now (%s)", scr ? "the screen came on" : "the network player needs the network");
+    }
+    return Q.rescan_at > 0 ? (int)((Q.rescan_at - t) * 1000) + 50 : 0;
+}
+
 static int g_on;                       /* r42: wpa_supplicant ran at the last tick (debug mode's events) */
 
 /* Look at the radio, act on what changed (DHCP, roaming, a join that succeeded or failed), and
@@ -1288,6 +1426,7 @@ static int tick(void)
     size_t sn = 0;
     int signal = 0, freq = 0;          /* r40: freq (MHz) of the link, for the UI's 5 GHz mark */
     double began = now();              /* (a band change started in this tick: its STATUS is older) */
+    int seek_due = 0;                  /* r48: ms to a scan of the search's own */
     while (waitpid(-1, NULL, WNOHANG) > 0) { }
     int on = wlan0_exists() && supplicant_running();
     g_on = on;
@@ -1384,6 +1523,7 @@ static int tick(void)
         if (S.scan_at > 0 && now() - S.scan_at >= 3.5) { read_scan(); S.scan_at = 0; if (!strcmp(S.busy, "scan")) S.busy[0] = 0; }
         bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
         roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);    /* r43 */
+        seek_due = seek_tick(wpa);                                            /* r48 */
         kick_tick(wpa);                                                       /* r45 */
     } else {
         S.scan_at = 0;
@@ -1392,6 +1532,7 @@ static int tick(void)
         S.assoc_at = 0;
         S.idle_at = 0;
         roam_cancel();
+        seek_reset();                                                         /* r48 */
     }
     if (strcmp(state, "connected")) ip[0] = 0;
     else {
@@ -1409,8 +1550,10 @@ static int tick(void)
     }
     if (S.sw_until > 0 && now() >= S.sw_until) S.sw_until = 0;
     write_state(S.busy[0] && !strcmp(S.busy, "on") ? "starting" : state, wpa, ssid, sn, signal, freq, ip, 0);
+    if (seek_due > 0 && seek_due < 1000) return seek_due;
     if (S.busy[0] || S.scan_at > 0 || S.join_hex[0] || !strcmp(state, "connecting") || R.scan_at > 0 || R.target[0]) return 1000;
     int ms = !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
+    if (seek_due > 0 && seek_due < ms) ms = seek_due;
     if (on && S.idle_at > 0) {         /* r45: the tick when the join is due to be asked for again */
         int due = (int)((S.idle_at + S.kick_wait - now()) * 1000) + 100;
         if (due < ms) ms = due < 1000 ? 1000 : due;
@@ -1457,6 +1600,7 @@ static void cmd_on(void)
 {
     roam_cancel();                             /* r43 (also the watchdog's driver restart) */
     kick_reset();                              /* r45 */
+    seek_reset();                              /* r48: a new wpa_supplicant scans every 5 s */
     S.healed = 0;
     snprintf(S.busy, sizeof S.busy, "on");
     tick();                                    /* show "starting" while the modules load */
@@ -1472,6 +1616,7 @@ static void cmd_on(void)
 
 static void cmd_off(void)
 {
+    seek_reset();                              /* r48 */
     save_enabled(0);
     radio_off();
     S.nnet = 0;

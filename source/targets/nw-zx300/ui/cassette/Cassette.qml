@@ -121,10 +121,17 @@ Rectangle {
         xhr.send(JSON.stringify({version:11,stage:"component",supported:supported,hold:holdActive,holdBlocked:holdBlocked,holdSlot:holdSlot,playing:playing,screenOn:screenOn,visible:visible,width:width,height:height,title:displayTitle,artist:displayArtist,net:netOwns,quality:qualityText,headerQuality:headerQuality,screenQuality:screenQuality,format:format,tape:tapeInfo.key,reels:reelInfo.key,metadataSource:String(metadataSource),icons:entries}))
     }
     Timer { id: diagnostic; interval:50; onTriggered:tape.saveDiagnostic() }
+    // r48 (owner, 2026-12-05, after a hang and restart: the cassette made a new request for every
+    // backlight read): one request object for every read, opened again each time, as NetState's
+    // readers (r42: Qt 5.3 keeps every XMLHttpRequest whose read fails, for good). `readers`: request
+    // objects made (tests)
+    property var brightnessReader: null
+    property int readers: 0
     function readBrightness() {
         if (readPending || !visible) return
         readPending = true
-        var xhr = new XMLHttpRequest()
+        if (!brightnessReader) { readers++; brightnessReader = new XMLHttpRequest() }
+        var xhr = brightnessReader
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
             tape.readPending = false
@@ -168,7 +175,10 @@ Rectangle {
     }
     // Check the backlight only while HOLD is active. This also detects wakeup
     // when Sony leaves the application/window marked visible during screen-off.
-    Timer { objectName: "cassetteDisplayPoll"; interval: tape.screenOn ? 500 : 150; repeat: true; running: tape.visible; onTriggered: tape.readBrightness() }
+    // r48: every second with the screen on (only to stop the reels once it goes off) and every half
+    // second with it off (the reels move within half a second of waking); they were 0.5 and 0.15 s,
+    // seven reads a second all the while the Walkman played in a pocket with HOLD on
+    Timer { objectName: "cassetteDisplayPoll"; interval: tape.screenOn ? 1000 : 500; repeat: true; running: tape.visible; onTriggered: tape.readBrightness() }
     Item {
         width: 800; height: 480
         anchors.centerIn: parent

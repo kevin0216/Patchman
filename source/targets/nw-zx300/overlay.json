@@ -340,7 +340,7 @@
     },
     "launcher": {
       "input_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-      "output_sha256": "1d9f70374abce18d45cba5f3431140a57250c11bcf7a20e2e0498deaabb9dc44",
+      "output_sha256": "5c2d32d17b2a382144f99daa13870f6596bdb8d12ad0dda9c46122640dcdff70",
       "patch": "targets/nw-zx300/patches/launcher-helpers.json"
     },
     "topbar-rightcluster": {
@@ -420,7 +420,7 @@
     },
     "cassette": {
       "input_sha256": "703280ff616da59ded809cc4403cb86ec7853d2b223c6066deb7cfd9af2b3c33",
-      "output_sha256": "b96c8ead672c4f3a97a67835f22b9b348dc350b84b2cf48e4a9608f95bb8c313",
+      "output_sha256": "c0a1b002ac9d4e2f32f50443cee6089d630dd73d57e3c726ed6c86b905fa3437",
       "source": "targets/nw-zx300/ui/cassette/Cassette.qml"
     },
     "preferences": {
@@ -429,8 +429,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "b561fc597b0c21f8ad2cb42977b1de1ede852a302ad966da38e5e8daecdc2603",
-  "bundle_size": 20716596,
+  "bundle_sha256": "7b5ada72d4385e359fdf77bd6bd682382e901c717ae74b51913125736e68e11b",
+  "bundle_size": 20719627,
   "new_members": [
     {
       "name": "list-search",
@@ -549,7 +549,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "0fcb8fc267734b039f33c7f5764a28428f375a59f80c334183c3c7ec9a71e106",
+      "sha256": "21faa2acca34ac2967749c2624bc97e61af9aa0e86c407ea227179e6043a93f1",
       "owner": "0:100"
     },
     {
@@ -781,7 +781,7 @@
       "source": "targets/nw-zx300/bin/libpm_apphook.so",
       "mode": "644",
       "destination": "$PM/libpm_apphook.so",
-      "sha256": "10d4f0a551ebc80290c3cfadcbf622b5de545f56bc75fb06d30f2dd6cf50e4da"
+      "sha256": "0f20459cfb1e6da7645f573e72a48babf95c13e44a0b442bd47c401c82624f31"
     },
     {
       "name": "dsee",
@@ -1097,7 +1097,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "0cb590fc8efca4661e25651a8d4172c5d6b1f14ee9e8027eaeec67ce76e41360"
+      "sha256": "75cb39192015f02a4c37ac2e8f8bc4fc0697a67559ed7d6d7b07c9924c8ca490"
     },
     {
       "name": "info-art",
