@@ -22,6 +22,22 @@ var T = {
     "Cancel": ["取消", "キャンセル"],
     "OK": ["確定", "OK"],
 
+    // r50: Look up lyrics for Sony's player (its options, ui/lyrics/LyricsLookup.qml); Sony's
+    // Display Lyrics is 顯示歌詞 / 歌詞表示
+    "Look up lyrics": ["搜尋歌詞", "歌詞を検索"],
+    "Looking up lyrics…": ["正在搜尋歌詞…", "歌詞を検索しています…"],
+    "No song is playing.": ["沒有正在播放的歌曲。", "再生中の曲がありません。"],
+    "Timed lyrics saved (%1 lines). Display Lyrics shows them.": ["已儲存同步歌詞（%1 行）。可在「顯示歌詞」中查看。", "同期歌詞を保存しました（%1行）。「歌詞表示」で表示できます。"],
+    "YouTube Music has this song's lyrics only without timing. Nothing was saved.": ["YouTube Music 只有此歌曲未同步的歌詞，沒有儲存。", "YouTube Music にはこの曲の同期していない歌詞しかありません。保存していません。"],
+    "YouTube Music has no lyrics for this song.": ["YouTube Music 沒有此歌曲的歌詞。", "YouTube Music にこの曲の歌詞はありません。"],
+    "This song was not found on YouTube Music.": ["在 YouTube Music 上找不到此歌曲。", "YouTube Music でこの曲が見つかりませんでした。"],
+    "This song already has a lyrics file. It was kept as it is.": ["此歌曲已有歌詞檔案，已保留原檔。", "この曲にはすでに歌詞ファイルがあります。そのまま残しました。"],
+    "This song's file was not found in the music library.": ["在音樂庫中找不到此歌曲的檔案。", "ミュージックライブラリにこの曲のファイルが見つかりません。"],
+    "Connect to Wi-Fi to look up lyrics.": ["請連線至 Wi-Fi 以搜尋歌詞。", "歌詞を検索するには Wi-Fi に接続してください。"],
+    "The lyrics file could not be saved.": ["無法儲存歌詞檔案。", "歌詞ファイルを保存できませんでした。"],
+    "YouTube Music did not answer. Try again later.": ["YouTube Music 沒有回應，請稍後再試。", "YouTube Music から応答がありません。後でもう一度お試しください。"],
+    "No answer. Try again.": ["沒有回應，請再試一次。", "応答がありません。もう一度お試しください。"],
+
     // Bluetooth receiver (ui/btrx)
     "No track information": ["沒有歌曲資訊", "曲の情報がありません"],
     "This app can't seek": ["此應用程式無法調整播放位置", "このアプリは再生位置を変更できません"],

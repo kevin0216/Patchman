@@ -53,8 +53,10 @@ def main():
     for sub in ('cassette', 'i18n', 'common'):   # r45: common, Sony's list edge glow
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():
-            if f.is_file():
+            if f.suffix in ('.qml', '.js'):
                 (out / sub / f.name).write_text(fixture(f.read_text()))
+            elif f.is_file():                   # (r50: ui/common/goto_icon.png) as it is
+                shutil.copy(f, out / sub / f.name)
     (out / 'net').mkdir()
     for name in ('NetState.qml', 'NetText.js'):
         (out / 'net' / name).write_text(fixture((UI / 'net' / name).read_text()))

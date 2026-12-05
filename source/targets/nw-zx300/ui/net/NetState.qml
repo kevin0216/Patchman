@@ -75,6 +75,9 @@ Item {
     // ahead): the status bar's activity mark shows (ui/topbar/ActivityMark.qml)
     readonly property bool caching: !!s.caching
     readonly property bool meter: !!s.meter   // r39: the digital level meter on Now Playing
+    // r49: false while the meter or the spectrum is shown and the screen is off: netplayd measures
+    // neither then, and Now Playing stops reading and drawing them (an older netplayd: always lit)
+    readonly property bool lit: s.lit !== false
     // r41: what Now Playing shows in the artwork's place (Options ▸ Change Playback Screen): "cover",
     // "spectrum" (the spectrum analyzer) or "meter" (the digital level meter); an older netplayd has
     // only meter

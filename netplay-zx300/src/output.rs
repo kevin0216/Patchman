@@ -635,7 +635,8 @@ struct Meter {
 
 impl Meter {
     fn feed(&mut self, frames: &[i16], rate: u32) {
-        if !METER.load(std::sync::atomic::Ordering::Relaxed) {
+        // r49: nothing measured with the screen off (the page does not read it then)
+        if !METER.load(std::sync::atomic::Ordering::Relaxed) || !crate::spectrum::screen_lit() {
             self.pending.clear();
             self.chunk = (0, 0, 0);
             return;
@@ -691,6 +692,8 @@ impl Meter {
 // sound service (with aplay nothing reaches the analyzer), "off" otherwise.
 // r41: "spectrum" instead while Now Playing shows the spectrum analyzer (spectrum.rs) and the screen
 // is lit: pmlevel puts the analyzer in Sony's spectrum mode and writes <ui dir>/spectrum-dsp.
+// r49: the meter's "on" too only while the screen is lit (spectrum.rs reads the backlight while
+// either is shown).
 pub static SONY_OUTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// what pmlevel was told last: 0 off, 1 the levels ("on"), 2 the spectrum ("spectrum")
 static ANALYZER_TOLD: std::sync::Mutex<Option<u8>> = std::sync::Mutex::new(None);
@@ -708,7 +711,9 @@ pub fn analyzer_update() {
         0
     } else if crate::spectrum::asked() && crate::spectrum::screen_lit() {
         2
-    } else if METER.load(Ordering::SeqCst) {
+    } else if METER.load(Ordering::SeqCst) && crate::spectrum::screen_lit() {
+        // r49: not with the screen off (Sony's analyzer measured for a meter nobody saw: 3% of a
+        // core, pmlevel 1.3%, the page's reads and redraws 6-8%, while playing with the screen off)
         1
     } else {
         0
@@ -781,6 +786,8 @@ mod meter_tests {
 
     #[test]
     fn measures_only_when_on_and_after_the_delay() {
+        let _spectrum = crate::spectrum::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::spectrum::set_screen_lit(true);
         let mut m = Meter::default();
         METER.store(false, std::sync::atomic::Ordering::Relaxed);
         m.feed(&[1000, -2000, 3000, -4000], 44100);
@@ -791,6 +798,13 @@ mod meter_tests {
         assert_eq!(m.pending.len(), 1);
         assert_eq!((m.pending[0].1, m.pending[0].2), (12000, 200));
         assert!(m.last.is_none());
+        // r49: the screen off: nothing measured, what waited is dropped
+        crate::spectrum::set_screen_lit(false);
+        m.feed(&block, 44100);
+        assert!(m.pending.is_empty());
+        crate::spectrum::set_screen_lit(true);
+        m.feed(&block, 44100);
+        assert_eq!(m.pending.len(), 1);
         METER.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }

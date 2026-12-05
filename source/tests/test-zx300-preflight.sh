@@ -241,6 +241,10 @@ if [ -n "$QMLTEST" ]; then
     QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
         "$QMLTEST" -input "$WORK/net/tst_net.qml" > "$WORK/net.log" 2>&1 || { cat "$WORK/net.log"; die "tst_net"; }
     ok "tst_net: $(grep '^Totals' "$WORK/net.log" | cut -d, -f1-2)"
+    # r50: timed lyrics for Sony's player (ui/lyrics), from the same fixture.
+    QML_XHR_ALLOW_FILE_READ=1 QML_XHR_ALLOW_FILE_WRITE=1 QT_QPA_PLATFORM=offscreen \
+        "$QMLTEST" -input "$WORK/net/tst_lyrics.qml" > "$WORK/lyrics.log" 2>&1 || { cat "$WORK/lyrics.log"; die "tst_lyrics"; }
+    ok "tst_lyrics: $(grep '^Totals' "$WORK/lyrics.log" | cut -d, -f1-2)"
     if [ $# -ge 1 ]; then
         python3 -I -B "$HERE/tests/zx300-qml/prepare-screens.py" "$1" "$WORK/screens" >/dev/null
         # (r42: Home's tiles save their slots in the fixture's state/)

@@ -123,7 +123,8 @@ Item {
     }
 
     // ---- the levels ------------------------------------------------------------------------
-    readonly property bool playing: visible && !!net && net.playing
+    // r49: and the screen lit (net.lit): with it off netplayd measures nothing, and the view rests
+    readonly property bool playing: visible && !!net && net.playing && net.lit !== false
     readonly property bool reading: playing && !frozen
     property bool longFrozen: false
     Timer { interval: 3000; running: view.frozen && view.playing; onTriggered: view.longFrozen = true }

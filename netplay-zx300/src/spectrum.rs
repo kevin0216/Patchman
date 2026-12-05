@@ -71,9 +71,16 @@ pub fn asked() -> bool {
     ASKED.lock().unwrap_or_else(|e| e.into_inner()).map_or(false, |t| t.elapsed() < LEASE)
 }
 
-/// The screen was lit at the last check.
+/// The screen was lit at the last check (true when nothing measured needs to know: neither the
+/// spectrum nor, r49, the level meter is shown).
 pub fn screen_lit() -> bool {
     SCREEN.load(Ordering::SeqCst)
+}
+
+/// (tests: the screen as a check would have found it)
+#[cfg(test)]
+pub fn set_screen_lit(lit: bool) {
+    SCREEN.store(lit, Ordering::SeqCst);
 }
 
 fn backlight_path() -> String {
@@ -214,8 +221,9 @@ impl Analyzer {
         }
         self.checked = Some(now);
         let asked = asked();
-        // (the backlight is read only while the spectrum is asked)
-        let lit = !asked || screen_on();
+        // (the backlight is read only while the spectrum is asked, or r49 the level meter is shown:
+        // with the screen off neither is measured, and the page stops reading them, state.json "lit")
+        let lit = !(asked || crate::output::METER.load(Ordering::SeqCst)) || screen_on();
         let lit_changed = SCREEN.swap(lit, Ordering::SeqCst) != lit;
         if LAST_ASKED.swap(asked, Ordering::SeqCst) != asked || lit_changed {
             crate::output::analyzer_update();
@@ -582,6 +590,25 @@ mod tests {
         let mut a = Analyzer::to(44100, out);
         a.feed(&sine(1000.0, 16000.0, 44100, 0.1), 44100);
         assert!(!a.on);
+
+        // r49: the level meter shown (no spectrum): the backlight is read too, and the screen off
+        // is known (output.rs measures nothing for the meter then, pmlevel is told "off")
+        crate::output::METER.store(true, Ordering::SeqCst);
+        std::fs::write(dir.join("brightness"), "0\n").unwrap();
+        let mut a = Analyzer::to(44100, out);
+        a.feed(&sine(1000.0, 16000.0, 44100, 0.1), 44100);
+        assert!(!a.on);
+        assert!(!screen_lit());
+        std::fs::write(dir.join("brightness"), "90\n").unwrap();
+        let mut a = Analyzer::to(44100, out);
+        a.feed(&sine(1000.0, 16000.0, 44100, 0.1), 44100);
+        assert!(screen_lit());
+        // neither shown: the backlight is not read, and counts as lit
+        crate::output::METER.store(false, Ordering::SeqCst);
+        std::fs::write(dir.join("brightness"), "0\n").unwrap();
+        let mut a = Analyzer::to(44100, out);
+        a.feed(&sine(1000.0, 16000.0, 44100, 0.1), 44100);
+        assert!(screen_lit());
         std::env::remove_var("NETPLAY_BACKLIGHT");
         let _ = std::fs::remove_dir_all(&dir);
     }

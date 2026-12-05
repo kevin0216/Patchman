@@ -12,6 +12,10 @@
 //!   page-N.json     a YouTube Music page the QML asked for, with its artwork already in art/
 //!   lyrics.json     r45: the playing song's lyrics, when the QML asked for them ("lyrics ID"),
 //!                   timed when YouTube has them so
+//!   lrc.0 … lrc.7   r50: commands from Look up lyrics in Sony's player (ui/lyrics/LyricsLookup.qml):
+//!                   "sonylyrics", answered in sonylyrics.json (sonylrc.rs)
+//!   lrc.8, lrc.9    r50: from the lyrics mark of Sony's player screens (ui/lyrics/LyricsMark.qml):
+//!                   "lyricsmark", answered in lyricsmark.json
 //! Signing in to YouTube happens on a page the Walkman serves while its sign-in screen is open
 //! (pair.rs); state.json says whether it is signed in and what that screen shows.
 //! Artwork is fetched here because Sony's Qt cannot fetch HTTPS images itself.
@@ -400,6 +404,68 @@ impl LyricsKept {
             Some(Some(_)) => "yes",
             Some(None) => "no",
             None => "",
+        }
+    }
+}
+
+/// r50 (owner, 2026-12-06: the lyrics icon "when timed lyrics is available just like how original
+/// Sony does"): whether Sony's song `entry` (its id in the library `db`, on `storages`: mtpdb.rs)
+/// has timed lyrics beside its file (sonylrc.rs timed_beside). No song, no file: false.
+fn lyrics_mark(entry: i64, db: &Path, storages: &[(&str, &str)]) -> bool {
+    crate::mtpdb::song(db, entry, storages).map(|s| crate::sonylrc::timed_beside(&s.path)).unwrap_or(false)
+}
+
+/// r50: Look up lyrics for Sony's song `ask` (sonylrc.rs): its file (where the library `db` has it,
+/// on `storages`: mtpdb.rs), the song on YouTube Music, its timed lyrics saved beside the file; the
+/// answer sonylyrics.json gets. Nothing is asked of YouTube without the network or the file.
+fn sony_lyrics(ask: &crate::sonylrc::Ask, yt: &yt::Client, db: &Path, storages: &[(&str, &str)], online: bool) -> serde_json::Value {
+    use crate::sonylrc::{look_up, lrc, same_song, save, Found, Saved};
+    let answer = |st: &str| json!({ "id": ask.id, "st": st });
+    let file = match crate::mtpdb::song(db, ask.entry, storages) {
+        Ok(s) if !same_song(&s.title, &ask.title) => {
+            log(&format!("sony lyrics: the library's song {} has another title", ask.entry));
+            return answer("nofile");
+        }
+        Ok(s) if !s.path.is_file() => {
+            log(&format!("sony lyrics: the library's file for song {} is not there", ask.entry));
+            return answer("nofile");
+        }
+        Ok(s) => s.path,
+        Err(e) => {
+            log(&format!("sony lyrics: song {} not found in the library: {e}", ask.entry));
+            return answer("nofile");
+        }
+    };
+    if !online {
+        return answer("offline");
+    }
+    let found = look_up(ask, |q| crate::net::retry("search", || yt.search_songs(q)), |v| yt.song_lyrics(v));
+    let found_as = |it: &yt::Item, st: &str| { let mut v = answer(st); v["title"] = json!(it.t); v["artist"] = json!(it.s); v };
+    match found {
+        Found::Timed(it, l) => match save(&file, &lrc(ask, &l)) {
+            Saved::Written(p) => {
+                log(&format!("sony lyrics: {} timed lines saved", l.lines.len()));
+                let mut v = found_as(&it, "saved");
+                v["lines"] = json!(l.lines.len());
+                v["file"] = json!(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                v
+            }
+            Saved::Exists => found_as(&it, "exists"),
+            Saved::Failed(e) => {
+                log(&format!("sony lyrics: not saved: {e}"));
+                let mut v = answer("error");
+                v["msg"] = json!("write");
+                v
+            }
+        },
+        Found::Untimed(it) => found_as(&it, "untimed"),
+        Found::None(it) => found_as(&it, "none"),
+        Found::NoMatch => answer("nomatch"),
+        Found::Error(e) => {
+            log(&format!("sony lyrics: {e}"));
+            let mut v = answer("error");
+            v["msg"] = json!("youtube");
+            v
         }
     }
 }
@@ -794,6 +860,34 @@ impl Daemon {
                 }).collect();
                 write_atomic(&Path::new(ui_dir()).join("queue.json"), json!({ "idx": idx, "items": items }).to_string().as_bytes());
             }
+            // r50 (owner: timed lyrics for Sony's songs): sonylyrics ID TITLE ARTIST ALBUM LENGTH_MS ENTRY, the
+            // song Sony's player has looked up on YouTube Music and its timed lyrics saved beside it
+            // (sonylrc.rs), the answer in sonylyrics.json
+            "sonylyrics" => {
+                let Some(ask) = crate::sonylrc::Ask::from_lines(&lines[1..]) else { return };
+                let yt = self.yt.clone();
+                std::thread::spawn(move || {
+                    let dir = PathBuf::from(ui_dir());
+                    let out = |v: serde_json::Value| write_atomic(&dir.join("sonylyrics.json"), v.to_string().as_bytes());
+                    out(json!({ "id": ask.id, "st": "looking" }));
+                    let v = sony_lyrics(&ask, &yt, Path::new(crate::mtpdb::DB), crate::mtpdb::STORAGES, crate::net::up());
+                    out(v);
+                });
+            }
+            // r50 (owner: the lyrics icon for timed lyrics): lyricsmark ID ENTRY, whether Sony's song ENTRY
+            // (the player screen's entry_id) has timed lyrics beside its file, into lyricsmark.json
+            "lyricsmark" => {
+                let id = a(1).chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect::<String>();
+                let entry = a(2).parse::<i64>().unwrap_or(0);
+                if id.is_empty() {
+                    return;
+                }
+                std::thread::spawn(move || {
+                    let timed = lyrics_mark(entry, Path::new(crate::mtpdb::DB), crate::mtpdb::STORAGES);
+                    write_atomic(&PathBuf::from(ui_dir()).join("lyricsmark.json"),
+                                 json!({ "id": id, "entry": entry, "timed": timed }).to_string().as_bytes());
+                });
+            }
             // r45 (owner: Now Playing's Lyrics): lyrics ID, the playing song's lyrics into lyrics.json
             // (ask_lyrics); none for a song that is not YouTube's (DLNA)
             "lyrics" => {
@@ -1114,6 +1208,9 @@ impl Daemon {
         v["lang"] = json!(self.yt.hl());
         v["meter"] = json!(crate::output::METER.load(Ordering::SeqCst));
         v["display"] = json!(crate::spectrum::display());   // r41
+        // r49: false while the meter or the spectrum is shown and the screen is off (neither is
+        // measured then; the page stops reading them)
+        v["lit"] = json!(crate::spectrum::screen_lit());
         // the current track is a favourite (Now Playing's heart)
         let cur = self.sh.queue.lock().unwrap().get(st.idx).map(|q| q.v.clone()).unwrap_or_default();
         v["favNow"] = json!(st.src == "yt" && !cur.is_empty() && self.lib.is_favorite(&format!("v:{cur}")));
@@ -1353,7 +1450,7 @@ pub fn run() {
             .filter(|e| {
                 let n = e.file_name();
                 let n = n.to_string_lossy();
-                n.len() == 5 && (n.starts_with("cmd.") || n.starts_with("app-")) && n.as_bytes()[4].is_ascii_digit()
+                n.len() == 5 && (n.starts_with("cmd.") || n.starts_with("app-") || n.starts_with("lrc.")) && n.as_bytes()[4].is_ascii_digit()
             })
             .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
             .collect();
@@ -1796,6 +1893,56 @@ mod lyrics_tests {
 
     /// r47: Lyrics' availability: as kept with a download, else as looked up; without the network,
     /// only lyrics already here
+    /// r50: Look up lyrics for Sony's song: without the song's file (not in the library, another
+    /// song's title there, the file not there) or without the network, nothing is asked of YouTube
+    /// the lyrics mark: timed lyrics beside the library's file of the song, by its id (with Sony's top
+    /// bits too); none for a song not there, without a file, or with an LRC that is not timed
+    #[test]
+    fn lyrics_mark_for_a_library_song() {
+        let dir = std::env::temp_dir().join(format!("netplay-lyricsmark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("contents/MUSIC/Artist B");
+        std::fs::create_dir_all(&folder).unwrap();
+        // the made-up library of mtpdb.rs's tests: song 1002 is internal/MUSIC/Artist B/02 Song B.mp3
+        let db = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/mtpdb-test.db");
+        let internal = dir.join("contents").display().to_string();
+        let at = [("internal", internal.as_str())];
+        assert!(!lyrics_mark(1002, &db, &at));                              // no file
+        std::fs::write(folder.join("02 Song B.mp3"), b"ID3").unwrap();
+        assert!(!lyrics_mark(1002, &db, &at));                              // no LRC
+        std::fs::write(folder.join("02 Song B.lrc"), "[ti:Song B]\nwords\n").unwrap();
+        assert!(!lyrics_mark(1002, &db, &at));                              // not timed
+        std::fs::write(folder.join("02 Song B.lrc"), "[ti:Song B]\n[00:01.00]words\n").unwrap();
+        assert!(lyrics_mark(1002, &db, &at));
+        assert!(lyrics_mark(0x1000_0000 | 1002, &db, &at));                 // the screen's entry_id
+        assert!(!lyrics_mark(4321, &db, &at) && !lyrics_mark(0, &db, &at));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sony_lyrics_without_the_file_or_the_network() {
+        let dir = std::env::temp_dir().join(format!("netplay-sonylyrics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("contents/MUSIC/Artist B");
+        std::fs::create_dir_all(&folder).unwrap();
+        // the made-up library of mtpdb.rs's tests: song 1002 is internal/MUSIC/Artist B/02 Song B.mp3
+        let db = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/mtpdb-test.db");
+        let internal = dir.join("contents").display().to_string();
+        let at = [("internal", internal.as_str())];
+        let ask = |title: &str, entry: &str| crate::sonylrc::Ask::from_lines(&["q1", title, "Artist", "Album", "228000", entry]).unwrap();
+        let yt = yt::Client::new();
+        let nofile = json!({ "id": "q1", "st": "nofile" });
+        assert_eq!(sony_lyrics(&ask("Song B", "1002"), &yt, &db, &at, true), nofile);   // the file not there
+        std::fs::write(folder.join("02 Song B.mp3"), b"ID3").unwrap();
+        assert_eq!(sony_lyrics(&ask("Song B", ""), &yt, &db, &at, true), nofile);       // no id
+        assert_eq!(sony_lyrics(&ask("Song B", "4321"), &yt, &db, &at, true), nofile);   // not in the library
+        assert_eq!(sony_lyrics(&ask("Song A", "1002"), &yt, &db, &at, true), nofile);   // another song
+        assert_eq!(sony_lyrics(&ask("Song B", "1002"), &yt, &db, &at, false), json!({ "id": "q1", "st": "offline" }));
+        assert_eq!(sony_lyrics(&ask("Song B", "268436458"), &yt, &db, &at, false), json!({ "id": "q1", "st": "offline" }));   // 0x10000000 | 1002
+        assert!(!folder.join("02 Song B.lrc").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn lyrics_now_from_downloads_and_without_the_network() {
         // kept with a download: as kept, online or not

@@ -14,6 +14,8 @@ const MUSIC_API: &str = "https://music.youtube.com/youtubei/v1/";
 const PLAYER_API: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 const WEB_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const WEB_REMIX_VERSION: &str = "1.20260707.12.00";
+/// r50: YouTube Music's search narrowed to songs (its Songs chip), for search_songs
+const SONGS_ONLY: &str = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
 pub const VISION_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -1222,6 +1224,15 @@ impl Client {
         Ok(p)
     }
 
+    /// r50: the song rows of a search, signed out (sonylrc.rs: a song of Sony's player looked up for
+    /// its lyrics, the same for everyone: nothing added to the signed-in traffic). Songs only
+    /// (SONGS_ONLY): their rows carry the song's length ("Artist • Album • 3:48"), which the plain
+    /// search's top songs do not ("Song • Artist • 2.7B plays"), and no videos.
+    pub fn search_songs(&self, q: &str) -> Result<Vec<Item>, String> {
+        let p = page_from(&self.music_with("search", json!({ "query": q, "params": SONGS_ONLY }), "", true)?);
+        Ok(p.sections.into_iter().flat_map(|s| s.items).filter(|i| i.k == "song" && !i.v.is_empty()).collect())
+    }
+
     /// An album (MPREb_…), playlist (VL…) or artist (UC…) page.
     pub fn browse(&self, id: &str) -> Result<Page, String> {
         Ok(page_from(&self.music("browse", json!({ "browseId": id }))?))
@@ -1317,6 +1328,20 @@ impl Client {
             eprintln!("[netplayd] {e}: the web client's words instead");
             Ok(None)
         })
+    }
+
+    /// r50: a song's lyrics as Look up lyrics asks them for Sony's player (sonylrc.rs), all signed
+    /// out: timed when YouTube has them so (lyrics_timed); when that request was refused or could
+    /// not be read, the web client's words (`lines` empty: untimed), so the answer says what the
+    /// song has; None when it has no lyrics. Each request asked again once if the network changed
+    /// under it (net::retry).
+    pub fn song_lyrics(&self, video: &str) -> Result<Option<Lyrics>, String> {
+        use crate::net::retry;
+        let Some(page) = retry("lyrics", || self.lyrics_page(video))? else { return Ok(None) };
+        if let Some(l) = retry("lyrics", || self.lyrics_timed(&page))? {
+            return Ok(Some(l));
+        }
+        retry("lyrics", || Ok(lyrics_from(&self.music_with("browse", json!({ "browseId": page }), "", true)?)))
     }
 
     pub fn signed_in(&self) -> bool {

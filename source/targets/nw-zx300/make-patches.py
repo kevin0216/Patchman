@@ -29,7 +29,8 @@ CASSETTE_ROW_HOOK = 'Loader{source:"file:///system/vendor/sony-peq/ui/cassette/C
 CASSETTE_PANEL_HOOK = 'Loader{\nid:cassettePanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/cassette/CassettePanel.qml"\nonLoaded:item.closed.connect(function(){pmClose(cassettePanelLoader)})\n}\n'
 WIFI_PANEL_HOOK = 'Loader{\nid:wifiPanelLoader\nanchors.fill:parent\nz:1002\nactive:false\nsource:"file:///system/vendor/sony-peq/ui/wifi/WifiPanel.qml"\nonLoaded:item.closed.connect(function(){wifiPanelLoader.active=false})\n}\n'
 NET_TILES_HOOK = 'Loader{id:pmTiles;z:-1;source:"file:///system/vendor/sony-peq/ui/net/LibraryTiles.qml";onLoaded:item.attach(base)}\n'   # r42: id, under the lifted tile
-POWER_MENU_HOOK = ('Loader{\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
+# r50: id pmPower: the options of Sony's player call pmPower.item.lookUpLyrics() (ui/lyrics)
+POWER_MENU_HOOK = ('Loader{\nid:pmPower\nanchors.fill:parent\nsource:"file:///system/vendor/sony-peq/ui/net/PowerMenu.qml"\n'
                    'onLoaded:item.dialog=Qt.binding(function(){return loader.item})\n}\n')
 NET_HOME_HOOK = ('Loader{id:netLoader;anchors.fill:parent;source:"file:///system/vendor/sony-peq/ui/net/NetHome.qml";onLoaded:item.attach(root)}\n'
                  'function closePeqPanel(){return !!(netLoader.item&&netLoader.item.back())}\n'
@@ -292,6 +293,39 @@ def keyboards(sony):
           'keyboards checked; comments and two lines that change nothing removed to fit the slot.')
 
 
+LYRICS_ICON = 'file:///system/vendor/sony-peq/ui/lyrics/lookup.png'
+GOTO_ICON = 'file:///system/vendor/sony-peq/ui/common/goto_icon.png'
+
+
+def lyrics_menu(t):
+    """r50 (owner: "add a button in Settings popup to lookup timed-lyrics for Sony's song and
+    download"): the option menu (0x60eaae, uncompressed, 2896 bytes) gets Look up lyrics after
+    Sony's Display Lyrics (the row with Sony's icon ic_option_show_lyrics.png, only in the player's
+    options; its text comes from the player, and qsTr("020145") here did not match it): its own row,
+    originalIndex -1, Sony's row's type, its icon ui/lyrics/lookup.png; chosen, the menu closes and
+    the main window's pmPower (ui/net/PowerMenu.qml) looks the song up (ui/lyrics/LyricsLookup.qml).
+    To make room, v1.5.1's Go to icon is a file (ui/common/goto_icon.png, its PNG byte for byte)
+    instead of 335 bytes of base64, and the menu's "opacity area click" log line goes."""
+    m = re.search(r'coverIcon:go\?"(data:image/png;base64,([A-Za-z0-9+/=]+))":', t)
+    assert m, 'Go to icon'
+    import base64
+    icon = (HERE / 'ui/common/goto_icon.png').read_bytes()
+    assert base64.b64decode(m.group(2)) == icon, 'ui/common/goto_icon.png is not v1.5.1\'s Go to icon'
+    t = once(t, m.group(1), GOTO_ICON)
+    t = once(t, 'console.log("opacity area click")\n', '')
+    t = once(t, 'if(row.goTo){base.closed();cassetteMainWindow.openGoTo();return}\n',
+             'if(row.goTo){base.closed();cassetteMainWindow.openGoTo();return}\n'
+             'if(row.originalIndex<0){base.closed();pmPower.item.lookUpLyrics();return}\n')
+    m = re.search(r'tempModel\.append\(\{goTo:go,.*?\}\)\n', t, re.S)
+    assert m, 'menu row'
+    t = once(t, m.group(0), m.group(0) +
+             'if(/show_lyrics/.test(base.model.coverIcon(i)))tempModel.append({goTo:false,list_data:PathLabels.tr("Look up lyrics"),originalIndex:-1,'
+             'level:1,groupL1:base.model.parentIndex(i),type:base.model.type(i),coverIcon:"%s"})\n' % LYRICS_ICON)
+    return t, (' r50: Look up lyrics after Display Lyrics in the player\'s options (ui/lyrics/LyricsLookup.qml, '
+               'through the main window\'s pmPower); v1.5.1\'s Go to icon is ui/common/goto_icon.png and the '
+               'menu\'s log line is gone, to make room.')
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
@@ -379,8 +413,86 @@ def main():
     before = v151(6493601)
     t = once(before, 'property int labelTitleHeight: base.compactMetadata ? 43 : 47\n', 'property int labelTitleHeight: 47\n')
     t = once(t, 'property int pixelSizeTitle: base.compactMetadata ? 30 : 34\n', 'property int pixelSizeTitle: 34\n')
+    # r50 (owner, 2026-12-06: "can you show the lyrics icon when timed lyrics is available just like
+    # how original Sony does when lyrics available?"): Sony's lyrics mark also for a song with timed
+    # lyrics beside its file (ui/lyrics/LyricsMark.qml asks netplayd for the screen's song: Sony's own
+    # lyrics_status comes from its library's link to a lyrics file, made only as it takes a song in,
+    # never for an LRC saved later), and left of the artist on every player screen, as v1.5.1's compact
+    # metadata has it (the artist row narrower beside it): on the others it was beside the album row,
+    # which the ZX300's buttons above the 72 px navigation bar cover.
+    # A tap on the mark opens Display Lyrics (owner, 2026-12-06: "clicking that lyrics icon also open
+    # lyrics screen"): LyricsMark.qml is given the mark and sends the options row's index itself.
+    t = once(t, 'property int labelArtistWidth: base.compactMetadata && (base.modeHiRes || base.lyrics_status === 2) ? 372 : 464\n',
+             'property int labelArtistWidth: (base.compactMetadata && base.modeHiRes) || lyricsImage.visible ? 372 : 464\n')
+    t = once(t, 'id: lyricsImage\nvisible: base.lyrics_status === 2 ? true : false\n'
+                'anchors {right: base.compactMetadata ? labelArtist.left : labelAlbum.left; top: base.compactMetadata ? labelArtist.top : labelAlbum.top}\n',
+             'id: lyricsImage\nvisible: base.lyrics_status === 2 || pmMark.timed\n'
+             'anchors {right: labelArtist.left; top: labelArtist.top}\n')
+    t = with_line(t, 'Loader{id:pmMark;readonly property bool timed:!!item&&item.timed;'
+                     'source:"file:///system/vendor/sony-peq/ui/lyrics/LyricsMark.qml";'
+                     'onLoaded:{item.screen=Qt.binding(function(){return base.parent});item.icon=lyricsImage}}\n')
     write('6315a1-player-title.json', before, t,
-          'NW-ZX300 r41: the player screen\'s title at Sony\'s own size (34 px on a 47 px row, as on the digital level meter screen), also in v1.5.1\'s compact metadata.')
+          'NW-ZX300 r41: the player screen\'s title at Sony\'s own size (34 px on a 47 px row, as on the digital level meter screen), also in v1.5.1\'s compact metadata. '
+          'r50: Sony\'s lyrics mark also for a song with timed lyrics beside its file (ui/lyrics/LyricsMark.qml), left of the artist on every player screen; a tap on it opens Display Lyrics.')
+
+    # r50 (owner: "port netplay's timed lyrics and animation to Sony's Player"; "Don't make it as pop
+    # up like original, make it like how NetPlay player works"; then, asked whether Sony's parts of it
+    # could be left out, "Go ahead"): Sony's synced lyrics screen (SyncLyricDisp, 0x635fb6, Display
+    # Lyrics: a popup screen over the player) is the network player's Lyrics page
+    # (ui/lyrics/SyncLyrics.qml), loaded between the status bar (the page says where that ends:
+    # Sony's screen covers the whole screen) and Sony's navigation bar. Sony's popup is not made at
+    # all: its frame, its list of the lines (with their items), masks, scroll indicator, "no lyrics"
+    # box and close button (from its first line to the navigation bar, cut by those two lines, so
+    # none of Sony's text is kept here). What Sony's player uses stays: the screen's properties
+    # (lyric_list, sync_lyric_current_index, target_current_index, navigation_bar), its signals, p,
+    # the navigation bar, and the functions it calls (lyricDisp*), which now only keep what they are
+    # told for the page: pm_state (0 none yet, 1 no lyrics, 2 an unreadable file, 3 lines), pm_timed
+    # (Sony follows the lines: it scrolls them, with or without its animation), the line followed
+    # (target_current_index) and whether a tap may jump (p.is_enable_index_jump), as Sony's own set
+    # them. p's two values from the list's height go. The navigation bar's Back goes to the page,
+    # which plays its opening backwards and then sends Sony's Back. Comments removed to fit the slot.
+    before = sony(0x635fb6)
+    t = drop_inline_comments(before)
+    popup_from = t.index('    Item {\n        id: backGround\n')
+    popup_to = t.index('    NavigationBar {\n        id: footer\n')
+    t = (t[:popup_from]
+         + '    Loader{id:pmLyrics;anchors{left:parent.left;right:parent.right;top:parent.top;topMargin:item?item.pageTop:0;bottom:footer.top}'
+           'source:"file:///system/vendor/sony-peq/ui/lyrics/SyncLyrics.qml";onLoaded:item.attach(syncLyricDisp,p)}\n'
+         + t[popup_to:])
+    calls_from = t.index('    function lyricDispEmpty()')
+    calls_from = t.rindex('\n', 0, calls_from) + 1
+    anim = '    NumberAnimation { id: anim; target: view; property: "contentY"; duration: p.list_animation_duration }\n'
+    calls_to = t.index(anim) + len(anim)
+    t = (t[:calls_from]
+         + '    property int pm_state: 0\n'
+           '    property bool pm_timed: false\n'
+           '    function pmShow(s,timed,jumps){pm_state=s;if(timed!==undefined)pm_timed=timed;if(jumps!==undefined)p.is_enable_index_jump=jumps;'
+           'syncLyricDisp.target_current_index=syncLyricDisp.sync_lyric_current_index}\n'
+           '    function lyricDispEmpty(){pmShow(1,false,false)}\n'
+           '    function lyricDispInvalid(){pmShow(2,false,false)}\n'
+           '    function lyricDispInit(){pmShow(0,false,false)}\n'
+           '    function lyricDispScrollPositionReset(){pmShow(3,false,false)}\n'
+           '    function lyricDispNotScroll(){pmShow(3)}\n'
+           '    function lyricDispScrollAnimationOff(){pmShow(3,true,true)}\n'
+           '    function lyricDispScrollAnimationOn(){pmShow(3,true)}\n'
+           '    function animationScroll(){pmShow(3,true)}\n'
+           '    function scrollPositionChange(){}\n'
+         + t[calls_to:])
+    for line in ('        property int lyric_disp_line: view.height / line_spacing + 1\n',
+                 '        property real correction_scroll: (line_spacing * lyric_disp_line - view.height) / 2\n'):
+        t = once(t, line, '')
+    t = once(t, '        onBack: syncLyricDisp.backButtonClicked()\n',
+             '        onBack: pmLyrics.item?pmLyrics.item.close():syncLyricDisp.backButtonClicked()\n')
+    # nothing left that names what was cut
+    gone = re.findall(r'\b(view|backGround|popupArea|noLyricDisp|nonLyricInfo|anim|lyricsOff|indicator|delegate|listItem|upperMaskImage|lowerMaskImage)\b', t)
+    assert not gone, gone
+    write('635fb6-lyrics.json', before, t,
+          'NW-ZX300 r50: Sony\'s synced lyrics screen (Display Lyrics) opens as the network player\'s Lyrics page '
+          '(ui/lyrics/SyncLyrics.qml): a header with the cover, title, artist and play button, the line being sung '
+          'bold and larger, growing in as the next comes and scrolling to the middle, the page opening from the '
+          'player screen and closing back into it (Back plays it backwards, then Sony\'s Back); Sony\'s popup (frame, '
+          'list, masks, "no lyrics" box, close button) is not made: the functions Sony\'s player calls keep only what '
+          'they are told (pm_state, pm_timed, the line followed, whether a tap may jump). Comments removed to fit the slot.')
 
     # r39: USB DAC (0x679458): with the 72 px bar its volume buttons ran under the bar (its parts are
     # stacked from the top). The AVLS mark's row takes no room while the mark is hidden, and the
@@ -963,7 +1075,7 @@ def main():
     t = once(t, 'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n',
              'Loader{\nanchors.fill:parent\nid:loader\nsource:"qrc:/framework/Dialog.qml"\nenabled:true\nvisible:true\n}\n' + POWER_MENU_HOOK)
     write('611889-swipe.json', before, t,
-          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony\'s main window loads the power menu (ui/net/PowerMenu.qml) over its dialog layer, so it works on every screen.')
+          'NW-ZX300 r41: Sony\'s screen swipes finish with OutCubic instead of OutCirc, over a time scaled with the distance left (140 ms floor above ~93 px, 200 ms at most); moves under 2 px still end at once. r42: Sony\'s main window loads the power menu (ui/net/PowerMenu.qml) over its dialog layer, so it works on every screen. r50: that Loader is pmPower (the options of Sony\'s player call its lookUpLyrics()).')
     before = sony(6501657, False)
     lines = drop_comment_lines(before).splitlines(keepends=True)
     assert lines[-1].strip() == '}', lines[-1]
@@ -1013,7 +1125,12 @@ def main():
              'list_data: go ? "Go to" : nav ? "Audio Path" : label', 'list_data: go ? PathLabels.tr("Go to") : nav ? PathLabels.tr("Audio Path") : label')):
         before = v151(off)
         assert 'AudioPathLabels.js" as PathLabels' in before, hex(off)
-        write(name, before, once(before, old, new), f'NW-ZX300: v1.5.1\'s {what} in Sony\'s language (AudioPathLabels.js tr(), ui/i18n, r36).')
+        t = once(before, old, new)
+        desc = f'NW-ZX300: v1.5.1\'s {what} in Sony\'s language (AudioPathLabels.js tr(), ui/i18n, r36).'
+        if off == 0x60eaae:
+            t, more = lyrics_menu(t)
+            desc += more
+        write(name, before, t, desc)
     for off, name, what, pairs in (
             (0x631b5e, '631b5e-i18n.json', 'Audio Path title',
              [('text: "Audio Path" + viewstyle.empty_string', 'text: PmText.t("Audio Path") + viewstyle.empty_string')]),

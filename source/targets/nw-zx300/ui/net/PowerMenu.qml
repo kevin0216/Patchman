@@ -35,6 +35,19 @@ Item {
         z: 90
         source: "../nfc/NfcSplash.qml"
     }
+    // r50: Look up lyrics (ui/lyrics/LyricsLookup.qml), over every screen as the splash is: the
+    // options of Sony's player call lookUpLyrics() (the main window names this menu's Loader pmPower)
+    Loader {
+        id: lyricsLookup
+        objectName: "patchmanLyricsLookupLoader"
+        parent: menu.parent
+        anchors.fill: parent
+        z: 95
+        source: "../lyrics/LyricsLookup.qml"
+    }
+    function lookUpLyrics() { if (lyricsLookup.item) lyricsLookup.item.lookUp() }
+    // (for the lyrics mark of Sony's player screens: ui/lyrics/LyricsMark.qml)
+    readonly property int lyricsSaved: lyricsLookup.item ? lyricsLookup.item.saved : 0
     readonly property bool shown: !!dialog && dialog.state === "OkCancelDialog"
                                   && powerText !== "010096" && powerText.length > 0
                                   && (dialog.top_message === powerText || dialog.bottom_message === powerText)

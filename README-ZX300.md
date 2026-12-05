@@ -1205,6 +1205,68 @@ and r48 deals with them:
 The slowness itself was the player running short of memory after a long day of use (Sony's memory
 monitor warned of it); that is being looked into separately.
 
+## Memory and battery while the screen is off (r49)
+
+The slowness before the restart of 2026-12-04 came from the player running short of memory. Measured
+on the Walkman since: nothing in the library, Sony's player or the network player's offline pages
+keeps growing when used again (the same seven albums played three times over left the player at the
+same size). Each screen costs memory once (Albums the most, about 25 MB with its covers), and the
+first minutes of the network player online cost the most of all (about 40 MB that day).
+
+Now, each time the screen has been off for 20 seconds, the player clears out what its pages no longer
+use, and after 85 seconds gives the freed memory back to the system: about 5 to 7 MB in the tests.
+Nothing changes while the screen is on. With `Nextman-debug` on the internal storage, the player's
+memory before and after each clear-out goes into `sony_qt.log`, to find out what the network player
+holds after a day online.
+
+Battery, measured on the Walkman the same day. Asleep it uses almost nothing: the battery history
+shows hours asleep without a percent lost, so the battery goes while the Walkman is awake (playing,
+the screen on, or a computer connected). Awake with nothing playing and the screen off, Nextman's own
+programs use a quarter of a percent of one processor core. Playing with the screen off, the network
+player used about 15 % of a core more than Sony's player, most of it for the digital level meter
+(Now Playing's Options ▸ Change Playback Screen), which went on measuring and drawing with nobody
+looking. Now the level meter and the spectrum analyzer rest while the screen is off and come back when
+it lights; the network player then uses a little less than Sony's own player.
+
+Still costing battery: the card emulator, with **Emulate with screen off** on and a card emulated,
+keeps the Walkman from sleeping (stop the card when you don't need it; see
+[Card emulator](#card-emulator-r43)).
+
+The search box in Albums now says 検索 or 搜尋 like the other lists, instead of "Search".
+
+## Timed lyrics in Sony's player (r50)
+
+**Look up lyrics.** In Sony's player, Options (the toolbox button) now has **Look up lyrics** right
+after **Display Lyrics**. It looks up the song on the player screen on YouTube Music (signed out, so
+it does not touch a YouTube sign-in) and saves its timed lyrics next to the song's file, with the
+same name and `.lrc` at the end (for `01 Song.flac`, `01 Song.lrc`), where Sony's player reads a
+song's lyrics. A box in the middle of the screen says how it went; a tap closes it.
+
+- The song only has to be on the player screen, playing or paused; the Walkman has to be on Wi-Fi.
+  Songs on the internal storage and on the microSD card both work.
+- The song is matched by its title, artist and length (YouTube Music's own songs, not videos); at
+  most two songs are asked for their lyrics.
+- Only timed lyrics are saved. When YouTube Music has a song's words without timing, or no lyrics,
+  nothing is written and the box says so.
+- A lyrics file that is already there and that Nextman did not write is never replaced. One that
+  Nextman wrote (it carries `[re:Nextman]`) is written again.
+
+**Display Lyrics** now opens as the network player's Lyrics page, not as Sony's popup: below the
+status bar, the screen turns into a header (the song's cover in the corner, its title and artist,
+and the play button) with the lyrics under it: the cover, the title and artist and the play button
+move into their places in it, while the time bar and the other buttons sink and fade. The line being
+sung is bold, larger and white, grows in as its time comes while the one before shrinks back, and
+the words scroll to keep it in the middle. A tap on a line plays the song from there (when Sony's
+player allows it, as before), and a finger moving the words stops the scrolling for 4 seconds. Back,
+or a tap on the header, turns the page back into the player screen. Lyrics without timing show as
+Sony showed them: every line white.
+
+**The lyrics mark.** Sony's player screens show Sony's lyrics mark left of the artist when a song
+has timed lyrics beside its file (an `.lrc` file with times, such as the ones Look up lyrics saves),
+on every player screen. Sony's own mark comes only for lyrics files its library took in with the
+song, so it never showed for files saved on the Walkman. A tap on the mark opens Display Lyrics, as
+its row in Options does.
+
 ## Cortex-A7 builds (r41)
 
 Every program and library Patchman compiles itself is now built for the ZX300's processor, the

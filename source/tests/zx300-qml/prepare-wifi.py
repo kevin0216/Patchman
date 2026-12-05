@@ -35,7 +35,10 @@ def main():
     for sub in ('wifi', 'i18n', 'common'):   # r36: the tables import ../i18n/Tr.js
         (out / sub).mkdir()
         for f in (UI / sub).iterdir():
-            (out / sub / f.name).write_text(fixture(f.read_text()))
+            if f.suffix in ('.qml', '.js'):
+                (out / sub / f.name).write_text(fixture(f.read_text()))
+            elif f.is_file():                   # (r50: ui/common/goto_icon.png) as it is
+                shutil.copy(f, out / sub / f.name)
     (out / 'topbar').mkdir()
     for name in ('WifiGlyph.qml', 'BatteryIndicator.qml'):
         (out / 'topbar' / name).write_text(fixture((UI / 'topbar' / name).read_text()))

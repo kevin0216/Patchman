@@ -50,8 +50,10 @@ def main():
         for f in (UI / sub).iterdir():
             if f.is_dir():                  # ui/nfc/images (r43: the NFC-off mark): as it is
                 shutil.copytree(f, out / sub / f.name)
-            else:
+            elif f.suffix in ('.qml', '.js'):
                 (out / sub / f.name).write_text(fixture(f.read_text()))
+            else:                           # (r50: ui/common/goto_icon.png) as it is
+                shutil.copy(f, out / sub / f.name)
     # r43: the card menu is the network player's row options (NfcPanel imports ../net as Net)
     (out / 'net').mkdir()
     (out / 'net' / 'RowOptions.qml').write_text(fixture((UI / 'net/RowOptions.qml').read_text()))

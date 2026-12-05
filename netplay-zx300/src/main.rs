@@ -10,6 +10,7 @@ mod http;
 mod jsc;
 mod library;
 mod logq;
+mod mtpdb;
 mod net;
 mod offline;
 mod output;
@@ -18,6 +19,7 @@ mod renew;
 mod player;
 mod resample;
 mod serve;
+mod sonylrc;
 mod spectrum;
 mod yt;
 
@@ -55,6 +57,7 @@ fn usage() -> ! {
     eprintln!(
         "usage: netplayd serve | yt-home | yt-search QUERY | yt-browse ID | yt-more 'ID PARAMS' | yt-next VIDEO\n\
          \x20      netplayd yt-player | jsc-store PLAYER FILE | jsc-solve PLAYER N [SIG]\n\
+         \x20      netplayd yt-lyrics TITLE [ARTIST [SECONDS]] | library-song DB ID...\n\
          \x20      netplayd yt-decode VIDEO OUT.wav [SECONDS] | url-decode URL OUT.wav [SECONDS]"
     );
     std::process::exit(2)
@@ -171,6 +174,42 @@ fn main() {
         // r45: one renewal of the saved sign-in, as renew.rs does it (cookie names only, no values)
         "yt-renew" => c.renew_session().map(|(next, names)| println!("renewed: {} cookies changed ({}); next in {next} s", names.len(), names.join(", "))),
         "yt-player" => c.player_id().map(|id| println!("player {id}; prepared {}", jsc::has_prepared(&id))),
+        // r50: songs of Sony's library database (a copy of /db/MTPDB.dat, mtpdb.rs): ID, then the
+        // file and the title, or why not
+        "library-song" if a.len() > 3 => {
+            for id in &a[3..] {
+                match mtpdb::song(std::path::Path::new(&a[2]), id.parse().unwrap_or(0), mtpdb::STORAGES) {
+                    Ok(s) => println!("{id}\t{}\t{}", s.path.display(), s.title),
+                    Err(e) => println!("{id}\t-\t{e}"),
+                }
+            }
+            Ok(())
+        }
+        // r50: Look up lyrics as Sony's player asks it (sonylrc.rs), signed out: what it matched and
+        // how many timed lines it has (the words are not printed)
+        "yt-songs" if a.len() > 2 => c.search_songs(&a[2]).map(|rows| {
+            for i in rows.iter().take(8) {
+                println!("{} | {} | {} d={}", trunc(&i.t, 40), trunc(&i.s, 60), i.v, i.d);
+            }
+        }),
+        "yt-lyrics" if a.len() > 2 => {
+            let lines = ["cli", a[2].as_str(), a.get(3).map(String::as_str).unwrap_or(""), "",
+                         &a.get(4).and_then(|s| s.parse::<f64>().ok()).map(|s| ((s * 1000.0) as u64).to_string()).unwrap_or_default()];
+            let ask = sonylrc::Ask::from_lines(&lines).expect("a title");
+            let shown = |it: &yt::Item| format!("{} | {} | {}", trunc(&it.t, 50), trunc(&it.s, 60), it.v);
+            match sonylrc::look_up(&ask, |q| c.search_songs(q), |v| c.song_lyrics(v)) {
+                sonylrc::Found::Timed(it, l) => {
+                    let at = |ms: u32| format!("{}:{:02}", ms / 60000, ms / 1000 % 60);
+                    println!("timed: {} lines, {} to {}; {}", l.lines.len(), at(l.lines[0].0), at(l.lines[l.lines.len() - 1].0), shown(&it));
+                    println!("lrc: {} bytes", sonylrc::lrc(&ask, &l).len());
+                    Ok(())
+                }
+                sonylrc::Found::Untimed(it) => Ok(println!("untimed: {}", shown(&it))),
+                sonylrc::Found::None(it) => Ok(println!("no lyrics: {}", shown(&it))),
+                sonylrc::Found::NoMatch => Ok(println!("no match")),
+                sonylrc::Found::Error(e) => Err(e),
+            }
+        }
         "yt-next" if a.len() > 2 => c.up_next(&a[2]).map(|q| {
             for i in q.iter().take(8) {
                 println!("[{}] {} | {} | {} d={}", i.k, trunc(&i.t, 40), trunc(&i.s, 40), i.v, i.d);

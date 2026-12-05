@@ -1,4 +1,4 @@
-"""Write the ZX300 network-player QML (r16) into a fixture folder for tst_net.qml.
+"""Write the ZX300 network-player QML (r16) into a fixture folder for tst_net.qml (r50: and tst_lyrics.qml).
 
     python3 source/tests/zx300-qml/prepare-net.py OUT
 
@@ -112,8 +112,18 @@ def main():
         '    function back() { return true }\n'
         '    function showOptions() { optionsShown++ }\n'
         '}\n')
+    # r50: timed lyrics for Sony's player (ui/lyrics: Sony's lyrics popup drawn as the network
+    # player's, and Look up lyrics, which the power menu loads), for tst_lyrics.qml
+    (out / 'lyrics').mkdir()
+    for f in (UI / 'lyrics').iterdir():
+        if f.suffix == '.qml':
+            check_imports(f)
+            (out / 'lyrics' / f.name).write_text(fixture(f.read_text()))
+        elif f.is_file():
+            shutil.copy(f, out / 'lyrics' / f.name)
     (out / 'state').mkdir()
     shutil.copy(HERE / 'tst_net.qml', out / 'tst_net.qml')
+    shutil.copy(HERE / 'tst_lyrics.qml', out / 'tst_lyrics.qml')
 
 
 if __name__ == '__main__':

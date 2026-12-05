@@ -84,7 +84,8 @@ Item {
     onLevelLeftChanged: bars.requestPaint()
     onLevelRightChanged: bars.requestPaint()
 
-    readonly property bool reading: visible && !!net && net.playing
+    // r49: not with the screen off (net.lit): it read 16 times a second and redrew for no one
+    readonly property bool reading: visible && !!net && net.playing && net.lit !== false
     onReadingChanged: if (!reading) { levelLeft = -100; levelRight = -100 }
     property real lastRead: 0
     Timer {

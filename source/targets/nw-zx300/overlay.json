@@ -85,7 +85,7 @@
   ],
   "player": {
     "input_sha256": "2678b8a55c696b72db7140dbaa834f91bfc675e691fa884562fe1635437562ea",
-    "output_sha256": "82108666a9bc009625413d57ccb5b1fd118c1636ce5f1665fe64f591fe92b0ea",
+    "output_sha256": "40bac9719a777e033053839a0ba3c90b0b23f8521408027c1f88b93d6f1ed929",
     "resources": [
       {
         "offset": 6287318,
@@ -116,6 +116,12 @@
         "slot": 1469,
         "compressed": true,
         "patch": "targets/nw-zx300/patches/6315a1-player-title.json"
+      },
+      {
+        "offset": 6512566,
+        "slot": 4351,
+        "compressed": true,
+        "patch": "targets/nw-zx300/patches/635fb6-lyrics.json"
       },
       {
         "offset": 6788184,
@@ -335,7 +341,7 @@
     },
     "topbar-batterystate": {
       "input_sha256": "35598ff81c59c565678e1ee09b8c55710e9283e2604a224694ec2bb9bee73cd1",
-      "output_sha256": "8559897f921df21b3452849c323f70d1926db86eadc6b939ba95b4d28715b04a",
+      "output_sha256": "ce5321d020488306d9851e3fe676a20d0205e822237fc8c164534c55f13ec1c2",
       "source": "targets/nw-zx300/ui/topbar/BatteryState.qml"
     },
     "launcher": {
@@ -429,15 +435,15 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "7b5ada72d4385e359fdf77bd6bd682382e901c717ae74b51913125736e68e11b",
-  "bundle_size": 20719627,
+  "bundle_sha256": "8bdc189c63b2ccb248163584b7e79aa6dd844517d69804c3f55925442c231a94",
+  "bundle_size": 20763938,
   "new_members": [
     {
       "name": "list-search",
       "source": "targets/nw-zx300/ui/search/ListSearch.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ListSearch.qml",
-      "sha256": "14b5ca96879d8e771492026ddf3bb444cef5f9d97bd590c1aabc4dddfbb1daca"
+      "sha256": "a7685b3dd65b63b19283756b36cd15395aedf91218fa8007ffc8e206fa1bebc6"
     },
     {
       "name": "all-tracks",
@@ -641,14 +647,14 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "5dd28741167a2f518132aa1b8fa0a4ac4c4e41d01e2f0e566f70895a4c0d80fc"
+      "sha256": "5ddfce147053dee1f9ce309b30dc507b92af7939d9714fb01569ee2c1726e6dc"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "2799591839b9211c07568ea4300ddbd6ba4749b558aaef0d0072ca32b783c564"
+      "sha256": "75f8be7cafbea1d7800ab3a6124a5c716c5aadd28d8bd787f94418073aba18b0"
     },
     {
       "name": "net-home",
@@ -781,7 +787,7 @@
       "source": "targets/nw-zx300/bin/libpm_apphook.so",
       "mode": "644",
       "destination": "$PM/libpm_apphook.so",
-      "sha256": "0f20459cfb1e6da7645f573e72a48babf95c13e44a0b442bd47c401c82624f31"
+      "sha256": "5512d68b3b251fcdab6e5843e5a8f3db53f022c441e181318f389dea454a931c"
     },
     {
       "name": "dsee",
@@ -844,7 +850,7 @@
       "source": "targets/nw-zx300/ui/i18n/PatchmanText.js",
       "mode": "644",
       "destination": "$ROOT/ui/i18n/PatchmanText.js",
-      "sha256": "3a610e8bb601c5b8fde946de7a7a993fac5966d32c6d425a6a26b44056006f44"
+      "sha256": "84dc497d5a1fd7d13d9609fc7d7b795bcdd76b4efb9ab149bf5fd504ed24217b"
     },
     {
       "name": "dsee-text",
@@ -893,7 +899,7 @@
       "source": "targets/nw-zx300/ui/net/DigitalMeter.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/DigitalMeter.qml",
-      "sha256": "59db3ed5300d43d9ee5d18a36ece9448471da8dc970d54dca43416e1a5c00789"
+      "sha256": "dbb80442d3798a2fbd0d4a29a57161db5ba3569fd096825afe70621d1f243fb5"
     },
     {
       "name": "net-loading",
@@ -935,14 +941,14 @@
       "source": "targets/nw-zx300/ui/net/PowerMenu.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/PowerMenu.qml",
-      "sha256": "3a2506e31d4298c788c7f37ebc7228c67fe69be1fb92374a3acf26fa9e1a77f2"
+      "sha256": "30f90e9dc83e29c95d6db0132948d20f5fbb6f33dc124a586892d20c9b3945c8"
     },
     {
       "name": "net-spectrum",
       "source": "targets/nw-zx300/ui/net/SpectrumView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/SpectrumView.qml",
-      "sha256": "621c7687004fb760459b1c1a4c11e491e1e5af3b2f51ba95bed6b4d1c607745b"
+      "sha256": "e963b3385233b456fbd5c9f9ec153181892687b5c5b5abaa5854142690f833ba"
     },
     {
       "name": "net-spectrum-js",
@@ -1097,7 +1103,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "75cb39192015f02a4c37ac2e8f8bc4fc0697a67559ed7d6d7b07c9924c8ca490"
+      "sha256": "5cacaefb3669e0b7f9e21dfd0925f643684d35443b86a2c89dd7a9f77d27f744"
     },
     {
       "name": "info-art",
@@ -1423,6 +1429,13 @@
       "sha256": "2cc548d68e57e258b19e407728ac331f86f0434590f49f9078d3d1394201fe47"
     },
     {
+      "name": "goto-icon",
+      "source": "targets/nw-zx300/ui/common/goto_icon.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/common/goto_icon.png",
+      "sha256": "502fde6a3dedb35dedad9f980967064a4e716dff4003bf95745c52f171abc49e"
+    },
+    {
       "name": "hold-keys",
       "source": "targets/nw-zx300/ui/settings/HoldKeys.qml",
       "mode": "644",
@@ -1442,6 +1455,34 @@
       "mode": "644",
       "destination": "$ROOT/ui/net/LyricsView.qml",
       "sha256": "1f64ec967dd8d16bc895d5d459b87f45fb24164da088517d6e3207cd1c9c4882"
+    },
+    {
+      "name": "lyrics-lookup",
+      "source": "targets/nw-zx300/ui/lyrics/LyricsLookup.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/lyrics/LyricsLookup.qml",
+      "sha256": "9260bcf04cc0c90603c91110db4bb3f5c1108fede1381cd730c53a3b9c30644f"
+    },
+    {
+      "name": "lyrics-sync",
+      "source": "targets/nw-zx300/ui/lyrics/SyncLyrics.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/lyrics/SyncLyrics.qml",
+      "sha256": "d4918a9a5e3ca5e018527ed4b7516fdc2926d455a3df825d6fcf47402ac93cc4"
+    },
+    {
+      "name": "lyrics-mark",
+      "source": "targets/nw-zx300/ui/lyrics/LyricsMark.qml",
+      "mode": "644",
+      "destination": "$ROOT/ui/lyrics/LyricsMark.qml",
+      "sha256": "7c6da6d2c79704d7dbd91c2bd2b9b43730027cfa9f84b5c9315b1399c000dfd4"
+    },
+    {
+      "name": "lyrics-icon",
+      "source": "targets/nw-zx300/ui/lyrics/lookup.png",
+      "mode": "644",
+      "destination": "$ROOT/ui/lyrics/lookup.png",
+      "sha256": "a9977f37a3487dc52c648cf9fef57a48a8de88c6f176ad899851510180590b1f"
     },
     {
       "name": "net-downloads-entry",

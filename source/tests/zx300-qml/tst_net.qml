@@ -3382,6 +3382,19 @@ Item {
             tryVerify(function () { return Math.abs(meter.levelLeft + 6) < 0.3 && Math.abs(meter.levelRight + 12) < 0.3 }, 3000)
             put("level", "-100.0 -100.0\n")
             tryVerify(function () { return meter.levelLeft <= -99.9 && meter.levelRight <= -99.9 }, 5000)
+            // r49: the screen off (netplayd's "lit" false): the meter stops reading until it is lit again
+            put("level", "-6.0 -12.0\n")
+            tryVerify(function () { return Math.abs(meter.levelLeft + 6) < 0.3 }, 3000)
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "meter", meterGain: -7.2, lit: false }))
+            tryVerify(function () { return !net.lit && !meter.reading }, 3000)
+            compare(meter.levelLeft, -100)
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "meter", meterGain: -7.2, lit: true }))
+            tryVerify(function () { return meter.reading && Math.abs(meter.levelLeft + 6) < 0.3 }, 3000)
+            // and the spectrum rests
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum", meterGain: -7.2, lit: false }))
+            tryVerify(function () { return view.visible && !view.playing && !view.reading }, 3000)
+            put("state.json", stateJson({ st: "playing", src: "yt", display: "spectrum", meterGain: -7.2 }))
+            tryVerify(function () { return view.playing && view.reading }, 3000)   // (no "lit": an older netplayd)
         }
 
         // r42: a page netplayd answers for, `rows` songs in one section

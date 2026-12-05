@@ -66,11 +66,13 @@
 // same way. Both are wrapped here and passed on unchanged except as described.
 //
 // netplayd talks to it through /tmp/patchman-app (rootfs, cleared at every boot):
-//   cmd     a FIFO, one line per command:  release | restore | keys net | keys sony | flush
-//   state   "keys K suspended S sony R sleep L func F": who has the keys, whether the hook has Sony's
+//   cmd     a FIFO, one line per command:  release | restore | keys net | keys sony | flush |
+//           mem | trim | gc (r49: memory, see "memory")
+//   state   "keys K suspended S sony R sleep L func F[ gc G]": who has the keys, whether the hook has Sony's
 //           player suspended, how many times the app's requests made the network player stop,
 //           whether the hook holds the app's auto-sleep off (held) or leaves it to Sony (sony), and
-//           (r41) the function mode the app last entered (Sony's FuncMode, 1 USB DAC; -1 not seen yet)
+//           (r41) the function mode the app last entered (Sony's FuncMode, 1 USB DAC; -1 not seen yet),
+//           (r49) how many "gc" commands it has had, once it has had one
 //   log     what happened (capped)
 // Commands to netplayd are files /tmp/patchman-net/app-N, read like the QML's cmd.N (the side
 // buttons' toggle, next, prev, seekby; yield; r41: usbdac, usbdac-end, btrx, btrx-end, away).
@@ -81,7 +83,12 @@
 
 #include <stddef.h>
 
+// glibc's struct mallinfo (ten ints)
+struct pm_mallinfo { int arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+
 extern "C" {
+pm_mallinfo mallinfo(void);
+int malloc_trim(size_t);
 int fflush(void *);
 void *dlsym(void *, const char *);
 int open(const char *, int, ...);
@@ -119,7 +126,7 @@ namespace {
 void *const RTLD_NEXT = (void *)-1l;
 void *const RTLD_DEFAULT = (void *)0;
 const int O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 0100, O_TRUNC = 01000, O_APPEND = 02000,
-          O_CLOEXEC = 02000000;
+          O_NONBLOCK = 04000, O_CLOEXEC = 02000000;
 const int kDirectConnection = 1;
 
 const char *const kDir = "/tmp/patchman-app";
@@ -215,10 +222,13 @@ void log(const char *text) {
     put(kLog, line, O_APPEND);
 }
 
+unsigned g_gc;  // r49: "gc" commands so far (the top bar collects the JavaScript heap at each new one)
+
 void publish() {
-    char text[112], tmp[64];
-    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s func %d\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
-             g_vote == kTriggerMusicPlay ? "held" : "sony", g_func);
+    char text[128], tmp[64], gc[16] = "";
+    if (g_gc) snprintf(gc, sizeof gc, " gc %u", g_gc);
+    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s func %d%s\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
+             g_vote == kTriggerMusicPlay ? "held" : "sony", g_func, gc);
     snprintf(tmp, sizeof tmp, "%s.tmp", kState);
     put(tmp, text, O_TRUNC);
     rename(tmp, kState);
@@ -707,10 +717,58 @@ void answer_resumes_soon() {
         if (g_pend_kind[i] == 2 && g_pend_stage[i] == 0 && g_pend_due[i] > due) g_pend_due[i] = due;
 }
 
+// ---- r49: a memory cleanup while the screen is off ---------------------------------------------
+// After the hang of 2026-12-04 (the app at 181 MB). Each time the backlight has been off for 20 s,
+// the hook asks for a JavaScript collection ("gc": the top bar's next sample, within 60 s, collects on
+// the app's own thread), and at 85 s it gives malloc's free pages back ("trim"). Both go through the
+// command FIFO, so the serve thread does them like any other command. Measured on the Walkman
+// (2026-12-05, after walking the library): a collection freed 5.7 MB inside malloc, and a trim then
+// gave 2.9-6.6 MB back to the system. Once per screen-off; nothing while the screen is on.
+const char *const kBacklight = "/sys/class/leds/lcd-backlight/brightness";
+const long kCollectAfterMs = 20000, kTrimAfterMs = 85000;
+long g_dark_checked = -1;  // now_ms() of the last look at the backlight (once a second)
+long g_dark_since = -1;    // when the backlight was first seen off; -1 on
+int g_dark_done;           // 0 nothing yet, 1 collection asked, 2 trimmed
+
+bool screen_dark() {
+    char b[16];
+    int fd = open(kBacklight, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;  // unreadable: counts as on
+    int n = read(fd, b, sizeof b - 1);
+    close(fd);
+    return n > 0 && b[0] == '0' && (n == 1 || b[1] == '\n');
+}
+
+void self_command(const char *text) {
+    int fd = open(kCmd, O_WRONLY | O_NONBLOCK | O_CLOEXEC);  // the serve thread holds it open
+    if (fd < 0) return;
+    int ignored = write(fd, text, strlen(text));
+    (void)ignored;
+    close(fd);
+}
+
+void memory_tick(long t) {
+    if (g_dark_checked >= 0 && t - g_dark_checked < 1000) return;
+    g_dark_checked = t;
+    if (!screen_dark()) {
+        g_dark_since = -1;
+        g_dark_done = 0;
+    } else if (g_dark_since < 0) {
+        g_dark_since = t;
+    } else if (g_dark_done == 0 && t - g_dark_since >= kCollectAfterMs) {
+        self_command("gc\n");
+        g_dark_done = 1;
+    } else if (g_dark_done == 1 && t - g_dark_since >= kTrimAfterMs) {
+        self_command("trim\n");
+        g_dark_done = 2;
+    }
+}
+
 void *watch(void *) {
     for (;;) {
         bool waiting = false;
         long t = now_ms();
+        memory_tick(t);  // r49
         for (int i = 0; i < g_nsources; i++) {
             if (!g_pend_kind[i]) continue;
             waiting = true;
@@ -822,6 +880,77 @@ void qt_message(int type, const void *context, const void *message) {
     if (sony) sony(type, context, message);
 }
 
+// ---- r49: memory -------------------------------------------------------------------------------
+// The app grew to 181 MB on 2026-12-04 before the Walkman hung (r49: see also "a memory cleanup
+// while the screen is off" above, which sends the last two). "mem" logs what malloc holds (all
+// arenas: in use, free inside, mmapped) and what the app has resident (anonymous from smaps);
+// "trim" gives malloc's free pages back to the system (malloc_trim(0): the top of each arena and,
+// since glibc 2.8, whole free pages inside them) and logs before and after.
+
+long number_after(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    long n = 0;
+    while (*p >= '0' && *p <= '9') n = n * 10 + (*p++ - '0');
+    return n;
+}
+
+// The sum of the "Anonymous:" lines of /proc/self/smaps, kB
+long anonymous_kb() {
+    int fd = open("/proc/self/smaps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    char buf[4096];
+    int have = 0;
+    long total = 0;
+    for (;;) {
+        int n = read(fd, buf + have, sizeof buf - 1 - have);
+        if (n <= 0) break;
+        have += n;
+        buf[have] = 0;
+        int start = 0;
+        for (int i = 0; i < have; i++) {
+            if (buf[i] != '\n') continue;
+            buf[i] = 0;
+            if (!strncmp(buf + start, "Anonymous:", 10)) total += number_after(buf + start + 10);
+            start = i + 1;
+        }
+        int rest = have - start;
+        for (int i = 0; i < rest; i++) buf[i] = buf[start + i];
+        have = rest < (int)sizeof buf - 1 ? rest : 0;  // a line longer than the buffer is dropped
+    }
+    close(fd);
+    return total;
+}
+
+long resident_kb() {
+    char buf[128];
+    int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    buf[n] = 0;
+    const char *p = buf;
+    while (*p && *p != ' ') p++;  // size, then resident (pages)
+    return number_after(p) * 4;
+}
+
+void log_memory(const char *what) {
+    pm_mallinfo mi = mallinfo();
+    char m[240];
+    snprintf(m, sizeof m,
+             "%s: resident %ld kB, anonymous %ld kB; malloc: in use %d kB + mmapped %d kB in %d, "
+             "arenas %d kB with %d kB free (top %d kB)",
+             what, resident_kb(), anonymous_kb(), mi.uordblks / 1024, mi.hblkhd / 1024, mi.hblks, mi.arena / 1024,
+             mi.fordblks / 1024, mi.keepcost / 1024);
+    log(m);
+    // r49: kept with the player's messages while debugging (sony_qt.log), so a day's memory can be
+    // read after a restart: a line at every screen-off cleanup
+    char line[300];
+    long ms = now_ms();
+    snprintf(line, sizeof line, "[%5ld.%03ld] patchman: %s\n", ms / 1000, ms % 1000, m);
+    keep(line);
+}
+
 // ---- commands ---------------------------------------------------------------------------------
 
 void handle(const char *line) {
@@ -836,6 +965,18 @@ void handle(const char *line) {
     } else if (!strcmp(line, "keys sony")) {
         if (g_net_keys) log("keys: Sony's player");
         g_net_keys = 0;
+    } else if (!strcmp(line, "mem")) {  // r49
+        log_memory("mem");
+    } else if (!strcmp(line, "gc")) {  // r49: published as "gc N"; the top bar's next sample collects
+        g_gc++;
+        log_memory("gc: asked; before");
+    } else if (!strcmp(line, "trim")) {  // r49
+        log_memory("trim: before");
+        long t = now_ms();
+        int r = malloc_trim(0);
+        snprintf(m, sizeof m, "trim: malloc_trim gave back %s, %ld ms", r ? "memory" : "nothing", now_ms() - t);
+        log(m);
+        log_memory("trim: after");
     } else if (!strcmp(line, "flush")) {
         fflush(nullptr);  // the app's own log (buffered stderr), for reading it while testing
     } else if (!strcmp(line, "reboot")) {

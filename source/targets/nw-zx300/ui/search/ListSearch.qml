@@ -656,7 +656,9 @@ Item {
             width: parent.width - x - (clearButton.visible ? clearButton.width : 14)
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
-            text: (search.active ? search.query : PmText.t("Search")) + pmLang
+            // r49: also read again each time the box is shown: a screen Sony makes before its
+            // translation is loaded (Albums, at start-up) kept the English "Search" otherwise
+            text: (search.active ? search.query : PmText.t("Search")) + pmLang + (visible ? "" : "")
             color: search.active ? search.colorL1 : search.colorL2
             font.family: search.fontFamily
             font.pixelSize: search.sizeM
