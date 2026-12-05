@@ -2,6 +2,9 @@
 
 **Small, useful features for the Sony NW-A55 with Walkman One 3.02.**
 
+> **NW-ZX300 / ZX300A with Walkman One for ZX300:** use the ZX300 port. See
+> [README-ZX300.md](README-ZX300.md).
+
 Patchman adds album information, Parametric EQ, an optional cassette screen,
 Audio Path information, quick links to the current album and album artist,
 album years, sorting choices, optional artist photos and a cleaner player screen.
