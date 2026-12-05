@@ -1,0 +1,99 @@
+{
+  "description": "NW-ZX300 r50: Sony's synced lyrics screen (Display Lyrics) opens as the network player's Lyrics page (ui/lyrics/SyncLyrics.qml): a header with the cover, title, artist and play button, the line being sung bold and larger, growing in as the next comes and scrolling to the middle, the page opening from the player screen and closing back into it (Back plays it backwards, then Sony's Back); Sony's popup (frame, list, masks, \"no lyrics\" box, close button) is not made: the functions Sony's player calls keep only what they are told (pm_state, pm_timed, the line followed, whether a tap may jump). Comments removed to fit the slot.",
+  "before_sha256": "a1353f3ce3e7aeb42f855ce0ba4aa6e784d944a025714409829c0477918186f6",
+  "after_sha256": "d2a1e1f7bbaca1cc767eb36e9c5700fbf1c1422c666a52f212299fcf5153f845",
+  "edits": [
+    {
+      "start": 0,
+      "delete": 3,
+      "insert": []
+    },
+    {
+      "start": 9,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 17,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 21,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 23,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 25,
+      "delete": 3,
+      "insert": [
+        "    property real text_top_margin: 8\n"
+      ]
+    },
+    {
+      "start": 34,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 55,
+      "delete": 2,
+      "insert": [
+        "        property string no_lyric: qsTr(\"020006\") + viewstyle.empty_string\n",
+        "        property string invalid_lyric: qsTr(\"020252\") + viewstyle.empty_string\n"
+      ]
+    },
+    {
+      "start": 60,
+      "delete": 9,
+      "insert": [
+        "        property int top_index: 0\n",
+        "        property int bottom_index: 0\n",
+        "        property real item_height: 0.0\n",
+        "        property real scroll_to: 0.0\n",
+        "        property bool is_enable_index_jump: false\n"
+      ]
+    },
+    {
+      "start": 70,
+      "delete": 1,
+      "insert": []
+    },
+    {
+      "start": 77,
+      "delete": 296,
+      "insert": [
+        "    property int pm_state: 0\n",
+        "    property bool pm_timed: false\n",
+        "    function pmShow(s,timed,jumps){pm_state=s;if(timed!==undefined)pm_timed=timed;if(jumps!==undefined)p.is_enable_index_jump=jumps;syncLyricDisp.target_current_index=syncLyricDisp.sync_lyric_current_index}\n",
+        "    function lyricDispEmpty(){pmShow(1,false,false)}\n",
+        "    function lyricDispInvalid(){pmShow(2,false,false)}\n",
+        "    function lyricDispInit(){pmShow(0,false,false)}\n",
+        "    function lyricDispScrollPositionReset(){pmShow(3,false,false)}\n",
+        "    function lyricDispNotScroll(){pmShow(3)}\n",
+        "    function lyricDispScrollAnimationOff(){pmShow(3,true,true)}\n",
+        "    function lyricDispScrollAnimationOn(){pmShow(3,true)}\n",
+        "    function animationScroll(){pmShow(3,true)}\n",
+        "    function scrollPositionChange(){}\n",
+        "    Loader{id:pmLyrics;anchors{left:parent.left;right:parent.right;top:parent.top;topMargin:item?item.pageTop:0;bottom:footer.top}source:\"file:///system/vendor/sony-peq/ui/lyrics/SyncLyrics.qml\";onLoaded:item.attach(syncLyricDisp,p)}\n"
+      ]
+    },
+    {
+      "start": 377,
+      "delete": 1,
+      "insert": [
+        "        onBack: pmLyrics.item?pmLyrics.item.close():syncLyricDisp.backButtonClicked()\n"
+      ]
+    }
+  ]
+}
