@@ -676,6 +676,15 @@ static struct {
     int kick_wait, kicks;
 } S;
 
+// Resting state (see Resting)
+static struct {
+    double since;              // rest conditions held since (0: not)
+    int resting;               // wpa_supplicant told DISCONNECT by wifid
+    time_t rest_at;            // rest start, wall clock (monotonic clock stops while asleep)
+    double wake_at;            // screen came on, RECONNECT at this time (0: not yet)
+    int renew;                 // back from a rest, renew the address once joined
+} W;
+
 #define NO_ADDRESS "Connected, but the network gave no address."
 
 static void set_message(const char* m) { snprintf(S.message, sizeof S.message, "%s", m ? m : ""); }
@@ -702,9 +711,9 @@ static void write_state(const char* st, const char* wpa_state, const unsigned ch
     json_str(s1, sizeof s1, ssid, sn);
     json_str(s2, sizeof s2, (const unsigned char*)S.message, strlen(S.message));
     J("{\"installed\":true,\"enabled\":%s,\"state\":\"%s\",\"wpa\":\"%s\",\"busy\":\"%s\",\"message\":%s,"
-      "\"ssid\":%s,\"hex\":\"%s\",\"signal\":%d,\"level\":%d,\"freq\":%d,\"switching\":%s,\"ip\":\"%s\",\"scanning\":%s,\"networks\":[",
+      "\"ssid\":%s,\"hex\":\"%s\",\"signal\":%d,\"level\":%d,\"freq\":%d,\"switching\":%s,\"ip\":\"%s\",\"scanning\":%s,\"resting\":%s,\"networks\":[",
       S.enabled ? "true" : "false", st, wpa_state, S.busy, s2, s1, cur, signal, sn ? level_of(signal) : 0, sn ? freq : 0, switching ? "true" : "false", ip,
-      S.scan_at > 0 ? "true" : "false");
+      S.scan_at > 0 ? "true" : "false", W.resting ? "true" : "false");
     // Scanned networks
     for (int i = 0; i < S.nnet; i++) {
         json_str(s1, sizeof s1, S.nets[i].ssid, S.nets[i].sn);
@@ -1282,6 +1291,83 @@ static int seek_tick(const char* wpa)
     return Q.rescan_at > 0 ? (int)((Q.rescan_at - t) * 1000) + 50 : 0;
 }
 
+// =============================================================================================== //
+//   Resting
+#ifndef REST_AFTER_S
+#define REST_AFTER_S 30
+#endif
+#define REST_TICK_MS 2000
+#ifndef POWER_USB
+#define POWER_USB "/sys/class/power_supply/usb/online"
+#endif
+#ifndef POWER_DC                       // Walkman's supplies: battery, dc, usb
+#define POWER_DC "/sys/class/power_supply/dc/online"
+#endif
+
+// If a supply's online file reads 1, then it's connected
+static int online(const char* path)
+{
+    char b[8];
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, b, sizeof b - 1);
+    close(fd);
+    return n > 0 && b[0] == '1';
+}
+
+static void rest_end(const char* why, int reconnect)
+{
+    char r[32];
+    if (!W.resting) return;
+    W.resting = 0;
+    W.wake_at = 0;
+    W.since = 0;
+    W.renew = 1;
+    if (reconnect) ctrl("RECONNECT", r, sizeof r);
+    logf_("rest: back (%s) after %ld min", why, (long)((time(NULL) - W.rest_at + 30) / 60));
+}
+
+// Rest check per tick, 1 while resting
+static int rest_tick(const char* wpa)
+{
+    double t = now();
+    int scr = screen_on(), need = net_needed(), power = online(POWER_USB) || online(POWER_DC);
+    char r[32];
+    if (W.resting) {
+        if (need) { rest_end("the network player needs the network", 1); return 0; }
+        if (power) { rest_end("USB or a charger connected", 1); return 0; }
+        if (scr) {
+            if (W.wake_at == 0) W.wake_at = t + SEEK_WAKE_S;
+            if (t >= W.wake_at) { rest_end("the screen is on", 1); return 0; }
+            return 1;
+        }
+        W.wake_at = 0;                 // off again before the join was due
+        if (strcmp(wpa, "DISCONNECTED") && strcmp(wpa, "INACTIVE")) {
+            ctrl("DISCONNECT", r, sizeof r);
+            dlogf_("rest: wpa_supplicant was joining again (%s); DISCONNECT", wpa);
+        }
+        return 1;
+    }
+    int busy = S.join_hex[0] || S.busy[0] || S.scan_at > 0 || S.sw_until > 0 || roam_busy() || B.scan_at > 0;
+    if (scr || need || power || busy || !S.enabled || !is_saved_any() || (Q.since > 0 && t - Q.since >= SEEK_FAST_S)) {
+        W.since = 0;
+        return 0;
+    }
+    if (W.since == 0) { W.since = t; return 0; }
+    if (t - W.since < REST_AFTER_S) return 0;
+    if (ctrl("DISCONNECT", r, sizeof r) || strncmp(r, "OK", 2)) { W.since = t; return 0; }
+    roam_cancel();
+    kick_reset();
+    Q.since = 0;                       // search after the rest starts afresh
+    Q.rescan_at = 0;
+    W.resting = 1;
+    W.rest_at = time(NULL);
+    W.wake_at = 0;
+    logf_("rest: %d s with the screen off and nothing needing the network; Wi-Fi leaves the network so the Walkman can sleep",
+          REST_AFTER_S);
+    return 1;
+}
+
 static int g_on;                       // wpa_supplicant ran at the last tick (debug events)
 
 // =============================================================================================== //
@@ -1296,6 +1382,7 @@ static int tick(void)
     int signal = 0, freq = 0;          // freq in MHz (UI's 5 GHz mark)
     double began = now();              // band change in this tick has older STATUS
     int seek_due = 0;                  // ms to the search's own scan
+    int resting = 0;
     while (waitpid(-1, NULL, WNOHANG) > 0) { }
     int on = wlan0_exists() && supplicant_running();
     g_on = on;
@@ -1306,6 +1393,8 @@ static int tick(void)
         field(st, "ip_address", ip, sizeof ip);
         field(st, "bssid", bssid, sizeof bssid);
         if (field(st, "ssid", v, sizeof v)) sn = unescape(v, ssid, sizeof ssid);
+        resting = rest_tick(wpa);
+        if (resting) { snprintf(wpa, sizeof wpa, "DISCONNECTED"); ip[0] = bssid[0] = 0; sn = 0; }
         int completed = strcmp(wpa, "COMPLETED") == 0;
         if (strstr(wpa, "HANDSHAKE")) S.join_handshake = 1;
         if (completed) {
@@ -1326,7 +1415,8 @@ static int tick(void)
             udhcpc_start();
             if (strcmp(bssid, S.last_bssid) != 0) {
                 // New AP (network, roam or band change): renew the address
-                if (S.last_bssid[0] || S.sw_until > 0) udhcpc_signal(SIGUSR1);
+                if (S.last_bssid[0] || S.sw_until > 0 || W.renew) udhcpc_signal(SIGUSR1);   // also after a rest
+                W.renew = 0;
                 if (g_debug) {    // link's security (no names)
                     char km[40], pc[24], gc[24], pmf[8], cur[65];
                     field(st, "key_mgmt", km, sizeof km);
@@ -1389,10 +1479,12 @@ static int tick(void)
             if (S.enable_all) { char r[32]; ctrl("ENABLE_NETWORK all", r, sizeof r); S.enable_all = 0; }
         }
         if (S.scan_at > 0 && now() - S.scan_at >= 3.5) { read_scan(); S.scan_at = 0; if (!strcmp(S.busy, "scan")) S.busy[0] = 0; }
-        bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
-        roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
-        seek_due = seek_tick(wpa);
-        kick_tick(wpa);
+        if (!resting) {                // none while resting
+            bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
+            roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
+            seek_due = seek_tick(wpa);
+            kick_tick(wpa);
+        }
     } else {
         S.scan_at = 0;
         S.join_hex[0] = 0;
@@ -1401,6 +1493,8 @@ static int tick(void)
         S.idle_at = 0;
         roam_cancel();
         seek_reset();
+        W.resting = W.renew = 0;
+        W.since = W.wake_at = 0;
     }
     // Remember the last link
     if (strcmp(state, "connected")) ip[0] = 0;
@@ -1427,6 +1521,14 @@ static int tick(void)
     if (on && S.idle_at > 0) {         // wake when the re-join is due
         int due = (int)((S.idle_at + S.kick_wait - now()) * 1000) + 100;
         if (due < ms) ms = due < 1000 ? 1000 : due;
+    }
+    if (on && (W.resting || W.since > 0)) {   // resting, or counting down to it
+        int cap = W.resting ? REST_TICK_MS : 3000;
+        if (W.wake_at > 0) {
+            int due = (int)((W.wake_at - now()) * 1000) + 50;
+            if (due < cap) cap = due < 200 ? 200 : due;
+        }
+        if (ms > cap) ms = cap;
     }
     return ms;
 }
@@ -1603,6 +1705,8 @@ static void handle(const char* name)
     for (int k = 0; k < 3; k++) line[k][strcspn(line[k], "\r\n")] = 0;
     const char* v = line[0];
     logf_("command %s", v);
+    // If a page command comes while resting, then end the rest
+    if (W.resting && strcmp(v, "bluetooth")) rest_end("a command", strcmp(v, "off") != 0);
     // Page's choice comes first (join/connect re-read networks, dropping a pin)
     if (!strcmp(v, "on") || !strcmp(v, "off") || !strcmp(v, "join") || !strcmp(v, "connect") || !strcmp(v, "forget"))
         roam_cancel();

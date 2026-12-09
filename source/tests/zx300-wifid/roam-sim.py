@@ -14,6 +14,7 @@ UI = "/tmp/patchman-wifi/ui"
 SSID = "Home Net"
 BACKLIGHT = "/tmp/simbacklight"     # wifid built with these paths (run-roam-sim.sh)
 NETSTATE = "/tmp/simnetstate.json"
+USB = "/tmp/simusb"                 # POWER_USB (POWER_DC stays absent)
 
 
 class AP:
@@ -215,6 +216,9 @@ def run(scenario, wifid):
         fake = Fake(others, None)
         fake.state = "SCANNING"
         length = 85
+    elif scenario == "rest":    # joined; screen, cable and network player change
+        fake = Fake([AP(A1, 2412, -50)] + others, A1)
+        length = 100
     elif scenario == "stall":   # after the driver's choice was rejected
         fake = Fake([AP(A1, 2412, -40), AP(A2, 5745, -65)] + others, None)
         fake.state = "DISCONNECTED"
@@ -232,14 +236,35 @@ def run(scenario, wifid):
                       separators=(",", ":"))
         os.rename(NETSTATE + ".tmp", NETSTATE)
 
+    def command(*lines):
+        with open(UI + "/.c.tmp", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.rename(UI + "/.c.tmp", UI + "/cmd.8")
+
+    def usb(on):
+        with open(USB, "w") as f:
+            f.write("1\n" if on else "0\n")
+
     screen(True)
     netstate("sony", "stopped", 0)
+    usb(False)
     # Search starts after wifid's start-up scan (~4 s in)
     steps = {27: lambda: screen(False),                         # nothing needs the network: paused
              33: lambda: screen(True),                          # 10 s, and a scan 3 s later
              43: lambda: (screen(False), netstate("net", "playing", 0)),
              47: lambda: netstate("sony", "stopped", 2),        # downloads waiting: still not paused
              51: lambda: fake.aps.update({A1: AP(A1, 2412, -50)})} if scenario == "away" else {}
+    if scenario == "rest":
+        steps = {6: lambda: screen(False),                      # rests 6 s later
+                 22: lambda: screen(True),                      # RECONNECT 3 s after it is seen
+                 30: lambda: (screen(False), netstate("net", "playing", 0)),   # plays: no rest
+                 40: lambda: netstate("net", "paused", 0),      # paused: rests 6 s later
+                 52: lambda: usb(True),                         # a cable: RECONNECT at once
+                 58: lambda: usb(False),                        # rests 6 s later
+                 70: lambda: netstate("net", "loading", 0),     # the network player: RECONNECT at once
+                 76: lambda: netstate("net", "stopped", 0),     # rests 6 s later
+                 88: lambda: command("scan"),                   # the page: RECONNECT at once
+                 92: lambda: screen(True)}
     logf = open("/tmp/wifid.log", "w")
     p = subprocess.Popen([wifid], stdout=subprocess.DEVNULL, stderr=logf)
     samples = []        # (time, state, switching, wpa) from wifi.json
@@ -266,7 +291,7 @@ def run(scenario, wifid):
             last_sample = now
             try:
                 j = json.load(open(UI + "/wifi.json"))
-                samples.append((now, j["state"], j["switching"], j["wpa"]))
+                samples.append((now, j["state"], j["switching"], j["wpa"], j.get("resting")))
             except (OSError, ValueError):
                 pass
     p.terminate()
@@ -362,6 +387,31 @@ def run(scenario, wifid):
               fake.state == "COMPLETED" and fake.cur == A1 and iv and iv[-1][1] == 5)
         check("away: logged the pause and the screen's resume, naming nothing",
               "search: no saved network in range; scans paused" in log and "search: scans again (the screen is on)" in log)
+    elif scenario == "rest":
+        dis = [round(t, 1) for t, c in fake.log if c == "DISCONNECT"]
+        rec = [round(t, 1) for t, c in fake.log if c == "RECONNECT"]
+        print("# DISCONNECT at %s, RECONNECT at %s" % (dis, rec))
+        check("rest: rested 6 s after the screen went off, after the pause, after the cable, after the stop (%s)" % dis,
+              len(dis) == 4 and 12 <= dis[0] <= 16 and 46 <= dis[1] <= 50 and 64 <= dis[2] <= 68 and 82 <= dis[3] <= 86)
+        check("rest: back 3 s after the screen came on, at once for the cable, the network player and the page (%s)" % rec,
+              len(rec) == 4 and 25 <= rec[0] <= 27.5 and 52 <= rec[1] <= 54.5 and 70 <= rec[2] <= 72.5 and 88 <= rec[3] <= 89.5)
+        check("rest: no rest while the network player played", not [t for t in dis if 30 <= t < 46])
+        exact = lambda cmd: [t for t, c in fake.log if c == cmd]
+        windows = list(zip(exact("DISCONNECT"), exact("RECONNECT")))     # (each rest, from its DISCONNECT to its RECONNECT)
+        busy = [(round(t, 1), c) for t, c in fake.log for a, b in windows if a < t < b
+                and c.split()[0] in ("SCAN", "RECONNECT", "REASSOCIATE", "SELECT_NETWORK", "SET_NETWORK", "ENABLE_NETWORK")]
+        check("rest: nothing asked of wpa_supplicant while resting but its state (%s)" % busy[:4], not busy)
+        rs = [x for x in samples if any(a + 0.5 < x[0] < b for a, b in windows)]
+        check("rest: wifi.json said on and resting while resting (%d samples)" % len(rs),
+              rs and all(x[1] == "on" and x[4] is True for x in rs))
+        after = [x for x in samples if 29 <= x[0] < 30 or 74 <= x[0] < 78 or 94 <= x[0]]
+        check("rest: connected and not resting once back (%d samples)" % len(after),
+              after and all(x[1] == "connected" and x[4] is False for x in after))
+        check("rest: joined at the end", fake.state == "COMPLETED" and fake.cur == A1)
+        for why in ("the screen is on", "USB or a charger connected", "the network player needs the network", "a command"):
+            check("rest: logged back (%s)" % why, "rest: back (%s)" % why in log)
+        check("rest: logged the rest four times, naming nothing",
+              log.count("rest: 6 s with the screen off and nothing needing the network") == 4)
     kicks = [t for t, c in fake.log if c == "REASSOCIATE"]
     if scenario == "stall":
         check("stall: REASSOCIATE once, 15 to 20 s in (%s)" % ["%.1f" % k for k in kicks], len(kicks) == 1 and 15 <= kicks[0] <= 20)

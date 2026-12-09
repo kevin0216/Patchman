@@ -4,7 +4,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NATIVE="$(cd "$HERE/../../targets/nw-zx300/native" && pwd)"
 IMAGE=patchman-zx300-wifi-build:1
-SCEN="${*:-move blackhole notjoined strong backoff bt5g stall away}"
+SCEN="${*:-move blackhole notjoined strong backoff bt5g stall away rest}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/zx300-roam.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/net/wlan0"
@@ -16,7 +16,8 @@ for s in $SCEN; do
         -v "$WORK/net:/sys/class/net:ro" "$IMAGE" sh -c \
         'gcc -std=gnu11 -O1 -Wall -Wextra -D_GNU_SOURCE -DDIR_="\"/tmp/simwifi\"" -DDATA="\"/tmp/simdata\"" \
              -DCONTENTS="\"/tmp/simcontents\"" -DBACKLIGHT="\"/tmp/simbacklight\"" \
-             -DNETSTATE="\"/tmp/simnetstate.json\"" -DSEEK_FAST_S=8 -DSEEK_GROW=1 -o /tmp/wifid /src/wifid.c && python3 -I /h/roam-sim.py "$0" /tmp/wifid' "$s" \
+             -DNETSTATE="\"/tmp/simnetstate.json\"" -DSEEK_FAST_S=8 -DSEEK_GROW=1 \
+             -DPOWER_USB="\"/tmp/simusb\"" -DPOWER_DC="\"/tmp/simdc\"" -DREST_AFTER_S=6 -o /tmp/wifid /src/wifid.c && python3 -I /h/roam-sim.py "$0" /tmp/wifid' "$s" \
         >"$WORK/$s.txt" 2>&1 &
 done
 wait
