@@ -97,6 +97,21 @@ pub fn is_bot_reason(reason: &str) -> bool {
 /// max time of one YouTube request, answer included
 pub const API_DEADLINE: Duration = Duration::from_secs(45);
 
+/// idle connections kept across all hosts
+pub const API_IDLE: usize = 8;
+
+/// client agent (deadline per request, few idle connections)
+pub fn api_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .resolver(crate::net::v4_first)   // IPv4 first (net.rs)
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(20))
+        .timeout(API_DEADLINE)
+        .max_idle_connections(API_IDLE)
+        .build()
+}
+
 /// stream_tv answer while YouTube refuses the sign-in
 pub const SIGN_IN_REFUSED: &str = "YouTube refused this Walkman's sign-in; nothing is asked with it until the next sign-in.";
 /// prepared player missing or out of date
@@ -944,14 +959,7 @@ impl Client {
     }
 
     pub fn new() -> Self {
-        // Every request within API_DEADLINE (kept connections can hang)
-        let agent = ureq::AgentBuilder::new()
-            .resolver(crate::net::v4_first)   // IPv4 first (net.rs)
-            .timeout_connect(std::time::Duration::from_secs(10))
-            .timeout_read(std::time::Duration::from_secs(20))
-            .timeout_write(std::time::Duration::from_secs(20))
-            .timeout(API_DEADLINE)
-            .build();
+        let agent = api_agent();
         Client { agent, gl: "US".into(), hl: Mutex::new("en".into()), session: Mutex::new(auth::Session::load()), account: Mutex::new(String::new()), refused: std::sync::atomic::AtomicBool::new(auth::refused_mark()), ids: Mutex::new(auth::Ids::default()), player: Mutex::new((String::new(), None)),
                  web_off: AtomicBool::new(false), web_proven: AtomicBool::new(false), web_misses: AtomicU32::new(0) }
     }
@@ -1623,6 +1631,41 @@ pub(crate) fn stream_from_vision(resp: &Value) -> Result<Stream, String> {
 #[cfg(test)]
 mod fixture_tests {
     use super::*;
+
+    /// at most API_IDLE idle connections, however many hosts
+    #[test]
+    fn api_agent_keeps_few_idle_connections() {
+        fn kept(agent: &ureq::Agent) -> usize {
+            let d = format!("{agent:?}");
+            let at = d.find("connections: ").expect("ureq's pool in the agent's Debug") + "connections: ".len();
+            d[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
+        }
+        let urls: Vec<String> = (0..12)
+            .map(|_| {
+                let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+                let url = format!("http://{}/x", server.server_addr().to_ip().unwrap());
+                std::thread::spawn(move || {
+                    for rq in server.incoming_requests() {
+                        let _ = rq.respond(tiny_http::Response::from_string("ok"));
+                    }
+                });
+                url
+            })
+            .collect();
+        let fetch_all = |agent: &ureq::Agent| {
+            for u in &urls {
+                assert_eq!(agent.get(u).call().unwrap().into_string().unwrap(), "ok");
+            }
+        };
+        let ours = api_agent();
+        fetch_all(&ours);
+        assert_eq!(kept(&ours), API_IDLE);
+        let default = ureq::AgentBuilder::new().build();     // ureq's default (one per host)
+        fetch_all(&default);
+        assert_eq!(kept(&default), 12);
+        fetch_all(&ours);
+        assert_eq!(kept(&ours), API_IDLE);
+    }
 
     /// bot check reason comes in the Walkman's language (hl)
     #[test]
