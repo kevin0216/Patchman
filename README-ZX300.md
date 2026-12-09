@@ -310,6 +310,9 @@ networks right away (r45), showing the last search's list until the new one is i
 - **Forget a network:** tap the one you are on, or hold any saved one, then **Forget**.
 - **Back** closes the keyboard or the Forget question first, then the page.
 - Wi-Fi stays as you left it: if it was on, it comes back on after a restart.
+- **While nothing needs it (r51)**, with the screen off, Wi-Fi leaves the network so the Walkman can
+  sleep, and joins again when the screen comes on. See
+  [Wi-Fi rests while the Walkman is idle](#wi-fi-rests-while-the-walkman-is-idle-r51).
 
 While Wi-Fi is connected, the top bar shows **Sony's own Wi-Fi icon**
 (four strengths), next to the Bluetooth icon. Sony's player carries these icons
@@ -1266,6 +1269,34 @@ has timed lyrics beside its file (an `.lrc` file with times, such as the ones Lo
 on every player screen. Sony's own mark comes only for lyrics files its library took in with the
 song, so it never showed for files saved on the Walkman. A tap on the mark opens Display Lyrics, as
 its row in Options does.
+
+## Wi-Fi rests while the Walkman is idle (r51)
+
+A night of the network player playing on battery, read from the Walkman's logs the next morning,
+showed two things to fix:
+
+- **Idle on Wi-Fi, the Walkman hardly slept.** On battery, with nothing playing and the screen off,
+  the Wi-Fi connection dropped each time the Walkman went to sleep, about every 20 seconds, and
+  joining again woke it up. It slept about 3 seconds a minute and lost about 6 % of the battery an
+  hour doing nothing. Now, once the screen has been off for 30 seconds and nothing needs the network,
+  Wi-Fi leaves the network (it stays switched on) and the Walkman can sleep. "Nothing needs it" means:
+  the network player is not playing or loading, no downloads are waiting, and no USB cable or
+  charger is connected. Sony's own player does not use Wi-Fi, so playing it does not keep Wi-Fi up.
+  Wi-Fi joins again:
+  - a few seconds after the screen comes on (usually connected about 5 seconds after);
+  - at once when the network player starts playing or loading, a download starts, a cable or
+    charger is connected, or you use the Wi-Fi page.
+
+  While Wi-Fi rests, Settings ▸ Wi-Fi shows it on but not connected, and a phone or computer cannot
+  find the Walkman on the network (casting to it, for example) until the screen is turned on.
+- **The network player no longer keeps old connections.** It kept a connection to every server it
+  had fetched a song from, long after the server had closed its end: about 100 after the night. Now
+  it keeps at most 8.
+
+The same night, for reference: streaming with the screen off and DSEE Ultimate on used 12.3 % of the
+battery an hour (about 8 hours on a charge). Most of the processor time goes to Sony's sound
+processing (DSEE Ultimate the largest part); Nextman's network player used about 5 % of one core.
+Nothing restarted, nothing ran short of memory, and the player's memory stayed flat all night.
 
 ## Cortex-A7 builds (r41)
 
