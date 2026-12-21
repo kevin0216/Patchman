@@ -245,6 +245,8 @@ def main():
             text = notices.get(lang, notices['*']).replace('{product}', product).replace('{version}', version)
             new[k] = b'\xff\xfe' + (text.replace('\n', '\r\n') + '\r\n').encode('utf-16-le')
     new['README.md'] = (REPO / 'README-ZX300.md').read_bytes()
+    # macOS and Linux installer (adb)
+    new['nextman.sh'] = (HERE / 'tools/nextman.sh').read_bytes()
     del new['manifest.json'], new['SHA256SUMS.txt']
     pkg_manifest = {
         'name': target['name'], 'version': version, 'revision': target['revision'],
@@ -277,7 +279,7 @@ def main():
         for n in sorted(new):
             info = zipfile.ZipInfo(f'{name}/{n}', FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = (0o755 if n.endswith('.sh') else 0o644) << 16
             z.writestr(info, new[n])
     zip_path.write_bytes(buf.getvalue())
     (out_dir / f'{name}.zip.sha256').write_text(f'{SHA(buf.getvalue())}  {name}.zip\n')

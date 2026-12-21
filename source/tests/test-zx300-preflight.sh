@@ -272,6 +272,12 @@ else
 fi
 
 # ================================================================================================= #
+#   macOS and Linux Installer
+
+sh "$HERE/tests/test-nextman-sh.sh" > "$WORK/nextman-sh.log" 2>&1 || { cat "$WORK/nextman-sh.log"; die "nextman.sh"; }
+ok "nextman.sh: $(grep -c '^ok ' "$WORK/nextman-sh.log") checks (install, uninstall, refusals)"
+
+# ================================================================================================= #
 #   Real Player
 
 # Pinned hashes against the real Walkman One player (optional)

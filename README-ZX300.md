@@ -1396,33 +1396,32 @@ through Patchman's audio-daemon wrapper); installing r41 again gives it another 
 
 ### Install from macOS or Linux (adb)
 
-Sony's update tool is Windows-only. Wampy documents another way to start a
-Walkman One update, and it works on a Mac. The Patchman author tested only the
-Windows tool, so use this route carefully.
+Sony's update tool is Windows-only. On macOS and Linux, `nextman.sh` in the same ZIP installs and
+removes Nextman over adb.
 
 1. In `WALKMAN/CFW/settings.txt` set `ADB=1`. Eject, then restart the player.
 2. Install Android platform-tools so that `adb` is available.
-3. Connect the player with USB Mass Storage **off**, then copy the installer UPG to the internal storage root:
+3. Connect the player with USB Mass Storage **off**.
+4. In the extracted folder, run:
 
    ```bash
-   adb push Install/Data/Device/NW_WM_FW.UPG /contents/NW_WM_FW.UPG
+   sh nextman.sh install
    ```
 
-4. Set the update flag:
+   It checks the package, the Walkman, the battery (30% or more) and the free space, asks before
+   starting, restarts the Walkman into the update and shows the result from the log. `-n` only checks
+   and changes nothing, `-y` does not ask, and `-s SERIAL` chooses an adb device.
+5. Continue from step 5 of [Install](#install). Set `ADB=2` (off) again afterwards if you do not use ADB.
 
-   ```bash
-   adb shell nvpflag fup 0x70555766
-   ```
+To remove Nextman, run `sh nextman.sh uninstall`.
 
-5. Restart into the update:
+The same by hand (use `Remove/Data/Device/NW_WM_FW.UPG` to remove):
 
-   ```bash
-   adb shell reboot
-   ```
-
-6. Continue from step 5 of [Install](#install). Set `ADB=2` (off) again afterwards if you do not use ADB.
-
-Use `Remove/Data/Device/NW_WM_FW.UPG` the same way to remove Patchman.
+```bash
+adb push Install/Data/Device/NW_WM_FW.UPG /contents/NW_WM_FW.UPG
+adb shell nvpflag fup 0x70555766
+adb shell reboot
+```
 
 ## Using Patchman with Wampy
 
@@ -1441,8 +1440,8 @@ The installer writes `wampy: installed` to its log when it finds Wampy.
 
 ## Remove
 
-Run `Remove/FirmwareUpdateTool.exe` from the same ZIP, or use the adb route
-with the Remove UPG. Then disconnect USB and fully restart. This restores the
+Run `Remove/FirmwareUpdateTool.exe` from the same ZIP, or `sh nextman.sh uninstall` on
+macOS or Linux ([adb](#install-from-macos-or-linux-adb)). Then disconnect USB and fully restart. This restores the
 original Walkman One player configuration, audio dispatcher and boot script, and
 (r41) Sony's screen table. It keeps music, PEQ profiles, artist photos, Walkman One and Wampy.
 If the Walkman then keeps restarting, see [If the Walkman keeps restarting](#if-the-walkman-keeps-restarting-r41).
