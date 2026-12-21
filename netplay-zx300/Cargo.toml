@@ -2,7 +2,7 @@
 name = "netplayd"
 version = "0.1.0"
 edition = "2021"
-license = "GPL-2.0-or-later"
+license = "GPL-3.0-or-later"
 description = "NW-ZX300 network player for Patchman: signed-out YouTube Music and a DLNA renderer"
 
 [dependencies]

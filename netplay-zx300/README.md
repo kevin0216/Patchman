@@ -275,7 +275,7 @@ Bluetooth output, long playback on battery.
 
 ## Licences
 
-netplayd: GPL-2.0-or-later. Built from crates.io: symphonia (MPL-2.0), ureq, rustls, ring,
+netplayd: GPL-3.0-or-later. Built from crates.io: symphonia (MPL-2.0), ureq, rustls, ring,
 webpki-roots, serde, serde_json, tiny_http, socket2, libc (MIT/Apache-2.0/ISC/BSD-style; see
 `Cargo.lock` for the exact versions). Shipped beside it (r19): QuickJS-ng (MIT) and yt-dlp/ejs's
 solver scripts (Unlicense, bundling meriyah, ISC, and astring, MIT; their notices are in the

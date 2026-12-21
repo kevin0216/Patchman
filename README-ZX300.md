@@ -1704,3 +1704,27 @@ Patchman is by its original author. See the main [README](README.md#credits) for
 This port relies on MrWalkman's Walkman One for ZX300. It uses Rockbox
 nwztools' UPG format and Wampy's research on Walkman One, and keeps Wampy
 compatible. It is not an official Sony, MrWalkman or Wampy release.
+
+## Licence
+
+Nextman's own code is licensed under the GNU General Public License, version 3 or (at your option)
+any later version. The full text is in `LICENSE`. These parts keep their own licences:
+
+- **Cinder's code** (in `wifid`, `libsony_peq.so`, the `hagodaemon` wrapper, `sony-peq-profile` and
+  `sony-peq-ui`) is under the PolyForm Noncommercial License 1.0.0
+  (<https://polyformproject.org/licenses/noncommercial/1.0.0>). It may not be used or distributed
+  for commercial purposes.
+
+  Required Notice: Copyright (c) 2026 superwilso (https://github.com/superwilso/Cinder)
+- **The Wi-Fi kernel modules, `llusbdac.ko` and `dhcp.sh`** are under GPL-2.0, like the kernel
+  code they come from.
+- **Patchman's original files** remain its author's; upstream Patchman has no licence of its own.
+- **Other open-source components** keep their licences, listed with their full texts in
+  `THIRD-PARTY-NOTICES.md`.
+- **Sony's files** in this package (the Windows updater, the patched player and the DSEE engine)
+  belong to Sony and are not under any open licence.
+
+**Source code.** The source for everything Nextman builds is at
+<https://github.com/kevin0216/Patchman> (branch `zx300-port`). The Wi-Fi and USB DAC modules are
+built from Sony's GPL release for the NW-ZX300,
+<https://oss.sony.net/Products/Linux/Audio/NW-ZX300.html>, with the patches in that repository.

@@ -245,6 +245,9 @@ def main():
             text = notices.get(lang, notices['*']).replace('{product}', product).replace('{version}', version)
             new[k] = b'\xff\xfe' + (text.replace('\n', '\r\n') + '\r\n').encode('utf-16-le')
     new['README.md'] = (REPO / 'README-ZX300.md').read_bytes()
+    # Licences
+    new['LICENSE'] = (REPO / 'LICENSE').read_bytes()
+    new['THIRD-PARTY-NOTICES.md'] = (REPO / 'THIRD-PARTY-NOTICES.md').read_bytes()
     # macOS and Linux installer (adb)
     new['nextman.sh'] = (HERE / 'tools/nextman.sh').read_bytes()
     del new['manifest.json'], new['SHA256SUMS.txt']
