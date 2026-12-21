@@ -13,6 +13,11 @@ def main():
     sys.argv = [sys.argv[0], str(out)]
     net.main()
     shutil.copy(HERE / 'tst_topbar_source.qml', out / 'tst_topbar_source.qml')
+    # Stand-ins for Sony's volume marks (any 30x28-ish PNG)
+    (out / 'sony-images').mkdir()
+    stand_in = HERE.parent.parent / 'targets/nw-zx300/ui/topbar/dsee-hx.png'
+    for name in ('ic_volumebar_volume_mark.png', 'ic_volumebar_input_balance_high.png'):
+        shutil.copy(stand_in, out / 'sony-images' / name)
     print(f'fixture written to {out}')
 
 

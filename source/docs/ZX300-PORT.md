@@ -356,7 +356,8 @@ kept the normal pace and did not jump on release.
 `ic_volumebar_input_balance_high.png` when `isHighGain` is set. v1.5.1's
 `RightCluster.qml` already reads `isHighGain` into `highGain` but never shows
 it; `patches/RightCluster.json` shows Sony's image in place of the drawn
-speaker then. The BALANCED badge's compact position (`x 3, y −7, scale 0.75`)
+speaker then, and `ic_volumebar_volume_mark.png` otherwise (the drawn speaker only if
+Sony's image does not load). The BALANCED badge's compact position (`x 3, y −7, scale 0.75`)
 now depends on `soundQualityText` being non-empty.
 
 ## Wi-Fi, top-bar icon and battery FULL (r14)
@@ -457,7 +458,8 @@ Sony's `playButtonClicked()`; when that state turns true while netplayd plays it
 `netFormat`/`netHiRes`, which the status bar (0x5fefd6 edit) shows instead of Sony's
 `soundQualityText`/`isHighResolution` (yellow for hi-res, as Sony). Spacing 8 → 6 px (groups and
 wireless row), volume padding 12 → 4 px; WifiGlyph cropped to its ink (x 14–34 of 38 px); the
-high-gain mark scaled 1.25× and cropped to its ink (22×18 at 4,3 of 30×28 → 28×23). Battery body
+high-gain mark scaled 1.25× and cropped to its ink (22×18 at 4,3 of 30×28 → 28×23), the volume mark
+the same way (16×11 at 10,10 → 20×23, its wedge where the high-gain mark has it). Battery body
 22 px, text 0.8× the volume size, centred on the cap height (`baselineOffset − 0.35 em`).
 
 **Tests.** `tests/zx300-qml/tst_net.qml` (fixture `prepare-net.py`, which also builds the patched

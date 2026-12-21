@@ -118,6 +118,24 @@ Item {
             verify(!m.active)
         }
 
+        // Sony's volume mark, its H mark at high gain; the speaker without Sony's images
+        function test_7_volume_mark() {
+            make(stateJson({}), root.pause)
+            var mark = findChild(c, "compactVolumeMark"), img = findChild(c, "compactVolumeMarkImage")
+            verify(!mark.visible, "no Sony image here")
+            c.imagePath = Qt.resolvedUrl("sony-images/")
+            tryVerify(function () { return mark.visible }, 2000, "Sony's mark")
+            verify(/ic_volumebar_volume_mark\.png$/.test(String(img.source)), String(img.source))
+            compare(mark.width, 20)
+            compare(img.x, -13)
+            fakeHeader.isHighGain = true
+            tryVerify(function () { return /ic_volumebar_input_balance_high\.png$/.test(String(img.source)) }, 2000)
+            tryCompare(mark, "visible", true, 2000)
+            compare(mark.width, 28)
+            compare(img.x, -5)
+            fakeHeader.isHighGain = false
+        }
+
         // Start-up
         function test_1_start_up() {
             // netplayd paused (no owner): Sony's player

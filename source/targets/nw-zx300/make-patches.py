@@ -652,9 +652,10 @@ def main():
              '# NW-ZX300 port r43: the card emulator\'s bridge (one per boot): cards in /contents/NFC, the\n'
              '# panel\'s state in /tmp/patchman-nfc/ui; the emulation is the NfcService preload.\n'
              'if [ -x /system/vendor/patchman/pmnfc ]; then\n    /system/vendor/patchman/pmnfc serve </dev/null >"$PM_LOG/pmnfc.log" 2>&1 &\nfi\n')
-    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log pmnfc.log ')
-    t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log /data/sony-peq/runtime/pmnfc.log) 2>/dev/null')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); r43: pmnfc serve, the card emulator's bridge.")
+    # The player's console log (qt.log) too
+    t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log pmnfc.log qt.log qt.log.1 ')
+    t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log /data/sony-peq/runtime/pmnfc.log /data/sony-peq/runtime/qt.log /data/sony-peq/runtime/qt.log.1) 2>/dev/null')
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); r43: pmnfc serve, the card emulator's bridge. r48 (owner, 2026-12-05): the player's own console log (Patchman's QML messages, libpm_apphook's qt.log), kept on the data partition while debugging, is exported as sony_qt.log and sony_qt.log.1 too, and removed with the others when not debugging.")
 
     # Release builds log nothing (/contents/Patchman-debug turns it on at next boot)
     before = (SRC / 'src/runtime/log-policy.sh').read_text()
@@ -762,25 +763,26 @@ def main():
     # Sony's Wi-Fi strength icon while connected (ui/topbar/WifiGlyph.qml)
     before = (SRC / 'src/ui/topbar/RightCluster.qml').read_text()
     t = once(before, '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter }\n',
-             '            // NW-ZX300 port: at high gain (4.4 mm balanced), Sony\'s high-gain mark instead of the speaker, as in Sony\'s status bar.\n'
-             '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter; visible: !highGainMark.visible }\n'
-             '            // r16: 25% larger and cropped to its ink (22x18 at x 4, y 3 of the 30x28 image).\n'
+             '            // Sony\'s volume mark (high gain: its H mark), 25% larger, cropped to its ink\n'
+             '            SpeakerGlyph { anchors.verticalCenter: parent.verticalCenter; visible: !volumeMark.visible }\n'
              '            Item {\n'
-             '                id: highGainMark\n'
-             '                objectName: "compactVolumeHighGain"\n'
+             '                id: volumeMark\n'
+             '                objectName: "compactVolumeMark"\n'
              '                anchors.verticalCenter: parent.verticalCenter\n'
-             '                visible: cluster.highGain && highGainImage.status === Image.Ready\n'
-             '                width: visible ? 28 : 0\n'
+             '                visible: volumeMarkImage.status === Image.Ready\n'
+             '                // ink: 16x11 at 10,10 (high gain 22x18 at 4,3) of 30x28\n'
+             '                width: visible ? (cluster.highGain ? 28 : 20) : 0\n'
              '                height: 23\n'
              '                clip: true\n'
              '                Image {\n'
-             '                    id: highGainImage\n'
-             '                    x: -5\n'
+             '                    id: volumeMarkImage\n'
+             '                    objectName: "compactVolumeMarkImage"\n'
+             '                    x: cluster.highGain ? -5 : -13\n'
              '                    y: -4\n'
              '                    width: 38\n'
              '                    height: 35\n'
              '                    smooth: true\n'
-             '                    source: cluster.highGain ? cluster.imagePath + "ic_volumebar_input_balance_high.png" : ""\n'
+             '                    source: cluster.imagePath + (cluster.highGain ? "ic_volumebar_input_balance_high.png" : "ic_volumebar_volume_mark.png")\n'
              '                }\n'
              '            }\n')
     # Compact cluster: 6 px between groups and wireless icons, 2 px either side of the volume
@@ -834,7 +836,7 @@ def main():
     t = once(t, '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n',
              '            onEnabledIconChanged: wirelessRefresh.restart()\n        }\n    }\n'
              '    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n')
-    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; at high gain, the top bar shows Sony\'s high-gain volume mark (ic_volumebar_input_balance_high.png, 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs. r43: while a card is emulated, the card emulator\'s mark (ui/nfc/images/stat_card_emu.png) in Sony\'s NFC mark\'s place.')
+    write('RightCluster.json', before, t, 'NW-ZX300: the network player\'s play state and format while it is active; the top bar shows Sony\'s volume mark (ic_volumebar_volume_mark.png, at high gain ic_volumebar_input_balance_high.png; 25% larger, cropped to its ink) instead of the speaker glyph, as Sony\'s status bar does; while Wi-Fi is connected, Sony\'s Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd\'s owner, else the network player starting or Sony\'s own play icon), paused or not. r42: Sony\'s processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs. r43: while a card is emulated, the card emulator\'s mark (ui/nfc/images/stat_card_emu.png) in Sony\'s NFC mark\'s place.')
     # Sony's processing mark moves from its status row (0x5e7b36) to our cluster
     before = v151(6191926)
     t = once(before, '/^stat_sys_battery_[a-z0-9_]+\\.png$/.test(movedName))', '/^stat_sys_(battery_[a-z0-9_]+|processing_anim[0-9])\\.png$/.test(movedName))')

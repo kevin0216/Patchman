@@ -137,7 +137,7 @@ The ZX300 port changes only:
 | Sony's **volume bar** is back along the top edge | Patchman v1.5.1 hides it. It shows when Volume Display is set to the numeric style, as in Sony's firmware. |
 | With the **4.4 mm balanced** jack, the **BALANCED** badge sits on the first row and the audio format text on the second | The A55 has no balanced jack, so v1.5.1 placed the format text where Sony draws the badge, and the two overlapped. The badge is shown at 75% so both rows fit under the volume bar. With the 3.5 mm jack the format text stays on one row. Without format text (nothing playing), the badge keeps Sony's own position and size (r11). |
 | Over **Bluetooth** (or USB audio), Sony's **BLUETOOTH** (**USB AUDIO**) label sits on the first row and the format text on the second, as the BALANCED badge does (r40) | Sony draws the label in the badge's place, so it took the left of the row beside the format text. Without format text, the label keeps Sony's own position and size. |
-| At **high gain** (4.4 mm balanced), the volume shows Sony's high-gain mark instead of the speaker (r11) | As Sony's own status bar does; v1.5.1's top bar always drew the speaker. |
+| The volume shows Sony's own volume mark, and at **high gain** (4.4 mm balanced) Sony's high-gain mark, instead of the speaker | As Sony's own status bar does; v1.5.1's top bar always drew a speaker of its own. |
 | The **play/pause** status icon is drawn at Sony's own size | It was enlarged to 22 px. It is 18 px now, close to the height of the volume digits. |
 | The **battery** is Patchman v1.5's battery icon again (r9): a battery outline with a white fill and the percentage inside; the charging mark and FULL sit beside it. Since r10 it is a little smaller in the top bar (24 px high, the percentage at 85% of the volume digits) | Preferred to v1.5.1's half-ring. Only this file differs between the two versions' top bars, so the rest of v1.5.1's top bar is unchanged. |
 
@@ -622,7 +622,7 @@ play/pause state and its format, as Sony's status bar writes it ("FLAC 96 kHz /
 - 6 px between the top bar's groups and between the wireless icons (8 before), and
   2 px either side of the volume (6 before). Sony's Wi-Fi image leaves 14 px empty
   on its left; the icon is now cropped to what it draws.
-- Sony's high-gain mark is 25% larger, cropped to what it draws.
+- Sony's volume and high-gain marks are 25% larger, cropped to what they draw.
 - The battery is 22 px high (24 before), its text at 80% of the volume digits' size,
   and FULL or the percentage is centred on its letters, not its line.
 
