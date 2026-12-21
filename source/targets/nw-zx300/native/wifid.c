@@ -27,6 +27,8 @@
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <netdb.h>
+#include <stdint.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -509,6 +511,16 @@ static void udhcpc_start(void)
     g_dhcp_ifindex = wlan0_ifindex();
 }
 
+// Finished children (the time check reports how it went)
+static void time_done(int status);
+static pid_t g_time_pid;
+static void reap(void)
+{
+    pid_t p;
+    int st;
+    while ((p = waitpid(-1, &st, WNOHANG)) > 0) if (p == g_time_pid) time_done(st);
+}
+
 // Stop every client on wlan0 (SIGKILL after 1 s)
 static void udhcpc_stop(void)
 {
@@ -518,7 +530,7 @@ static void udhcpc_stop(void)
     for (int i = 0; i < n; i++) kill(p[i], SIGTERM);
     for (int t = 0; t < 10 && n > 0; t++) {
         usleep(100000);
-        while (waitpid(-1, NULL, WNOHANG) > 0) { }
+        reap();
         n = dhcp_pids(p, 8);
     }
     for (int i = 0; i < n; i++) kill(p[i], SIGKILL);
@@ -686,7 +698,7 @@ static struct {
     int renew;                 // back from a rest, renew the address once joined
 } W;
 
-#define NO_ADDRESS "Connected, but the network gave no address."
+#define MSG_NO_ADDRESS "Connected, but the network gave no address."
 
 static void set_message(const char* m) { snprintf(S.message, sizeof S.message, "%s", m ? m : ""); }
 
@@ -1371,6 +1383,101 @@ static int rest_tick(const char* wpa)
 
 static int g_on;                       // wpa_supplicant ran at the last tick (debug events)
 
+// ================================================================================================= //
+//   Network Time
+
+// Android's alarm device sets the clock and the RTC together (32-bit timespec on this kernel)
+struct alarm_ts { int32_t tv_sec, tv_nsec; };
+#define ANDROID_ALARM_SET_RTC _IOW('a', 5, struct alarm_ts)
+#define TIME_EVERY_S (12 * 3600)
+static double g_time_ok_at, g_time_next;
+static int g_time_fails;
+
+// One server: 0 and its time, or -1
+static int sntp_ask(const char* host, double* t)
+{
+    struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *ai = NULL;
+    if (getaddrinfo(host, "123", &hints, &ai) != 0 || !ai) return -1;
+    int rc = -1;
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s >= 0 && connect(s, ai->ai_addr, ai->ai_addrlen) == 0) {
+        unsigned char nonce[8], req[48], ans[68];
+        int r = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        if (r < 0 || read(r, nonce, sizeof nonce) != (ssize_t)sizeof nonce) {
+            for (int i = 0; i < 8; i++) nonce[i] = (unsigned char)(getpid() * 31 + i * 17 + (int)(now() * 1000));
+        }
+        if (r >= 0) close(r);
+        wifi_ntp_request(req, nonce);
+        double t0 = now();
+        if (send(s, req, sizeof req, 0) == (ssize_t)sizeof req) {
+            // Answers to other requests are skipped until 3 s are up
+            for (;;) {
+                int left = 3000 - (int)((now() - t0) * 1000);
+                struct pollfd pf = { .fd = s, .events = POLLIN };
+                if (left <= 0 || poll(&pf, 1, left) <= 0) break;
+                ssize_t n = recv(s, ans, sizeof ans, 0);
+                double at;
+                if (n > 0 && wifi_ntp_answer(ans, (size_t)n, nonce, &at) == 0) {
+                    *t = at + (now() - t0) / 2;     // half the round trip
+                    rc = 0;
+                    break;
+                }
+            }
+        }
+    }
+    if (s >= 0) close(s);
+    freeaddrinfo(ai);
+    return rc;
+}
+
+// Child: set the clock from the first server that answers; exit 0 when the clock is right
+static int sntp_set(void)
+{
+    static const char* const servers[] = { "time.google.com", "time.cloudflare.com", "pool.ntp.org" };
+    for (size_t i = 0; i < sizeof servers / sizeof servers[0]; i++) {
+        double t;
+        if (sntp_ask(servers[i], &t) != 0) continue;
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        double off = t - (ts.tv_sec + ts.tv_nsec / 1e9);
+        if (off > -2 && off < 2) { dlogf_("time: the clock is right (%.1f s off)", off); return 0; }
+        struct alarm_ts a = { (int32_t)t, (int32_t)((t - (int32_t)t) * 1e9) };
+        int fd = open("/dev/alarm", O_RDWR | O_CLOEXEC);
+        int ok = fd >= 0 && ioctl(fd, ANDROID_ALARM_SET_RTC, &a) == 0;
+        if (fd >= 0) close(fd);
+        if (!ok) {
+            // No alarm device: the clock only (the RTC keeps its time)
+            struct timespec n = { (time_t)a.tv_sec, a.tv_nsec };
+            ok = clock_settime(CLOCK_REALTIME, &n) == 0;
+        }
+        if (!ok) { logf_("time: could not set the clock (%s)", strerror(errno)); return 1; }
+        logf_("time: the clock was set from the network (%.0f s off)", off);
+        return 0;
+    }
+    dlogf_("time: no time server answered");
+    return 1;
+}
+
+// Joined with an address: ask now, then every 12 h (after a failure 1, 2, 4… up to 30 min)
+static void time_tick(int has_ip)
+{
+    if (!has_ip || g_time_pid > 0 || now() < g_time_next) return;
+    if (g_time_ok_at > 0 && now() - g_time_ok_at < TIME_EVERY_S) return;
+    pid_t p = fork();
+    if (p == 0) _exit(sntp_set());
+    if (p > 0) g_time_pid = p;
+    g_time_next = now() + 60;
+}
+
+static void time_done(int status)
+{
+    g_time_pid = 0;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) { g_time_ok_at = now(); g_time_fails = 0; return; }
+    int wait_s = 60 << (g_time_fails < 5 ? g_time_fails : 5);
+    g_time_next = now() + (wait_s > 1800 ? 1800 : wait_s);
+    g_time_fails++;
+}
+
 // =============================================================================================== //
 //   Tick
 // Check the radio, act on changes, write the state; returns ms to wait
@@ -1384,7 +1491,7 @@ static int tick(void)
     double began = now();              // band change in this tick has older STATUS
     int seek_due = 0;                  // ms to the search's own scan
     int resting = 0;
-    while (waitpid(-1, NULL, WNOHANG) > 0) { }
+    reap();
     int on = wlan0_exists() && supplicant_running();
     g_on = on;
     const char* state = "off";
@@ -1459,7 +1566,7 @@ static int tick(void)
             if (ip[0]) {
                 S.assoc_at = 0;
                 S.healed = 0;
-                if (!strcmp(S.message, NO_ADDRESS)) set_message("");
+                if (!strcmp(S.message, MSG_NO_ADDRESS)) set_message("");
             }
             else if (S.assoc_at == 0) S.assoc_at = now();
             else if (now() - S.assoc_at > 20) {
@@ -1475,7 +1582,7 @@ static int tick(void)
                     logf_("still no address: restarting the radio with a fresh driver");
                     log_kernel("joined, no address");
                 } else {
-                    set_message(NO_ADDRESS);
+                    set_message(MSG_NO_ADDRESS);
                 }
             }
         } else {
@@ -1495,6 +1602,7 @@ static int tick(void)
         if (!resting) {                // none while resting
             bt_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
             roam_tick(st, strcmp(wpa, "COMPLETED") == 0, signal, ip[0] != 0);
+            time_tick(strcmp(wpa, "COMPLETED") == 0 && ip[0] != 0);
             seek_due = seek_tick(wpa);
             kick_tick(wpa);
         }

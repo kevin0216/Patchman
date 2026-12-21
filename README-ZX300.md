@@ -343,6 +343,15 @@ did not answer for it. Now the old address is dropped and the client asks the
 new network for one (the page shows it within a few seconds). Roaming between
 access points of one network still renews the same address.
 
+**Network time.** If the Walkman's clock is wrong (it can fall back to
+January 2017), every secure connection is refused, because the sites'
+certificates look "not valid yet", and YouTube Music says it did not answer. Once
+Wi-Fi has an address, wifid now asks a time server (time.google.com,
+time.cloudflare.com or pool.ntp.org) for the time and sets the clock, and the
+hardware clock with it, if it is more than 2 seconds off. It asks again every 12
+hours. An answer must reply to its own request and give a date between 2026 and
+2100.
+
 ### No Spotify client
 
 A Spotify Connect receiver (librespot 0.8.0, 320 kbit/s) was built and tested on

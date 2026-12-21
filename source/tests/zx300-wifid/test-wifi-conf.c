@@ -370,6 +370,47 @@ static void dhcp(void)
     yes("another network after a drop: new lease", wifi_dhcp_step("686f6d65", "776f726b", "", B, 0) == WIFI_DHCP_RESTART);
 }
 
+// ================================================================================================= //
+//   Network Time
+
+// Server answer: version 4, server, stratum 2, our nonce, transmit time NTP seconds s
+static void ntp_answer(unsigned char p[48], const unsigned char nonce[8], unsigned long s)
+{
+    memset(p, 0, 48);
+    p[0] = 0x24;
+    p[1] = 2;
+    memcpy(p + 24, nonce, 8);
+    p[40] = (unsigned char)(s >> 24); p[41] = (unsigned char)(s >> 16); p[42] = (unsigned char)(s >> 8); p[43] = (unsigned char)s;
+    p[44] = 0x80;                         // half a second
+}
+
+static void ntp(void)
+{
+    const unsigned char nonce[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, other[8] = { 9, 9, 9, 9, 9, 9, 9, 9 };
+    unsigned char req[48], p[48];
+    double t = 0;
+    wifi_ntp_request(req, nonce);
+    yes("request: version 4, client", req[0] == 0x23);
+    yes("request: the nonce as transmit time", memcmp(req + 40, nonce, 8) == 0);
+    const unsigned long dec2026 = 1797724800ul + WIFI_NTP_TO_UNIX;   // 2026-12-21
+    ntp_answer(p, nonce, dec2026);
+    yes("answer: its time", wifi_ntp_answer(p, 48, nonce, &t) == 0 && t == 1797724800.5);
+    yes("answer: too short", wifi_ntp_answer(p, 47, nonce, &t) != 0);
+    yes("answer: to another request", wifi_ntp_answer(p, 48, other, &t) != 0);
+    p[1] = 0;
+    yes("answer: kiss-of-death", wifi_ntp_answer(p, 48, nonce, &t) != 0);
+    ntp_answer(p, nonce, dec2026);
+    p[0] = 0xE4;
+    yes("answer: server not synchronised", wifi_ntp_answer(p, 48, nonce, &t) != 0);
+    ntp_answer(p, nonce, dec2026);
+    p[0] = 0x23;
+    yes("answer: not from a server", wifi_ntp_answer(p, 48, nonce, &t) != 0);
+    ntp_answer(p, nonce, 1485095231ul + WIFI_NTP_TO_UNIX);
+    yes("answer: older than this build", wifi_ntp_answer(p, 48, nonce, &t) != 0);
+    ntp_answer(p, nonce, 1000);           // era 1: 2036-02-07 plus 1000 s
+    yes("answer: after 2036", wifi_ntp_answer(p, 48, nonce, &t) == 0 && t == 2085978496.0 + 1000.5);
+}
+
 int main(int argc, char** argv)
 {
     flags();
@@ -380,6 +421,7 @@ int main(int argc, char** argv)
     events();
     roam();
     dhcp();
+    ntp();
     (void)wifi_import_line;     // cinder_wifi.txt, not used by wifid
     if (argc > 1) translated(argv[1]);
     printf("%s - wifi_conf.h: %d checks, %d failed\n", fails ? "not ok" : "ok", checks, fails);

@@ -424,4 +424,37 @@ static int wifi_dhcp_step(const char* lease_net, const char* net, const char* la
     return last_bssid[0] || forced ? WIFI_DHCP_RENEW : WIFI_DHCP_KEEP;
 }
 
+// ================================================================================================= //
+//   Network Time (SNTP)
+
+#define WIFI_NTP_TO_UNIX 2208988800u     // 1900 to 1970 in seconds
+#define WIFI_TIME_FLOOR 1767225600.0     // 2026-01-01: no answer is older than this build
+#define WIFI_TIME_CEIL 4102444800.0      // 2100-01-01
+
+// Client request; the nonce goes in the transmit time (the clock may be years off)
+static void wifi_ntp_request(unsigned char pkt[48], const unsigned char nonce[8])
+{
+    memset(pkt, 0, 48);
+    pkt[0] = 0x23;                       // no warning, version 4, client
+    memcpy(pkt + 40, nonce, 8);
+}
+
+// Server's time from its answer, 0 if it is the answer to this request
+static int wifi_ntp_answer(const unsigned char* p, size_t n, const unsigned char nonce[8], double* unix_time)
+{
+    if (n < 48) return -1;
+    if ((p[0] & 7) != 4 || (p[0] >> 6) == 3) return -1;      // not a server, or its clock is not set
+    if (p[1] == 0 || p[1] > 15) return -1;                    // kiss-of-death or unsynchronised
+    if (memcmp(p + 24, nonce, 8) != 0) return -1;             // not our request
+    unsigned long s = (unsigned long)p[40] << 24 | (unsigned long)p[41] << 16 | (unsigned long)p[42] << 8 | p[43];
+    unsigned long f = (unsigned long)p[44] << 24 | (unsigned long)p[45] << 16 | (unsigned long)p[46] << 8 | p[47];
+    if (s == 0 && f == 0) return -1;
+    // Era 1 (from 2036) wraps the seconds
+    double t = (double)s - WIFI_NTP_TO_UNIX + f / 4294967296.0;
+    if (t < WIFI_TIME_FLOOR - 4294967296.0 * 0.5) t += 4294967296.0;
+    if (t < WIFI_TIME_FLOOR || t > WIFI_TIME_CEIL) return -1;
+    *unix_time = t;
+    return 0;
+}
+
 #endif
