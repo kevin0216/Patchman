@@ -9,7 +9,7 @@ This is a port of [Patchman v1.5.1-stable](https://github.com/farukuruc/Patchman
 from the NW-A55. You get the same features: album total time and Play button,
 Parametric EQ, Sorting Options and album years, artist photos, Queue Remaining,
 Audio Path, Go to Album / Album Artist, the shared top bar with battery
-percentage, and the optional cassette screen. The main [README](README.md)
+percentage, and the optional cassette screen. The original Patchman [README](README-Patchman.md)
 describes each feature. This page covers only what is different on the ZX300.
 
 > **Status:** r12 is installed and running on an NW-ZX300 with Walkman One for
@@ -1700,7 +1700,7 @@ authorization of the copyright holder.
 
 ## Credits
 
-Patchman is by its original author. See the main [README](README.md#credits) for the full credits.
+Patchman is by its original author. See the original Patchman [README](README-Patchman.md#credits) for the full credits.
 This port relies on MrWalkman's Walkman One for ZX300. It uses Rockbox
 nwztools' UPG format and Wampy's research on Walkman One, and keeps Wampy
 compatible. It is not an official Sony, MrWalkman or Wampy release.
