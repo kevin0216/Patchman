@@ -48,14 +48,16 @@ Item {
             xhr.send(text)
         }
         // Helper's side: keyboard's request, then an answer
-        function answer(pinyin, list) {
+        function answer(pinyin, list, takes) {
             var lines = []
             tryVerify(function () {
                 lines = readFile(kb.requestUrl + "." + (kb.seq % 8)).split("\n")
                 return lines[0] === String(kb.seq) && lines[4] === pinyin   // after the 40 ms debounce
             }, 2000, "request for " + pinyin)
             compare(lines.slice(1, 5), ["ime", "0", "0", pinyin])
-            writeFile(kb.resultUrl, JSON.stringify({version: 1, seq: kb.seq, ok: true, pinyin: pinyin, candidates: list}))
+            var data = {version: 1, seq: kb.seq, ok: true, pinyin: pinyin, candidates: list}
+            if (takes) data.takes = takes
+            writeFile(kb.resultUrl, JSON.stringify(data))
             tryCompare(kb, "candidatesFor", pinyin, 2000)
         }
         function typeAll(symbols) {
@@ -168,13 +170,87 @@ Item {
             compare(kb.composing, "ㄆㄚ")
             compare(kb.tone, "ˉ")
         }
-        // New syllable takes the first candidate
-        function test_new_syllable_takes_first_candidate() {
-            typeAll(["ㄊ", "ㄞ", "ˊ"])
-            answer("tai2", ["臺", "台"])
-            typeAll(["ㄨ", "ㄢ"])
-            compare(field.text, "臺")
-            compare(kb.composing, "ㄨㄢ")
+        // Several syllables: a phrase for all of them
+        function test_several_syllables() {
+            typeAll(["ㄊ", "ㄧ", "ㄢ", "ㄑ", "ㄧ"])
+            compare(kb.composing, "ㄊㄧㄢㄑㄧ")
+            compare(kb.done.length, 1)
+            compare(kb.query, "z:ㄊㄧㄢ=tian ㄑㄧ=qi")
+            answer("z:ㄊㄧㄢ=tian ㄑㄧ=qi", ["天氣", "田七", "天", "田"], [2, 2, 1, 1])
+            var list = findChild(kb, "zhuyinCandidates")
+            compare(list.count, 4)
+            tryVerify(function () { return list.itemAt(30, 30) !== null }, 2000)
+            mouseClick(list, 30, 30)
+            compare(field.text, "天氣")
+            compare(kb.composing, "")
+            compare(kb.done.length, 0)
+        }
+        // A tone ends the syllable: the next one follows it
+        function test_tone_then_next_syllable() {
+            typeAll(["ㄊ", "ㄞ", "ˊ", "ㄨ", "ㄢ"])
+            compare(field.text, "")
+            compare(kb.composing, "ㄊㄞˊㄨㄢ")
+            compare(kb.query, "z:ㄊㄞˊ=tai2 ㄨㄢ=wan")
+        }
+        // One character takes the first syllable, the rest stay typed
+        function test_character_takes_one_syllable() {
+            typeAll(["ㄊ", "ㄧ", "ㄢ", "ㄑ", "ㄧ", "ˋ"])
+            answer("z:ㄊㄧㄢ=tian ㄑㄧˋ=qi4", ["天氣", "田"], [2, 1])
+            kb.choose("田", kb.candidateTakes[1])
+            compare(field.text, "田")
+            compare(kb.composing, "ㄑㄧˋ")
+            compare(kb.done.length, 0)
+            compare(kb.query, "qi4")
+        }
+        // Backspace goes back into the syllable before
+        function test_backspace_across_syllables() {
+            typeAll(["ㄊ", "ㄧ", "ㄢ", "ㄑ"])
+            compare(kb.query, "z:ㄊㄧㄢ=tian ㄑ=q")
+            kb.backspace()
+            compare(kb.composing, "ㄊㄧㄢ")
+            compare(kb.done.length, 0)
+            compare(kb.query, "tian")
+            kb.backspace()
+            compare(kb.composing, "ㄊㄧ")
+        }
+        // ㄓ…ㄙ alone are syllables: the next initial starts a new one
+        function test_whole_initials() {
+            typeAll(["ㄓ", "ㄕ"])
+            compare(kb.composing, "ㄓㄕ")
+            compare(kb.query, "z:ㄓ=zhi ㄕ=shi")
+            kb.clearSyllable()
+            typeAll(["ㄓ", "ㄨ", "ㄥ", "ㄨ", "ㄣ"])      // ㄓㄨㄥ then ㄨㄣ
+            compare(kb.query, "z:ㄓㄨㄥ=zhong ㄨㄣ=wen")
+        }
+        // Space with several syllables: the first candidate
+        function test_space_with_several_syllables() {
+            var space = key("zhuyinSpace")
+            typeAll(["ㄏ", "ㄣ", "ㄏ", "ㄠ"])
+            compare(space.label, "選字")
+            answer("z:ㄏㄣ=hen ㄏㄠ=hao", ["很好", "很"], [2, 1])
+            mouseClick(space)
+            compare(field.text, "很好")
+            compare(kb.composing, "")
+        }
+        // Six syllables at most: the seventh takes the first candidate
+        function test_six_syllables() {
+            typeAll(["ㄕ", "ㄕ", "ㄕ", "ㄕ", "ㄕ", "ㄕ"])
+            compare(kb.done.length, 5)
+            kb.type("ㄕ")                                         // no candidates yet: not taken
+            compare(kb.done.length, 5)
+            var q = kb.query
+            answer(q, ["事實", "是"], [2, 1])
+            kb.type("ㄕ")
+            compare(field.text, "事實")
+            compare(kb.composing, "ㄕㄕㄕㄕㄕ")
+        }
+        // OK takes the first candidate for several syllables
+        function test_commit_several() {
+            typeAll(["ㄊ", "ㄧ", "ㄢ", "ㄑ", "ㄧ"])
+            answer("z:ㄊㄧㄢ=tian ㄑㄧ=qi", ["天氣"], [2])
+            kb.commit()
+            compare(field.text, "天氣")
+            compare(kb.composing, "")
         }
         // Tone asks again
         function test_tone_asks_again() {

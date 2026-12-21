@@ -551,6 +551,13 @@
       "sha256": "66a67dc0f78f868b6aa42e9ecaf14938241534b3763aa254ecdc518e0c29f2e4"
     },
     {
+      "name": "zhuyin-phrases",
+      "source": "targets/nw-zx300/bin/zhuyin-phrases.bin",
+      "mode": "644",
+      "destination": "$PM/zhuyin-phrases.bin",
+      "sha256": "789b65590ca91b32a9d291edf6f15554f0b564536e3f7403ce075b821f81789a"
+    },
+    {
       "name": "wifid",
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",

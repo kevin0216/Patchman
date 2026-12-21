@@ -167,6 +167,10 @@ ok "$(tail -1 "$WORK/members.log")"
 sh "$HERE/tests/zx300-wifid/run-tests.sh" > "$WORK/wifid-conf.log" 2>&1 || { cat "$WORK/wifid-conf.log"; die "zx300-wifid"; }
 ok "$(tail -1 "$WORK/wifid-conf.log" | sed 's/^ok - //')"
 
+# Zhuyin phrases (zhuyin_phrases.h)
+sh "$HERE/tests/zx300-zhuyin/run-tests.sh" > "$WORK/zhuyin-phrases.log" 2>&1 || { cat "$WORK/zhuyin-phrases.log"; die "zx300-zhuyin"; }
+ok "$(tail -1 "$WORK/zhuyin-phrases.log" | sed 's/^ok - //')"
+
 # pmboost CPU floor on touch
 sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
 ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, other floors, stop)"

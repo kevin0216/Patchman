@@ -22,7 +22,10 @@ Rectangle {
     property string medial: ""
     property string rhyme: ""
     property string tone: ""              // "" none yet, "ˉ" first tone, or ˊ ˇ ˋ ˙
+    property var done: []                 // syllables typed before this one ({initial, medial, rhyme, tone})
+    readonly property int maxSyllables: 6
     property var candidates: []
+    property var candidateTakes: []       // syllables each candidate uses (0 or missing: all)
     property string candidatesFor: ""
     property string requestUrl: "file:///data/sony-peq/runtime/search-req"
     property string resultUrl: "file:///data/sony-peq/runtime/ime-result.json"
@@ -31,11 +34,16 @@ Rectangle {
     property string sonyImages: "qrc:/"
     signal globe()
 
-    readonly property string composing: initial + medial + rhyme + (tone && tone !== "ˉ" ? tone : "")
+    readonly property var current: ({ initial: initial, medial: medial, rhyme: rhyme, tone: tone })
+    readonly property string composing: done.map(written).join("") + written(current)
     readonly property string pinyin: Zhuyin.toPinyin(initial, medial, rhyme)
-    // Helper query: syllable plus the tone digit ("qi4")
-    readonly property string toneDigit: ({"ˉ": "1", "ˊ": "2", "ˇ": "3", "ˋ": "4", "˙": "5"})[tone] || ""
-    readonly property string query: pinyin.length ? pinyin + toneDigit : ""
+    // Helper query: one syllable plus the tone digit ("qi4"); several as "z:ㄊㄧㄢ=tian ㄑㄧˋ=qi4"
+    readonly property string toneDigit: digit(tone)
+    readonly property string query: done.length ? "z:" + done.concat([current]).map(token).join(" ")
+        : pinyin.length ? pinyin + toneDigit : ""
+    function written(s) { return s.initial + s.medial + s.rhyme + (s.tone && s.tone !== "ˉ" ? s.tone : "") }
+    function digit(t) { return ({"ˉ": "1", "ˊ": "2", "ˇ": "3", "ˋ": "4", "˙": "5"})[t] || "" }
+    function token(s) { return s.initial + s.medial + s.rhyme + s.tone + "=" + Zhuyin.toPinyin(s.initial, s.medial, s.rhyme) + digit(s.tone) }
     readonly property bool dictionaryMissing: lookupFailed && pinyin.length > 0
 
     //////////
@@ -69,6 +77,8 @@ Rectangle {
     // Composing //
     ///////////////
 
+    // Initials that are a syllable on their own (ㄓ zhi … ㄙ si)
+    readonly property string wholeInitials: "ㄓㄔㄕㄖㄗㄘㄙ"
     function type(symbol) {
         var kind = Zhuyin.kind(symbol)
         if (!kind) return
@@ -77,8 +87,22 @@ Rectangle {
             tone = symbol
             return
         }
-        // After a tone a new syllable starts, so take the first candidate
-        if (tone) commitFirst()
+        // If the syllable can't take this symbol, then the next syllable starts (a lone ㄅ…ㄒ is replaced)
+        var next = tone !== ""
+            || (kind === "initial" && (medial !== "" || rhyme !== "" || (initial !== "" && wholeInitials.indexOf(initial) >= 0)))
+            || (kind === "medial" && (medial !== "" || rhyme !== ""))
+            || (kind === "final" && rhyme !== "")
+        if (next) {
+            // Six at most: the first candidate takes the start
+            if (done.length + 1 >= maxSyllables) {
+                if (candidatesFor !== query || !candidates.length) return
+                commitFirst()
+            }
+            if (composing.length) {
+                done = done.concat([current])
+                initial = ""; medial = ""; rhyme = ""; tone = ""
+            }
+        }
         if (kind === "initial") initial = symbol
         else if (kind === "medial") medial = symbol
         else rhyme = symbol
@@ -88,25 +112,38 @@ Rectangle {
         else if (rhyme) rhyme = ""
         else if (medial) medial = ""
         else if (initial) initial = ""
-        else deleteBack()
+        else { deleteBack(); return }
+        // Syllable gone: back into the one before
+        if (!initial && !medial && !rhyme && done.length) setSyllables(done)
+    }
+    function setSyllables(list) {
+        var last = list.length ? list[list.length - 1] : { initial: "", medial: "", rhyme: "", tone: "" }
+        done = list.slice(0, Math.max(0, list.length - 1))
+        initial = last.initial; medial = last.medial; rhyme = last.rhyme; tone = last.tone
     }
     function clearSyllable() {
         initial = ""; medial = ""; rhyme = ""; tone = ""
+        done = []
         candidates = []
+        candidateTakes = []
         candidatesFor = ""
     }
-    function choose(value) {
+    // A candidate uses `takes` syllables from the start (0 or missing: all); the rest stay typed
+    function choose(value, takes) {
         insertText(value)
-        clearSyllable()
+        var all = done.concat([current])
+        if (!takes || takes >= all.length) clearSyllable()
+        else setSyllables(all.slice(takes))
     }
-    // leftover syllable on OK or a new syllable: its first candidate
+    // Space or the sixth syllable: the first candidate
     function commitFirst() {
-        if (candidatesFor === query && candidates.length) choose(candidates[0])
+        if (candidatesFor === query && candidates.length) choose(candidates[0], candidateTakes[0])
         else clearSyllable()
     }
-    // OK or a keyboard change: the syllable being typed goes in
+    // OK or a keyboard change: the syllables being typed go in (what the first candidate leaves is dropped)
     function commit() {
         if (composing.length) commitFirst()
+        clearSyllable()
     }
     // letters and symbols: a syllable being typed is taken first
     function typeText(value) {
@@ -120,7 +157,7 @@ Rectangle {
     // Space key: first tone, then first candidate, otherwise a space
     function space() {
         if (layout === "zhuyin" && composing.length) {
-            if (!tone) type("ˉ")
+            if (!tone && !done.length) type("ˉ")
             else if (candidatesFor === query && candidates.length) commitFirst()
             return
         }
@@ -146,6 +183,7 @@ Rectangle {
     property bool lookupFailed: false
     onQueryChanged: {
         candidates = []
+        candidateTakes = []
         candidatesFor = ""
         lookupFailed = false
         if (query.length) askLater.restart()
@@ -179,6 +217,7 @@ Rectangle {
                 poll.stop()
                 if (!data.ok) { kb.lookupFailed = true; return }
                 kb.candidates = data.candidates || []
+                kb.candidateTakes = data.takes || []
                 kb.candidatesFor = data.pinyin
             }
             xhr.open("GET", kb.resultUrl + "?r=" + Date.now())
@@ -238,7 +277,7 @@ Rectangle {
                     font.family: kb.fontFamily
                     font.pixelSize: 34
                 }
-                MouseArea { id: tap; anchors.fill: parent; onClicked: kb.choose(modelData) }
+                MouseArea { id: tap; anchors.fill: parent; onClicked: kb.choose(modelData, kb.candidateTakes[index]) }
             }
         }
         Text {
@@ -350,7 +389,7 @@ Rectangle {
             height: kb.rowHeight
             readonly property bool toneKey: kb.layout === "zhuyin" && kb.composing.length > 0
             glyph: toneKey ? "" : "space"
-            label: toneKey ? (kb.tone ? "選字" : "一聲") : ""
+            label: toneKey ? (kb.tone || kb.done.length ? "選字" : "一聲") : ""
             labelSize: 22
             onTapped: kb.space()
         }

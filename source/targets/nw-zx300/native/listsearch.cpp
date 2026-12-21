@@ -2,6 +2,7 @@
 
 #include "pstapp.h"
 #include "big5level.h"
+#include "zhuyin_phrases.h"
 
 extern "C" {
 // libMediaStoreServiceClient.so (member functions take `this` first)
@@ -32,6 +33,10 @@ int sqlite3_column_int(sqlite3_stmt *, int);
 int sqlite3_finalize(sqlite3_stmt *);
 int sqlite3_close(sqlite3 *);
 }
+extern "C" {
+void *mmap(void *, size_t, int, int, int, long);
+long lseek(int, long, int);
+}
 
 PM_APP_GLOBALS("listsearch")
 
@@ -43,6 +48,7 @@ const char *const kResult = "/data/sony-peq/runtime/search-result.json";
 const char *const kImeResult = "/data/sony-peq/runtime/ime-result.json";
 const char *const kImeDb = "/system/vendor/sony/db/ImePinYin.db";
 const char *kTones = "/system/vendor/patchman/zhuyin-tones.bin";
+const char *kPhrases = "/system/vendor/patchman/zhuyin-phrases.bin";
 const char *const kRequestPrefix = "search-req.";
 const char *const kLock = "/data/sony-peq/runtime/listsearch.lock";
 
@@ -376,14 +382,16 @@ int toneMask(uint32_t cp, int syllable) {
     return lo < g_toneEntries && e[lo].cp == cp && e[lo].syllable == syllable ? e[lo].mask : -1;
 }
 
-void imeAnswer(Out *o, int seq, const char *query) {
+// Characters for "qi4" (most likely first) in *out (malloc'd); count, or -1 and the reason
+int charLookup(const char *query, Candidate **out, const char **why) {
     // "qi4" -> syllable and tone (0 none yet)
     char pinyin[16];
     int qlen = (int)strlen(query), tone = 0;
-    if (qlen < 1 || qlen > 7) { fail(o, seq, "bad-request"); return; }
+    *out = nullptr;
+    if (qlen < 1 || qlen > 7) { *why = "bad-request"; return -1; }
     memcpy(pinyin, query, qlen + 1);
     if (pinyin[qlen - 1] >= '1' && pinyin[qlen - 1] <= '5') { tone = pinyin[qlen - 1] - '0'; pinyin[qlen - 1] = 0; }
-    if (!validPinyin(pinyin)) { fail(o, seq, "bad-request"); return; }
+    if (!validPinyin(pinyin)) { *why = "bad-request"; return -1; }
     int syllable = -1;
     if (tone) {
         loadTones();
@@ -392,13 +400,13 @@ void imeAnswer(Out *o, int seq, const char *query) {
     if (!g_ime && sqlite3_open_v2(kImeDb, &g_ime, SQLITE_OPEN_READONLY, nullptr) != 0) {
         if (g_ime) sqlite3_close(g_ime);
         g_ime = nullptr;
-        fail(o, seq, "dictionary");
-        return;
+        *why = "dictionary";
+        return -1;
     }
     char sql[96];
     snprintf(sql, sizeof sql, "SELECT chsChar, cFreq, id FROM IMEChsChar%c WHERE cPY = ?1", pinyin[0]);
     sqlite3_stmt *st = nullptr;
-    if (sqlite3_prepare_v2(g_ime, sql, -1, &st, nullptr) != 0 || !st) { fail(o, seq, "dictionary"); return; }
+    if (sqlite3_prepare_v2(g_ime, sql, -1, &st, nullptr) != 0 || !st) { *why = "dictionary"; return -1; }
     sqlite3_bind_text(st, 1, pinyin, -1, nullptr);
     Candidate *c = (Candidate *)malloc(sizeof(Candidate) * 600);
     int count = 0;
@@ -421,8 +429,17 @@ void imeAnswer(Out *o, int seq, const char *query) {
         count++;
     }
     sqlite3_finalize(st);
-    if (!c) { fail(o, seq, "memory"); return; }
+    if (!c) { *why = "memory"; return -1; }
     qsort(c, count, sizeof(Candidate), compareCandidate);
+    *out = c;
+    return count;
+}
+
+void imeAnswer(Out *o, int seq, const char *query) {
+    Candidate *c;
+    const char *why = "";
+    int count = charLookup(query, &c, &why);
+    if (count < 0) { fail(o, seq, why); return; }
     putf(o, "{\"version\":1,\"seq\":%d,\"ok\":true,\"pinyin\":\"%s\",\"candidates\":[", seq, query);
     for (int i = 0; i < count && i < kMaxCandidates; i++) {
         if (i) puts_(o, ",");
@@ -432,10 +449,113 @@ void imeAnswer(Out *o, int seq, const char *query) {
     free(c);
 }
 
+// Phrase table, mapped on the first request of several syllables
+zp::Table g_phrases;
+bool g_phrasesTried = false, g_phrasesOk = false;
+void loadPhrases() {
+    if (g_phrasesTried) return;
+    g_phrasesTried = true;
+    int fd = open(kPhrases, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { note("no phrase table (%s)", kPhrases); return; }
+    long size = lseek(fd, 0, 2);
+    void *data = size > 16 && size < (64L << 20) ? mmap(nullptr, (size_t)size, 1, 2, fd, 0) : (void *)-1;   // PROT_READ, MAP_PRIVATE
+    close(fd);
+    if (data == (void *)-1) { note("phrase table not mapped"); return; }
+    g_phrasesOk = zp::open(&g_phrases, (const uint8_t *)data, (uint32_t)size);
+    if (!g_phrasesOk) note("bad phrase table");
+}
+
+// "z:ㄊㄧㄢ=tian ㄑㄧˋ=qi4": phrases for every syllable first (or a sentence of the longest ones),
+// shorter phrases, then the first syllable's characters; "takes" says how many syllables each uses
+void phraseAnswer(Out *o, int seq, const char *query) {
+    const char *s = query + 2;
+    char zhuyin[zp::kMaxSyllables][16], pinyin[zp::kMaxSyllables][8];
+    int k = 0;
+    while (*s && k <= zp::kMaxSyllables) {
+        const char *eq = s, *sp;
+        while (*eq && *eq != '=' && *eq != ' ') eq++;
+        if (*eq != '=') break;
+        for (sp = eq + 1; *sp && *sp != ' '; sp++) {}
+        if (k == zp::kMaxSyllables || eq - s >= 16 || sp - eq - 1 >= 8 || eq == s) { k = -1; break; }
+        memcpy(zhuyin[k], s, eq - s);
+        zhuyin[k][eq - s] = 0;
+        memcpy(pinyin[k], eq + 1, sp - eq - 1);
+        pinyin[k][sp - eq - 1] = 0;
+        k++;
+        s = *sp ? sp + 1 : sp;
+    }
+    if (k < 2 || *s) { fail(o, seq, "bad-request"); return; }
+    loadPhrases();
+    zp::Want want[zp::kMaxSyllables];
+    bool wants = g_phrasesOk;
+    for (int i = 0; i < k && wants; i++)
+        wants = zp::parseWant(&g_phrases, zhuyin[i], (int)strlen(zhuyin[i]), i == k - 1, &want[i]);
+    const int kMaxPhrases = 120;
+    zp::Match *m = (zp::Match *)malloc(sizeof(zp::Match) * kMaxPhrases);
+    if (!m) { fail(o, seq, "memory"); return; }
+    int phrases = wants ? zp::match(&g_phrases, want, k, m, kMaxPhrases, 40) : 0;
+    Candidate *first;
+    const char *why = "";
+    int chars = charLookup(pinyin[0], &first, &why);
+    if (chars < 0 && !g_phrasesOk) { free(m); fail(o, seq, why); return; }
+    putf(o, "{\"version\":1,\"seq\":%d,\"ok\":true,\"pinyin\":", seq);
+    putJson(o, query, (int)strlen(query));
+    puts_(o, ",\"candidates\":[");
+    int shown = 0;
+    char takes[2 * kMaxCandidates + 8];
+    int tn = 0;
+    // No phrase for all of it: the longest phrases (or first characters) in a row
+    if (!(phrases && m[0].takes == k)) {
+        char sentence[160];
+        int len = 0, at = 0;
+        while (at < k) {
+            zp::Match p;
+            int n = wants ? zp::longest(&g_phrases, want + at, k - at, &p) : 0;
+            if (n >= 2 && len + p.len < (int)sizeof sentence) { memcpy(sentence + len, p.text, p.len); len += p.len; at += n; continue; }
+            Candidate *c1 = nullptr;
+            const char *w1 = "";
+            int n1 = at == 0 ? chars : charLookup(pinyin[at], &c1, &w1);
+            const Candidate *top = at == 0 ? (chars > 0 ? first : nullptr) : (n1 > 0 ? c1 : nullptr);
+            int tl = top ? (int)strlen(top->text) : 0;
+            if (top && len + tl < (int)sizeof sentence) { memcpy(sentence + len, top->text, tl); len += tl; }
+            if (at > 0) free(c1);
+            if (!top) { len = 0; break; }
+            at++;
+        }
+        if (len) {
+            putJson(o, sentence, len);
+            takes[tn++] = (char)('0' + k);
+            shown++;
+        }
+    }
+    for (int i = 0; i < phrases && shown < kMaxCandidates; i++) {
+        if (shown) puts_(o, ",");
+        putJson(o, (const char *)m[i].text, m[i].len);
+        takes[tn++] = (char)('0' + m[i].takes);
+        shown++;
+    }
+    for (int i = 0; i < chars && shown < kMaxCandidates; i++) {
+        if (shown) puts_(o, ",");
+        putJson(o, first[i].text, (int)strlen(first[i].text));
+        takes[tn++] = '1';
+        shown++;
+    }
+    puts_(o, "],\"takes\":[");
+    for (int i = 0; i < tn; i++) {
+        char d[2] = {takes[i], 0};
+        if (i) puts_(o, ",");
+        puts_(o, d);
+    }
+    puts_(o, "]}\n");
+    free(first);
+    free(m);
+}
+
 void imeRespond(int seq, const char *pinyin) {
     int64_t start = nowMs();
     Out o = {nullptr, 0, 0, false};
-    imeAnswer(&o, seq, pinyin);
+    if (!strncmp(pinyin, "z:", 2)) phraseAnswer(&o, seq, pinyin);
+    else imeAnswer(&o, seq, pinyin);
     if (o.failed) { free(o.data); o = Out{nullptr, 0, 0, false}; fail(&o, seq, "memory"); }
     if (g_test) write(1, o.data, o.size);
     else writeAtomic(kImeResult, o.data, o.size);
@@ -492,9 +612,10 @@ void readRequest(const char *name) {
 }
 
 int run(int argc, char **argv) {
-    if ((argc == 3 || argc == 4) && !strcmp(argv[1], "--ime")) {   // no service needed
+    if (argc >= 3 && argc <= 5 && !strcmp(argv[1], "--ime")) {   // no service needed
         g_test = true;
-        if (argc == 4) kTones = argv[3];
+        if (argc >= 4) kTones = argv[3];
+        if (argc == 5) kPhrases = argv[4];
         imeRespond(0, argv[2]);
         _exit(0);
     }

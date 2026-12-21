@@ -155,6 +155,13 @@ at the right of the title.
    Sony's own Chinese input dictionary on the player, traditional ones first;
    once you type a tone, only characters read with that tone are listed (r13,
    from Unicode's Unihan readings; see [Unicode data](#unicode-data)).
+   You can keep typing: ㄊㄧㄢㄑㄧ (tones optional) lists 天氣 first, up to six
+   syllables at a time. The strip then shows phrases for everything typed (or the
+   likeliest phrases in a row, such as 天氣很好), shorter phrases, then
+   characters for the first syllable. A shorter choice leaves the rest typed.
+   While the last syllable is just its first sound (ㄊㄧㄢㄑ), phrases starting
+   with it are listed already. The phrases come from McBopomofo (see
+   [McBopomofo data](#mcbopomofo-data)).
    **日本語** goes back to Sony's keyboard. The bar opens the keyboard you used
    last. The Zhuyin keyboard is part of the search bar only; it is not added to
    the player's system keyboards (Settings ▸ input).
@@ -1611,6 +1618,37 @@ sh source/tools/make-zx300.sh normal WORK out
 the owner's own parts from a `personal/` folder that git ignores, in a staging copy of the tree, and
 changes nothing in the repository; its version is tagged with the commit
 (`YYYY.MM.DD.HHMM.pb-XXXXXXXX`).
+
+## McBopomofo data
+
+The Zhuyin keyboard's phrase table (`/system/vendor/patchman/zhuyin-phrases.bin`)
+is made from McBopomofo's `BPMFMappings.txt` and `phrase.occ`
+(github.com/openvanilla/McBopomofo, `Source/Data`) by
+`source/targets/nw-zx300/native/gen-phrases.py`. McBopomofo's notice:
+
+```text
+MIT License
+
+Copyright (c) 2011-2026 Mengjuei Hsieh et al.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Unicode data
 

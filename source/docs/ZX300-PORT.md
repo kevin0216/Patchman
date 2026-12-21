@@ -341,6 +341,25 @@ Sony's dictionary: qi4 keeps 65 of 278 characters (器 契 棄 氣…), zhong4 2
 `targets/nw-zx300/UNICODE-LICENSE.txt` and in README-ZX300.md, which ships with
 the package.
 
+**Several syllables.** Sony's `IMEChsPhrase` has 52,553 phrases but in simplified
+characters only and without readings (`chsPhrase`, `pFreq`), and Unihan's readings
+get many of them wrong (銀行 as yín xíng, 音樂 as yīn lè; a third have an unclear
+traditional form, such as 頭髮/頭發). The phrases come from McBopomofo instead
+(MIT): `native/gen-phrases.py` turns `BPMFMappings.txt` (phrase and Zhuyin
+reading) and `phrase.occ` (how often each is used) into `bin/zhuyin-phrases.bin`:
+147,159 phrases of 2–6 syllables over 407 toneless syllables, most used first,
+each record its syllable count, `syllable << 3 | tone` per syllable and its
+UTF-8 text (2.3 MB, installed as `/system/vendor/patchman/zhuyin-phrases.bin`).
+The keyboard keeps the syllables typed before the current one (`done`) and, with
+two or more, asks `z:ㄊㄧㄢ=tian ㄑㄧˋ=qi4`; `listsearch` maps the table on the
+first such request and scans it (`native/zhuyin_phrases.h`, about 22 ms on the
+player): phrases for every syllable (or the longest phrases in a row when there
+is none), shorter phrases from the start, then the first syllable's characters,
+with `takes` (syllables each uses). A new syllable starts when the current one
+cannot take the symbol: after a tone, an initial after a medial or final (or after
+ㄓ…ㄙ, syllables on their own), a medial after a medial or final, a final after a
+final; another lone ㄅ…ㄒ still replaces it.
+
 **Seeking.** AVRCP 1.x has no absolute seek; `SendCommand` accepts the
 pass-through `FAST_FORWARD` (0x49) and `REWIND` (0x48). `btrx` `seek MS` sends
 one press per step and a `GetPlayStatus` after each, every 400 ms, until the
