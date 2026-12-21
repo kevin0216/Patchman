@@ -18,7 +18,7 @@ Item {
     function labelOf(d) { return Tn.t(d.label) }
     // tile ids in the grid (Sony's are small, -1 = none)
     readonly property int firstId: 9000
-    // Sony's tile colour from its first tile (set by the theme)
+    // Sony's tile colour (Walkman One: COL in CFW/settings.txt)
     property string backColor: "#ffffff"
     readonly property int total: grid ? grid.baseCount + entries.length : 0
     property var saved: []        // saved slots, [] = after Sony's
@@ -52,6 +52,17 @@ Item {
         target: tiles.grid
         ignoreUnknownSignals: true
         onBaseCountChanged: { tiles.layout(); tiles.refreshColor() }
+    }
+    // Follow the first tile's colour like Sony's delegates (it may be set after the tiles load)
+    Repeater {
+        model: tiles.grid && tiles.grid.list ? tiles.grid.list : null
+        delegate: Item {
+            objectName: "patchmanSonyTileColor"
+            visible: false
+            readonly property string tone: index === 0 && typeof back_color !== "undefined" && back_color ? String(back_color) : ""
+            onToneChanged: if (tone) tiles.backColor = tone
+            Component.onCompleted: if (tone) tiles.backColor = tone
+        }
     }
     // Nearest parent with name (Home's Contents.qml)
     function find(name) {

@@ -528,6 +528,17 @@ Item {
             return { grid: g, model: m, tiles: t }
         }
         function dropHome(h) { h.grid.destroy(); h.model.destroy(); wait(20) }
+        // Our tiles take Sony's colour, also when it comes after they load
+        function test_home_tile_colour() {
+            var h = makeHome(["All Songs", "Albums", "Artists"])
+            compare(h.tiles.backColor, "#3a6ea5")
+            for (var i = 0; i < 3; i++) h.model.setProperty(i, "back_color", "#AED1B3")
+            tryCompare(h.tiles, "backColor", "#AED1B3", 1000)
+            compare(h.tiles.get(3).back_color, "#AED1B3")
+            h.model.move(0, 2, 1)
+            compare(h.tiles.backColor, "#AED1B3")
+            dropHome(h)
+        }
         // Cell a tile is drawn in on the shown page
         function cellOf(h, name) {
             var g = h.grid, found = null
