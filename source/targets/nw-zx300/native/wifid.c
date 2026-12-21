@@ -662,6 +662,7 @@ static struct {
     int join_handshake;
     int enable_all;         // re-enable other saved networks once the chosen one is up
     char last_bssid[24];
+    char lease_net[65];     // network (hex) of udhcpc's lease, "" for none
     int power_saved;        // power save set for this association
     double assoc_at;        // joined at, still no address (0: not waiting)
     int healed;             // "joined, no address" repairs: 1 DHCP, 2 driver
@@ -1412,10 +1413,22 @@ static int tick(void)
                 logf_("dhcp: wlan0 was recreated under its client; starting a new one");
                 udhcpc_stop();
             }
+            char net[65];
+            hex(ssid, sn, net);
+            int step = wifi_dhcp_step(S.lease_net, net, S.last_bssid, bssid, S.sw_until > 0 || W.renew);
+            if (step == WIFI_DHCP_RESTART) {
+                // Another network: drop the old address, ask for a new lease
+                logf_("dhcp: another network; asking for a new address");
+                udhcpc_stop();
+                char* const a[] = { BB, "ifconfig", "wlan0", "0.0.0.0", NULL };  /* NOLINT(bugprone-suspicious-missing-comma): BB is one path */
+                run(a);
+                ip[0] = 0;
+            }
+            snprintf(S.lease_net, sizeof S.lease_net, "%s", net);
             udhcpc_start();
             if (strcmp(bssid, S.last_bssid) != 0) {
-                // New AP (network, roam or band change): renew the address
-                if (S.last_bssid[0] || S.sw_until > 0 || W.renew) udhcpc_signal(SIGUSR1);   // also after a rest
+                // New AP (roam or band change): renew the address
+                if (step == WIFI_DHCP_RENEW) udhcpc_signal(SIGUSR1);
                 W.renew = 0;
                 if (g_debug) {    // link's security (no names)
                     char km[40], pc[24], gc[24], pmf[8], cur[65];
@@ -1489,6 +1502,7 @@ static int tick(void)
         S.scan_at = 0;
         S.join_hex[0] = 0;
         S.last_bssid[0] = 0;
+        S.lease_net[0] = 0;
         S.assoc_at = 0;
         S.idle_at = 0;
         roam_cancel();

@@ -410,4 +410,18 @@ static int wifi_roam_choose(char* r, const char* ssid, const char* cur_bssid, co
     p->bssid[0] = 0;
     return 0;
 }
+// ================================================================================================= //
+//   DHCP on a New Link
+
+enum { WIFI_DHCP_KEEP, WIFI_DHCP_RENEW, WIFI_DHCP_RESTART };
+// lease_net: network (hex) the lease came from, "" for none; net and bssid: the link now
+// If it is another network, then a new lease (its router may not answer for the old address)
+// Otherwise, renew on a new access point after one before, a band switch or a rest (forced)
+static int wifi_dhcp_step(const char* lease_net, const char* net, const char* last_bssid, const char* bssid, int forced)
+{
+    if (lease_net[0] && strcmp(lease_net, net) != 0) return WIFI_DHCP_RESTART;
+    if (strcmp(bssid, last_bssid) == 0) return WIFI_DHCP_KEEP;
+    return last_bssid[0] || forced ? WIFI_DHCP_RENEW : WIFI_DHCP_KEEP;
+}
+
 #endif

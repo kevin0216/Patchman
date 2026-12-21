@@ -355,6 +355,21 @@ static void translated(const char* js_path)
     }
 }
 
+// ================================================================================================= //
+//   DHCP on a New Link
+
+static void dhcp(void)
+{
+    const char* A = "02:00:00:00:00:01", *B = "02:00:00:00:00:02";
+    yes("first join: the client's own lease", wifi_dhcp_step("", "686f6d65", "", A, 0) == WIFI_DHCP_KEEP);
+    yes("same access point", wifi_dhcp_step("686f6d65", "686f6d65", A, A, 0) == WIFI_DHCP_KEEP);
+    yes("roam in the network: renew", wifi_dhcp_step("686f6d65", "686f6d65", A, B, 0) == WIFI_DHCP_RENEW);
+    yes("back in the network after a drop: keep", wifi_dhcp_step("686f6d65", "686f6d65", "", B, 0) == WIFI_DHCP_KEEP);
+    yes("after a rest or band switch: renew", wifi_dhcp_step("686f6d65", "686f6d65", "", A, 1) == WIFI_DHCP_RENEW);
+    yes("another network: new lease", wifi_dhcp_step("686f6d65", "776f726b", A, B, 0) == WIFI_DHCP_RESTART);
+    yes("another network after a drop: new lease", wifi_dhcp_step("686f6d65", "776f726b", "", B, 0) == WIFI_DHCP_RESTART);
+}
+
 int main(int argc, char** argv)
 {
     flags();
@@ -364,6 +379,7 @@ int main(int argc, char** argv)
     drop();
     events();
     roam();
+    dhcp();
     (void)wifi_import_line;     // cinder_wifi.txt, not used by wifid
     if (argc > 1) translated(argv[1]);
     printf("%s - wifi_conf.h: %d checks, %d failed\n", fails ? "not ok" : "ok", checks, fails);

@@ -337,6 +337,12 @@ fault only sometimes). If the player joins a network but gets no address within
 if that does not help, the page says *Connected, but the network gave no
 address.*
 
+**Changing networks.** Moving to another saved network used to keep the old
+network's address: the DHCP client only asked to renew it, and the new router
+did not answer for it. Now the old address is dropped and the client asks the
+new network for one (the page shows it within a few seconds). Roaming between
+access points of one network still renews the same address.
+
 ### No Spotify client
 
 A Spotify Connect receiver (librespot 0.8.0, 320 kbit/s) was built and tested on
