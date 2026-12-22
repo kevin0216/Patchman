@@ -166,6 +166,11 @@ fn write_atomic(path: &Path, data: &[u8]) -> bool {
     std::fs::write(&tmp, data).is_ok() && std::fs::rename(&tmp, path).is_ok()
 }
 
+/// file's data onto the storage (a power cut after the rename keeps it)
+fn sync_file(path: &Path) -> bool {
+    std::fs::OpenOptions::new().append(true).open(path).and_then(|f| f.sync_all()).is_ok()
+}
+
 impl Offline {
     pub fn from_env() -> Offline {
         match std::env::var("NETPLAY_OFFLINE") {
@@ -242,11 +247,10 @@ impl Offline {
         if !self.mounted() {
             return false;
         }
-        if let Ok(t) = std::fs::read_to_string(self.dir.join("index.json")) {
-            if let Ok(ix) = serde_json::from_str::<Index>(&t) {
-                g.songs = ix.songs;
-                g.waiting = ix.waiting;
-            }
+        if let Some(ix) = self.read_index() {
+            g.songs = ix.songs;
+            g.waiting = ix.waiting;
+            g.albums = ix.albums;
         }
         let mut again = vec![];
         g.songs.retain(|s| {
@@ -264,6 +268,12 @@ impl Offline {
         }
         g.waiting.retain(|s| crate::cache::valid_key(&s.v));
         g.albums.retain(|a| crate::cache::valid_key(&a.b));
+        // If a song's album is gone, then show it as a single
+        let albums = std::mem::take(&mut g.albums);
+        for s in g.songs.iter_mut().chain(g.waiting.iter_mut()) {
+            s.single = s.single || !albums.iter().any(|a| a.tracks.contains(&s.v));
+        }
+        g.albums = albums;
         g.loaded = true;
         // Storage came late or a song waits again, so rewrite the QML list
         self.version.fetch_add(1, Ordering::SeqCst);
@@ -271,12 +281,33 @@ impl Offline {
         true
     }
 
+    /// index.json, else the one before it
+    fn read_index(&self) -> Option<Index> {
+        for name in ["index.json", "index.bak"] {
+            let path = self.dir.join(name);
+            let Ok(b) = std::fs::read(&path) else { continue };
+            match serde_json::from_slice::<Index>(&b) {
+                Ok(ix) => return Some(ix),
+                Err(e) => {
+                    eprintln!("[netplayd] downloads: {name} is damaged ({e})");
+                    // Put aside, or the next save takes it as the one before
+                    let _ = std::fs::rename(&path, self.dir.join("index.bad"));
+                }
+            }
+        }
+        None
+    }
+
     fn save(&self, g: &Index) {
         self.version.fetch_add(1, Ordering::SeqCst);
         if self.mounted() {
             let _ = std::fs::create_dir_all(&self.dir);
             if let Ok(text) = serde_json::to_string(g) {
-                write_atomic(&self.dir.join("index.json"), text.as_bytes());
+                let (now, new) = (self.dir.join("index.json"), self.dir.join("index.new"));
+                if std::fs::write(&new, text).is_ok() && sync_file(&new) {
+                    let _ = std::fs::rename(&now, self.dir.join("index.bak"));
+                    let _ = std::fs::rename(&new, &now);
+                }
             }
         }
         self.write_list(g);
@@ -669,13 +700,17 @@ impl Offline {
 
     /// song `s` done: part renamed, artwork saved, put in the list
     fn finish(&self, s: &Song, len: u64, meta: &crate::cache::Meta, art: Option<&[u8]>) -> bool {
+        sync_file(&self.part_path(&s.v));   // before the lock, it takes a moment
         let mut g = self.inner.lock().unwrap();
         let Some(i) = g.waiting.iter().position(|w| w.v == s.v) else {
             // Removed meanwhile
             let _ = std::fs::remove_file(self.part_path(&s.v));
             return false;
         };
-        if std::fs::rename(self.part_path(&s.v), self.audio_path(&s.v)).is_err() {
+        if let Err(e) = std::fs::rename(self.part_path(&s.v), self.audio_path(&s.v)) {
+            drop(g);
+            eprintln!("[netplayd] downloads: a song could not be put in place ({e})");
+            self.failed(&s.v);
             return false;
         }
         let mut done = g.waiting.remove(i);
@@ -1192,6 +1227,11 @@ mod tests {
         assert!(o.album_page("MPREb_two").is_none());
         download(&o, "vidC");
         assert_eq!(o.page().sections[0].items[0].s, "Fixture Artist", "all here: no count");
+        // Album still there after a restart
+        let again = Offline::new(d.clone(), None);
+        again.set_list_path(d.join("offline.json"));
+        assert!(again.has_album("MPREb_one"));
+        assert_eq!(again.album_page("MPREb_one").unwrap().sections[0].items.len(), 3);
         // Album artwork, once fetched
         assert_eq!(o.missing_art(&[]).map(|m| m.0), Some("MPREb_one".to_string()));
         o.set_art("MPREb_one", b"jpeg");
@@ -1206,6 +1246,29 @@ mod tests {
         assert!(o.remove("vidC"));
         assert!(!o.has_album("VLPLfixture"));
         assert_eq!(o.page().sections.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), vec!["Songs"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// damaged index: the one before it is used, songs without an album shown
+    #[test]
+    fn a_damaged_index_keeps_the_downloads() {
+        let d = dir("index");
+        let o = Offline::new(d.clone(), None);
+        o.want_album(album("MPREb_one"), &[song("vidA"), song("vidB")]);
+        download(&o, "vidA");
+        download(&o, "vidB");
+        // Cut short by a power loss
+        std::fs::write(d.join("index.json"), b"{\"songs\":[{\"v\":\"vi").unwrap();
+        let o2 = Offline::new(d.clone(), None);
+        assert_eq!((o2.state_of("vidA"), o2.has_album("MPREb_one")), ("done", true));
+        assert!(d.join("index.bad").exists());
+        // Album list lost by an older version
+        let mut j: serde_json::Value = serde_json::from_slice(&std::fs::read(d.join("index.bak")).unwrap()).unwrap();
+        j["albums"] = serde_json::json!([]);
+        std::fs::write(d.join("index.json"), j.to_string()).unwrap();
+        let o3 = Offline::new(d.clone(), None);
+        assert_eq!(o3.state_of("vidA"), "done");
+        assert!(o3.page().sections.iter().any(|s| s.title == "Songs" && s.items.iter().any(|i| i.v == "vidA")));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -243,12 +243,17 @@ pub const BACKGROUND_COMPILE_SPARE_KIB: u64 = 64 * 1024;
 
 /// compile the prepared player to stripped QuickJS bytecode
 pub fn compile(player_id: &str) -> Result<(), String> {
+    compile_over(player_id, false)
+}
+
+/// `again`: the bytecode there is replaced once the new one is done
+fn compile_over(player_id: &str, again: bool) -> Result<(), String> {
     let _one = COMPILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let src = prepared_path(player_id);
     if !src.exists() {
         return Err("player not prepared".into());
     }
-    if compiled_path(player_id).exists() {
+    if !again && compiled_path(player_id).exists() {
         return Ok(());
     }
     check_spare(COMPILE_SPARE_KIB, "compile")?;
@@ -266,12 +271,42 @@ pub fn compile(player_id: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         return Err(r.err().unwrap_or_else(|| "compile: no bytecode".into()));
     }
+    // Onto the flash first, or a power cut leaves an empty file
+    std::fs::OpenOptions::new().append(true).open(&tmp).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// solve `n` and `sig` with the player for `player_id`
+/// players compiled again this run (once each)
+static MENDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// QuickJS ran and could not use the bytecode (not memory, time or one challenge)
+fn may_be_damaged(e: &str) -> bool {
+    e.starts_with("solver failed: ") || e == "solver: no answer"
+}
+
+/// solve, and if the bytecode seems damaged, compile it again once
 pub fn solve(player_id: &str, n: &[String], sig: &[String]) -> Result<(HashMap<String, String>, HashMap<String, String>), String> {
+    let r = solve_once(player_id, n, sig);
+    match &r {
+        Err(e) if may_be_damaged(e) => {
+            let mut done = MENDED.lock().unwrap_or_else(|e| e.into_inner());
+            if done.iter().any(|p| p == player_id) {
+                return r;
+            }
+            done.push(player_id.to_string());
+            drop(done);
+            eprintln!("[netplayd] {e}; compiling the player again");
+            if compile_over(player_id, true).is_err() {
+                return r;
+            }
+            solve_once(player_id, n, sig)
+        }
+        _ => r,
+    }
+}
+
+fn solve_once(player_id: &str, n: &[String], sig: &[String]) -> Result<(HashMap<String, String>, HashMap<String, String>), String> {
     if n.is_empty() && sig.is_empty() {
         return Ok((HashMap::new(), HashMap::new()));
     }
@@ -327,6 +362,12 @@ mod admission_tests {
         assert_eq!(lmk_line_from("1,2", ADJ, 8), None, "lists that do not pair up");
         assert_eq!(lmk_line_from("", "", 8), None);
         assert_eq!(lmk_line_from("x", "0", 8), None);
+    }
+
+    #[test]
+    fn only_a_damaged_player_is_compiled_again() {
+        assert!(may_be_damaged("solver failed: SyntaxError: invalid bytecode") && may_be_damaged("solver: no answer"));
+        assert!(!may_be_damaged(SHORT_OF_MEMORY) && !may_be_damaged("solver: took too long") && !may_be_damaged("solver: Cannot allocate memory") && !may_be_damaged("solver: no n function"));
     }
 
     #[test]

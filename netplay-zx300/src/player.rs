@@ -1156,6 +1156,11 @@ impl Engine {
                         self.yt.web_refused();
                         return Flow::Reopen(pos);
                     }
+                    // If a kept file is damaged, then fetch it again
+                    if !streamed && e.contains("malformed stream") {
+                        eprintln!("[netplayd] track {}: a kept song broke off at {:.0} s ({e})", i + 1, pos);
+                        if from_downloads { crate::offline::store().broken(&it.v); } else { self.sh.cache.forget(&it.v); }
+                    }
                     self.set(|s| s.msg = e.clone());
                     return Flow::Next;
                 }
