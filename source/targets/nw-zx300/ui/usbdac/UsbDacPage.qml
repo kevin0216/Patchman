@@ -9,6 +9,7 @@ import "UsbDacText.js" as T
 Item {
     id: pm
     objectName: "patchmanUsbDac"
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
     property var page: null          // Sony's screen (dacScreenBase): streamingInfo, frameUpdate()
     property var titleItem: null     // Sony's title area, for the switch's place
     property string meterUrl: "file:///sys/module/llusbdac/parameters/meter"
@@ -144,9 +145,10 @@ Item {
     }
 
     Timer {
-        interval: 40
+        // quick only while there is a level to draw
+        interval: pm.playing || !pm.blank ? 40 : 200
         repeat: true
-        running: pm.page !== null && pm.page.visible
+        running: pm.page !== null && pm.page.visible && pm.screenLit
         triggeredOnStart: true
         onTriggered: pm.poll()
     }

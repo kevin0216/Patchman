@@ -111,6 +111,18 @@ Item {
             compare(lastCmd(), want)
         }
 
+        // Closed page (kept) and dark screen: not read
+        function test_0_read_only_while_seen() {
+            verify(state().active)
+            loader.item.screenLit = false
+            verify(!state().active)
+            loader.item.screenLit = true
+            loader.item.visible = false
+            verify(!state().active)
+            loader.item.visible = true
+            verify(state().active)
+        }
+
         // ==================================================================================== //
         //   Panel
         // NFC off

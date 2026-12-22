@@ -13,6 +13,8 @@ Item {
     property var inner: null     // its SCmnSwitchButton
     property var reader: null
     property var saver: null
+    property bool keeps: false   // watches while hidden
+    Component.onDestruction: S.release(pm)
 
     function attach(p, b) {
         panel = p
@@ -22,10 +24,10 @@ Item {
             if (b.children[i].grooveDisabledUrl !== undefined)
                 inner = b.children[i]
         if (on) apply()
+        S.attach(pm)
         read()
     }
     function read() {
-        if (reader && reader.readyState !== XMLHttpRequest.DONE) return
         // Qt 5.3 keeps every failed file:// request, so reuse one per reader
         var xhr = reader || new XMLHttpRequest()
         reader = xhr
@@ -40,8 +42,10 @@ Item {
         if (panel && !S.loaded && !S.reading) {
             S.reading = true
             var f = new XMLHttpRequest()
+            // No file (never forced) may never answer
+            noFile.start()
             f.onreadystatechange = function() {
-                if (f.readyState !== XMLHttpRequest.DONE) return
+                if (f.readyState !== XMLHttpRequest.DONE || S.loaded) return
                 var v = f.responseText.charAt(0)
                 S.prev = v === "1" ? true : (v === "0" ? false : null)
                 S.loaded = true
@@ -50,6 +54,11 @@ Item {
             f.open("GET", saveUrl)
             f.send()
         }
+    }
+    Timer {
+        id: noFile
+        interval: 3000
+        onTriggered: if (!S.loaded) { S.loaded = true; pm.reconcile() }
     }
     function save(v) {
         var x = new XMLHttpRequest()
@@ -103,11 +112,11 @@ Item {
         ignoreUnknownSignals: true
         onCheckedChanged: if (pm.on && !pm.inner.checked) pm.inner.checked = true
     }
-    // Keep watching while hidden, so the setting always comes back
+    // One keeps watching while hidden, so the setting always comes back
     Timer {
-        interval: pm.panel ? 2000 : 1000
+        interval: !pm.panel ? 1000 : pm.visible || pm.on ? 2000 : 5000
         repeat: true
-        running: pm.panel !== null || pm.visible
+        running: pm.keeps || pm.visible
         triggeredOnStart: true
         onTriggered: pm.read()
     }

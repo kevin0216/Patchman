@@ -65,18 +65,21 @@ Item {
             var c = getContext("2d")
             c.clearRect(0, 0, width, height)
             var n = 50, pitch = meter.span / n
-            var levels = [meter.position(meter.levelLeft), meter.position(meter.levelRight)]
+            var lit = [meter.cellsLeft, meter.cellsRight]
             for (var row = 0; row < 2; row++) {
                 for (var i = 0; i < n; i++) {
-                    var sx = meter.x0 + i * pitch
-                    c.fillStyle = sx + pitch / 2 <= levels[row] ? "white" : "#4d4d4d"
-                    c.fillRect(sx + 1, row * 24 + 8, pitch - 3, 4)
+                    c.fillStyle = i < lit[row] ? "white" : "#4d4d4d"
+                    c.fillRect(meter.x0 + i * pitch + 1, row * 24 + 8, pitch - 3, 4)
                 }
             }
         }
     }
-    onLevelLeftChanged: bars.requestPaint()
-    onLevelRightChanged: bars.requestPaint()
+    // Drawn again only when another cell lights or goes out
+    readonly property int cellsLeft: cells(levelLeft)
+    readonly property int cellsRight: cells(levelRight)
+    function cells(db) { return Math.floor((position(db) - x0) / (span / 50) + 0.5) }
+    onCellsLeftChanged: bars.requestPaint()
+    onCellsRightChanged: bars.requestPaint()
 
     // Only read while the screen is on
     readonly property bool reading: visible && !!net && net.playing && net.lit !== false

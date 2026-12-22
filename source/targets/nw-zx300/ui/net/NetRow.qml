@@ -65,7 +65,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
-            sourceSize.width: 168
+            sourceSize.height: 84
         }
         // Artists stay square too (like Sony's list)
     }

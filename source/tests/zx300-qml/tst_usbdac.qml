@@ -3,6 +3,7 @@ import QtTest 1.0
 import "usbdac"
 import "i18n/Tr.js" as Tr
 import "usbdac/UsbDacText.js" as T
+import "usbdac/UsbDacShared.js" as S
 
 // Patchman's part of Sony's USB DAC screen test
 Item {
@@ -127,7 +128,7 @@ Item {
         // Without llusbdac
         function test_1_without_llusbdac() {
             put("meter", "")
-            wait(200)
+            wait(900)
             compare(pm.available, false)
             compare(findChild(pm, "patchmanUsbDacDirect").visible, false)
             compare(page.updates, 0)
@@ -270,6 +271,21 @@ Item {
             wait(2500)
             compare(lock.on, false)
             compare(directSound.checked, true)
+        }
+
+        // Second page's lock reads only while it shows
+        function test_8b_one_lock_watches_hidden() {
+            var c = Qt.createComponent(Qt.resolvedUrl("usbdac/UsbDacDirect.qml"))
+            var other = c.createObject(root, { url: root.dir + "state", saveUrl: root.dir + "usb-dac-srcdirect.txt" })
+            other.attach(panel, directSound)
+            verify(lock.keeps && !other.keeps)
+            // First one gone: the next takes over
+            S.release(lock)
+            verify(other.keeps)
+            S.release(other)
+            S.attach(lock)
+            verify(lock.keeps)
+            other.destroy()
         }
 
         // Settings Direct Source row

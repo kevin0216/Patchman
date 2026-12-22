@@ -160,7 +160,7 @@ Item {
             sonyScreen.meta_data = { play_title: "Rain", artist_name: "Somebody", sound_quality_string: "MP3 128kbps" }
             controls.playState = true
             var c = Qt.createComponent("cassette/Cassette.qml")
-            var t = c.createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen })
+            var t = c.createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen, debugging: true })
             t.nativeHold = true
             verify(t.visible)
             compare(t.netOwns, false)
@@ -222,7 +222,7 @@ Item {
             sonyScreen.meta_data = { play_title: "Rain", artist_name: "Somebody", sound_quality_string: "MP3 128kbps" }
             controls.playState = false
             var c = Qt.createComponent("cassette/Cassette.qml")
-            var t = c.createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen })
+            var t = c.createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen, debugging: true })
             t.nativeHold = true
             tryCompare(t, "displayAwake", true, 3000)
             tryCompare(t, "netOwns", true, 3000)
@@ -327,7 +327,7 @@ Item {
             var header = Qt.createQmlObject('import QtQuick 2.3; QtObject { property var stateIconList: null; property string soundQualityText: "" }', root)
             header.stateIconList = icons
             sonyWindow.headerArea = header
-            var t = Qt.createComponent("cassette/Cassette.qml").createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen })
+            var t = Qt.createComponent("cassette/Cassette.qml").createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen, debugging: true })
             tryCompare(t, "visible", true, 1000)
             var badge = find(t, "cassetteHoldBadge")
             verify(!badge.visible)
@@ -379,7 +379,7 @@ Item {
             root.cassetteSettings = prefsWith("on", root.defaults)
             put("brightness", "0\n")
             controls.playState = true
-            var t = Qt.createComponent("cassette/Cassette.qml").createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen })
+            var t = Qt.createComponent("cassette/Cassette.qml").createObject(root, { width: 480, height: 800, playerWindow: sonyWindow, metadataSource: sonyScreen, debugging: true })
             t.nativeHold = true
             verify(t.visible)
             var poll = null                                    // a Timer: among its resources

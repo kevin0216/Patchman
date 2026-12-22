@@ -697,9 +697,11 @@ Item {
         property int ticks: 0
         interval: 1500
         repeat: true
-        running: home.takesPlayerButton
-        onTriggered: home.checkPlacement(++ticks % 4 === 0)
+        running: home.takesPlayerButton && home.screenLit
+        // Full pass once a minute (its walk stops everything for a moment)
+        onTriggered: home.checkPlacement(++ticks % 40 === 0)
     }
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
     // 1.5 s check without the walk, true if a full pass is needed
     function checkPlacement(full) {
         if (full || placementStale()) { placePlayerCatcher(); return }
@@ -874,7 +876,7 @@ Item {
         && (net.owner !== "" ? net.owner === "net" : lastSource === "net" || net.active)
     onTakesPlayerButtonChanged: placePlayerCatcher()
     // our Now Playing is in front
-    readonly property bool nowShown: isOpen && panel.showNow === true && panelKey === (net.src === "url" ? "dlna" : "music")
+    readonly property bool nowShown: isOpen && !!panel && panel.showNow === true && panelKey === (net.src === "url" ? "dlna" : "music")
     onIsOpenChanged: placePlayerCatcher()
     property var playerImage: null
     function placePlayerCatcher() {

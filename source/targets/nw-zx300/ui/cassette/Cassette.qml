@@ -1,6 +1,7 @@
 import QtQuick 2.3
 import "file:///system/vendor/sony-peq/ui/cassette/Tapes.js" as Tapes
 import "file:///system/vendor/sony-peq/ui/net" as Net
+import "file:///system/vendor/sony-peq/ui/topbar/BatteryHistory.js" as BatteryHistory
 
 // Cassette screen shown while HOLD is on
 Rectangle {
@@ -89,15 +90,25 @@ Rectangle {
     Timer { id: badgeTime; interval: 900; onTriggered: tape.holdBlocked = false }
     // blink on and off like Sony (~0.45 s each)
     Timer { id: blink; interval: 450; repeat: true; running: tape.holdBlocked; onTriggered: tape.blinkOn = !tape.blinkOn }
+    // only while debugging (flag read by the top bar)
+    property bool debugging: false          // tests
+    property string savedDiagnostic: ""
     function saveDiagnostic() {
+        if (!debugging && BatteryHistory.io.debug !== 1) return
         var entries = []
         for (var i = 0; i < icons.count; i++) {
             var icon = icons.itemAt(i)
             if (icon) entries.push({image:icon.iconName,width:icon.iconWidth})
         }
+        var text = diagnosticText(entries)
+        if (text === savedDiagnostic) return
+        savedDiagnostic = text
         var xhr = new XMLHttpRequest()
         xhr.open("PUT", diagnosticRoot + "cassette-component.json")
-        xhr.send(JSON.stringify({version:11,stage:"component",supported:supported,hold:holdActive,holdBlocked:holdBlocked,holdSlot:holdSlot,playing:playing,screenOn:screenOn,visible:visible,width:width,height:height,title:displayTitle,artist:displayArtist,net:netOwns,quality:qualityText,headerQuality:headerQuality,screenQuality:screenQuality,format:format,tape:tapeInfo.key,reels:reelInfo.key,metadataSource:String(metadataSource),icons:entries}))
+        xhr.send(text)
+    }
+    function diagnosticText(entries) {
+        return JSON.stringify({version:11,stage:"component",supported:supported,hold:holdActive,holdBlocked:holdBlocked,holdSlot:holdSlot,playing:playing,screenOn:screenOn,visible:visible,width:width,height:height,title:displayTitle,artist:displayArtist,net:netOwns,quality:qualityText,headerQuality:headerQuality,screenQuality:screenQuality,format:format,tape:tapeInfo.key,reels:reelInfo.key,metadataSource:String(metadataSource),icons:entries})
     }
     Timer { id: diagnostic; interval:50; onTriggered:tape.saveDiagnostic() }
     // Qt 5.3 keeps every failed request, so reuse one

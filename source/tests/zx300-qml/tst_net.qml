@@ -1889,6 +1889,17 @@ Item {
             leftovers = [host]
             var sonyBox = findChild(host, "sonyBox")
             verify(!menu.visible)
+            // Screen on or off, from the backlight
+            put("brightness", "0\n")
+            menu.brightnessUrl = dir + "brightness"
+            menu.readLit()
+            tryCompare(menu, "lit", false, 4000)
+            put("brightness", "120\n")
+            tryCompare(menu, "lit", true, 3000)
+            menu.brightnessUrl = dir + "no-such-file"
+            menu.readLit()
+            wait(200)
+            verify(menu.lit, "unreadable counts as on")
             // Another Sony OK/Cancel dialog: left alone
             host.bottom_message = "Something else?"
             host.state = "OkCancelDialog"
@@ -4685,6 +4696,49 @@ Item {
             tryVerify(function () { return auto.enabled }, 4000)
             verify(auto.checked)
             compare(auto.description, "Similar songs play when\nthe queue ends")
+        }
+
+        // Slower reads while paused, stopped or dark; nothing placed on a dark screen
+        function test_84_quiet_in_the_dark() {
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", owner: "net", net: true }))
+            var h = homeComponent.createObject(root, { uiDir: Qt.resolvedUrl("net/"), diagUrl: dir + "net-diag.txt" })
+            leftovers = [h]
+            var net = h.netState
+            net.dir = dir
+            net.poll()
+            tryCompare(net, "playing", true, 3000)
+            compare(net.interval, 500)
+            net.screenLit = false
+            compare(net.interval, 1000)
+            net.screenLit = true
+            put("state.json", stateJson({ st: "paused", src: "yt", t: "Song A", owner: "net", net: true }))
+            tryCompare(net, "st", "paused", 3000)
+            compare(net.interval, 1000)
+        }
+
+        // Lyrics on a dark screen: next song's asked only once it is lit
+        function test_85_lyrics_unseen() {
+            var lines = [[0, "One"], [400, "Two"], [800, "Three"], [900000, "Four"]]
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song A", a: "Artist A", idx: 0, pos: 0, net: true }))
+            var net = stateComponent.createObject(root, { dir: dir })
+            var p = musicComponent.createObject(root, { net: net })
+            leftovers = [p, net]
+            tryCompare(net, "installed", true, 3000)
+            p.showNow = true
+            var view = findChild(p, "patchmanNetLyrics")
+            findChild(p, "patchmanNetLyricsButton").clicked()
+            var id = net.lyricsWait.id
+            put("lyrics.json", JSON.stringify({ id: id, v: "vidA", st: "ok", source: "", lines: lines, text: "One" }))
+            tryVerify(function () { return view.timed && view.running }, 3000)
+            compare(net.lyricsSerial, 1)
+            view.screenLit = false
+            verify(!view.running)
+            put("state.json", stateJson({ st: "playing", src: "yt", t: "Song B", a: "Artist A", idx: 1, pos: 0, net: true }))
+            tryCompare(net, "title", "Song B", 3000)
+            wait(100)
+            compare(net.lyricsSerial, 1)
+            view.screenLit = true
+            compare(net.lyricsSerial, 2)
         }
     }
 }

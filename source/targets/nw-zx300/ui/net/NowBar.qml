@@ -39,7 +39,7 @@ Rectangle {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true
-            sourceSize.width: 144
+            sourceSize.height: 72
         }
     }
     Column {

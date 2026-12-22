@@ -32,7 +32,8 @@ Rectangle {
     }
     function editCard(name) { addForm.startEdit(name); adding = true }
 
-    NfcState { id: nfc }
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
+    NfcState { id: nfc; active: page.visible && page.screenLit }   // the closed page stays until another opens
 
     // Page options: Sony's option menu, otherwise our own
     property var dialogs: null

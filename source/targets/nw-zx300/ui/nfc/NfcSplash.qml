@@ -22,12 +22,13 @@ Item {
     property int screenWaitMs: 4000
     property bool waitingForScreen: false
     property double screenWaitUntil: 0
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
 
     NfcState {
         id: nfc
         refreshOnStart: false
         // once a second while a card is emulated, slower otherwise
-        interval: emulating ? 1000 : 3000
+        interval: emulating ? 1000 : splash.screenLit ? 3000 : 10000
         onApplied: splash.check()
     }
 

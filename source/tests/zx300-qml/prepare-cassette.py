@@ -19,6 +19,7 @@ def fixture(text):
                      ('"qrc:/btn_radio_"', '"../images/btn_radio_"'),
                      ('"file:///system/vendor/sony-peq/ui/cassette/Tapes.js"', '"Tapes.js"'),
                      ('"file:///system/vendor/sony-peq/ui/net"', '"../net"'),
+                     ('"file:///system/vendor/sony-peq/ui/topbar/BatteryHistory.js"', '"../topbar/BatteryHistory.js"'),
                      ('"file:///system/vendor/sony-cassette/assets/"', 'Qt.resolvedUrl("assets/")'),
                      ('"file:///data/sony-peq/runtime/', '"../state/'),
                      ('"file:///sys/class/leds/lcd-backlight/brightness"', 'Qt.resolvedUrl("../state/brightness")'),
@@ -51,6 +52,8 @@ def main():
     (out / 'net').mkdir()
     for name in ('NetState.qml', 'NetText.js'):
         (out / 'net' / name).write_text(fixture((UI / 'net' / name).read_text()))
+    (out / 'topbar').mkdir()
+    shutil.copy(UI / 'topbar' / 'BatteryHistory.js', out / 'topbar' / 'BatteryHistory.js')
     (out / 'cassette' / 'assets').mkdir()
     for name in TAPES:
         shutil.copy(HERE / 'stub-btreceiver.png', out / 'cassette' / 'assets' / name)

@@ -44,8 +44,11 @@ Image {
         xhr.open("GET", funcUrl + "?r=" + Date.now())
         xhr.send()
     }
-    Timer { interval: 2000; repeat: true; running: !!badge.bar && badge.bar.visible && !badge.bar.qualityText.length; onTriggered: badge.readFunc() }
+    Timer { interval: 2000; repeat: true; running: badge.screenLit && !!badge.bar && badge.bar.visible && !badge.bar.qualityText.length; onTriggered: badge.readFunc() }
     readonly property bool polling: track !== "" && bar.visible
+    // now and then with the screen off (the logo of a paused song is held)
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
+    onScreenLitChanged: if (screenLit && polling) read()
 
     // Sony's Source Direct status icon (RightCluster.statusModel)
     property bool sourceDirect: false
@@ -139,7 +142,7 @@ Image {
     }
     onPollingChanged: if (!polling) serial++
     Timer { id: followUp; interval: 0; onTriggered: if (badge.polling) badge.read() }
-    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: badge.polling; onTriggered: badge.read() }
+    Timer { interval: badge.screenLit ? 1000 : 5000; repeat: true; triggeredOnStart: true; running: badge.polling; onTriggered: badge.read() }
     // Just resumed: 4 reads a second for up to 2 s
     Timer { interval: 250; repeat: true; running: badge.polling && badge.bridge; onTriggered: badge.read() }
 }

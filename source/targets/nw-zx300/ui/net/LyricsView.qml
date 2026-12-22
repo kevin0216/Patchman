@@ -38,6 +38,7 @@ Rectangle {
         if (!net) return
         answer = null
         var key = songKey
+        askedKey = key
         net.requestLyrics(function (l) {
             view.answer = l
             view.answerKey = key
@@ -51,14 +52,23 @@ Rectangle {
         if (open) { if (!answer || failed || answerKey !== songKey) refresh(); else if (timed) { rebase(); place.restart() } }
         else if (net) net.cancelLyrics()
     }
-    onSongKeyChanged: if (open) refresh()
+    onSongKeyChanged: if (open && seen) refresh()
 
     ///////////////////////
     // Timed Line Follow //
     ///////////////////////
     // position in ms: basePos at baseAt plus the clock, lead added
     readonly property int lead: 200
-    readonly property bool running: open && timed && !!net && net.st === "playing" && !net.buffering
+    // still while nobody sees it (page behind Home, screen off)
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
+    readonly property bool seen: visible && screenLit
+    onSeenChanged: {
+        if (!seen || !open) return
+        if (askedKey !== songKey) refresh()      // the song changed meanwhile
+        else if (timed) { rebase(); place.restart() }
+    }
+    property string askedKey: ""
+    readonly property bool running: open && timed && seen && !!net && net.st === "playing" && !net.buffering
     readonly property real reported: net ? net.pos : 0
     property real basePos: 0
     property real baseAt: 0
@@ -202,7 +212,7 @@ Rectangle {
                         readonly property bool sung: index === view.current
                         // 0 a line, 1 sung, in between while growing or shrinking
                         property real k: sung ? 1 : 0
-                        Behavior on k { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                        Behavior on k { enabled: view.seen; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                         readonly property real boldHeight: bold.item ? bold.item.height : plain.height
                         height: plain.height + (boldHeight - plain.height) * k
                         // room once grown or shrunk

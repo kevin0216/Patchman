@@ -37,6 +37,27 @@ Item {
                                   && powerText !== "010096" && powerText.length > 0
                                   && (dialog.top_message === powerText || dialog.bottom_message === powerText)
     visible: shown
+    // Screen on (pmPower.item.lit), so nothing is read for a dark screen
+    property bool lit: true
+    property string brightnessUrl: "file:///sys/class/leds/lcd-backlight/brightness"
+    property var litReader: null
+    function readLit() {
+        var x = litReader || new XMLHttpRequest()      // Qt 5.3 keeps every failed request, so reuse one
+        litReader = x
+        x.onreadystatechange = function () {
+            if (x.readyState === XMLHttpRequest.DONE) menu.lit = !/^\s*0\s*$/.test(x.responseText)
+        }
+        x.open("GET", brightnessUrl + "?r=" + Date.now())
+        x.send()
+    }
+    Timer {
+        objectName: "patchmanScreenPoll"
+        interval: menu.lit ? 3000 : 1000
+        repeat: true
+        running: true
+        triggeredOnStart: true
+        onTriggered: menu.readLit()
+    }
     property bool restarting: false
     onShownChanged: restarting = false
 

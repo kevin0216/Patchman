@@ -9,8 +9,9 @@ Item {
     ///////////
     // State //
     ///////////
-    // Twice a second while active, plus a few quick reads after each command
-    property int interval: active ? 500 : 1000
+    // Twice a second while it plays on a lit screen, plus a few quick reads after each command
+    property int interval: playing && screenLit ? 500 : 1000
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
     // read only while polling, reads at once when turned on again
     property bool polling: true
     property var s: ({})
@@ -268,15 +269,19 @@ Item {
         send("queue")
         var tries = 0
         var x = reader()   // one for every try
+        var done = false
         var poll = function () {
             x.onreadystatechange = function () {
                 if (x.readyState !== XMLHttpRequest.DONE) return
                 var q = null
                 try { q = JSON.parse(x.responseText) } catch (e) { }
-                if (asked !== net.queueAsked) return
-                if (q && q.items) { cb(q); return }
-                if (++tries < 15) queueTimer.later(poll)
+                if (asked !== net.queueAsked || done || !q || !q.items) return
+                done = true
+                queueTimer.stop()
+                cb(q)
             }
+            // Asked again even without an answer (a missing file never gives one)
+            if (++tries < 15) queueTimer.later(poll)
             x.open("GET", dir + "queue.json?r=" + Date.now())
             x.send()
         }

@@ -57,9 +57,12 @@ Item {
     property int _screenOffSent: -1      // a state read before the helper took it doesn't undo it
     Component.onCompleted: if (refreshOnStart) send("refresh")   // cards copied from a computer since last time
 
+    property string lastText: ""
     function apply(text) {
+        if (installed && text === lastText) return
         var s
         try { s = JSON.parse(text) } catch (e) { return }
+        lastText = text
         installed = true
         phase = s.nfc || "off"
         activeCard = s.active || ""

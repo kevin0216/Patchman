@@ -1,7 +1,7 @@
 {
   "description": "NW-ZX300: the network player's play state and format while it is active; the top bar shows Sony's volume mark (ic_volumebar_volume_mark.png, at high gain ic_volumebar_input_balance_high.png; 25% larger, cropped to its ink) instead of the speaker glyph, as Sony's status bar does; while Wi-Fi is connected, Sony's Wi-Fi strength icon (WifiGlyph.qml) beside Bluetooth; 6 px spacing and 2 px volume padding. r41: only the visible top bar polls the network player and Wi-Fi state; the bar shows the source that last started playing (netplayd's owner, else the network player starting or Sony's own play icon), paused or not. r42: Sony's processing mark (ui/topbar/ActivityMark.qml) right after the Wi-Fi mark: the library being updated, the network player waiting for the network or downloading songs. r43: while a card is emulated, the card emulator's mark (ui/nfc/images/stat_card_emu.png) in Sony's NFC mark's place.",
   "before_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-  "after_sha256": "f6da7e732fad71c88b9e0237e8c94bc6c5fa7ddf030a774336d3cf0003da1395",
+  "after_sha256": "afcd83e77d9d6159c15cb66d64171f9e0b0676b87205090dd1320381a4264109",
   "edits": [
     {
       "start": 2,
@@ -15,8 +15,8 @@
       "start": 17,
       "delete": 0,
       "insert": [
-        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible }\n",
-        "    Nfc.NfcState { id: nfcTop; objectName: \"compactNfcState\"; refreshOnStart: false; interval: 2000; active: cluster.visible }\n",
+        "    NetState { id: netTop; objectName: \"compactNetState\"; interval: netTop.active ? 1000 : 3000; polling: cluster.visible && netTop.screenLit }\n",
+        "    Nfc.NfcState { id: nfcTop; objectName: \"compactNfcState\"; refreshOnStart: false; interval: 2000; active: cluster.visible && netTop.screenLit }\n",
         "    // r41: the bar shows the source that last started playing, paused or not, until the other one\n",
         "    // starts: netplayd's \"owner\" (\"net\" from the moment the network player starts, \"sony\" from\n",
         "    // the moment Sony's player takes over); without it (an older netplayd), the network player\n",
@@ -87,7 +87,7 @@
         "        WifiGlyph {\n",
         "            id: wifiGlyph\n",
         "            imagePath: cluster.imagePath\n",
-        "            pollActive: cluster.visible\n",
+        "            pollActive: cluster.visible && netTop.screenLit\n",
         "            onEnabledIconChanged: wirelessRefresh.restart()\n",
         "        }\n"
       ]
@@ -96,7 +96,7 @@
       "start": 82,
       "delete": 0,
       "insert": [
-        "    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible }\n"
+        "    ActivityMark { statusModel: cluster.statusModel; net: netTop; imagePath: cluster.imagePath; pollActive: cluster.visible && netTop.screenLit }\n"
       ]
     },
     {
