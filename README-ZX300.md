@@ -356,8 +356,8 @@ certificates look "not valid yet", and YouTube Music says it did not answer. Onc
 Wi-Fi has an address, wifid now asks a time server (time.google.com,
 time.cloudflare.com or pool.ntp.org) for the time and sets the clock, and the
 hardware clock with it, if it is more than 2 seconds off. It asks again every 12
-hours. An answer must reply to its own request and give a date between 2026 and
-2100.
+hours. An answer must reply to its own request and give a date from 2026 to 2037
+(the Walkman's clock ends in January 2038).
 
 ### No Spotify client
 
@@ -1319,6 +1319,50 @@ The same night, for reference: streaming with the screen off and DSEE Ultimate o
 battery an hour (about 8 hours on a charge). Most of the processor time goes to Sony's sound
 processing (DSEE Ultimate the largest part); Nextman's network player used about 5 % of one core.
 Nothing restarted, nothing ran short of memory, and the player's memory stayed flat all night.
+
+## Recovery and idle work (r52)
+
+**Recovery**
+
+- **Downloaded albums stay after a restart.** They were saved but not read back, so an album left
+  Downloads at the next start and its songs were hidden. Songs that lost their album this way now show
+  under Songs; downloading the album again brings its row back without fetching the songs again.
+- **Downloads survive a power cut.** Songs and the list are written to the storage before they take
+  their place, the list before the last change is kept too, and a damaged list is put aside instead of
+  being replaced by an empty one. A downloaded song that breaks off because its file is damaged is
+  downloaded again.
+- **Helpers start again.** A small program, `pmkeep`, starts the Bluetooth receiver, search, Wi-Fi,
+  touch boost and card emulator helpers and starts one again if it ends by itself (after 2 seconds,
+  then longer each time; after 9 starts in a row it is left alone). Before, only the network player was.
+- **Wi-Fi comes back.** If `wpa_supplicant` ends or stops answering, wifid starts it again (five tries,
+  over about 20 minutes). A failed start no longer turns the Wi-Fi switch off for the next boot, and one
+  late answer no longer shows Wi-Fi as off.
+- **After a crash of the network player** the Walkman can sleep again and Sony's player gets its track
+  back. A DLNA seek to a time that is not a number no longer ends the player.
+- **A network change no longer ends the network player.** With DLNA on, changing the access point or
+  coming back into range could stop the music now and then.
+
+**Less work when nothing needs it**
+
+- *Bluetooth receiver.* Its state was written to the flash again and again while a phone played: each
+  write woke the helper for the next. It is now in memory, written on a change and once a second while
+  its screen shows.
+- *Screen off.* The status bar, the card emulator page, the Bluetooth receiver screen, the USB DAC
+  meter and the lyrics stop reading files until the screen is on again. Closed sound and card pages no
+  longer read either.
+- *Wi-Fi.* While connected, the signal is read every 5 seconds (15 with the screen off) instead of
+  every tick, and wifid no longer wakes itself with its own state file.
+- *Network player.* Level meter files no longer wake its command loop, and it looks at its state once a
+  second instead of five times while paused or with the screen off.
+- *DSEE and level helpers.* They sleep until there is something to do. The DSEE Ultimate switch is no
+  longer read by the audio thread, and the engine is loaded before the audio thread needs it.
+- *Home.* While the network player has the output, the search through Sony's screen for its buttons runs
+  once a minute instead of every 6 seconds, when nothing else asked for it.
+
+Also fixed: the **Buttons Locked by HOLD** row follows a change of Sony's language at once.
+
+**Not yet checked on a Walkman.** Tested on a computer: the helpers under ARM emulation or in the
+simulators, the screens in Qt 5.15.
 
 ## Cortex-A7 builds (r41)
 
