@@ -55,6 +55,7 @@ RUNPATH=
 build pmsplash libm.so.6 libc.so.6
 build pmboost libc.so.6
 build pmnfc libc.so.6
+build pmkeep libc.so.6
 RUNPATH=/system/vendor/sony/lib
 build_lib apphook
 build_lib dsee libm.so.6     # DSEE Ultimate (in SoundServiceFw)

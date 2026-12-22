@@ -346,12 +346,12 @@
     },
     "launcher": {
       "input_sha256": "1d61751a34427fdb6ad6e362be67aed8cf62c0b945645496aa18729ed849ecc1",
-      "output_sha256": "5c2d32d17b2a382144f99daa13870f6596bdb8d12ad0dda9c46122640dcdff70",
+      "output_sha256": "0e6fe5cf7ee46e3b6e053af8abd84c80ccaaf62e70fcf662596f2492112089e8",
       "patch": "targets/nw-zx300/patches/launcher-helpers.json"
     },
     "topbar-rightcluster": {
       "input_sha256": "5e37f7fb573e30683151bb3c61e6eabed92b80417bb4af090714a180f08685ab",
-      "output_sha256": "15ed0c5af54d74b643a8b3f3242133553c7cc599bc47cd5306017b2b9cf6cd0b",
+      "output_sha256": "afcd83e77d9d6159c15cb66d64171f9e0b0676b87205090dd1320381a4264109",
       "patch": "targets/nw-zx300/patches/RightCluster.json"
     },
     "panel": {
@@ -426,7 +426,7 @@
     },
     "cassette": {
       "input_sha256": "703280ff616da59ded809cc4403cb86ec7853d2b223c6066deb7cfd9af2b3c33",
-      "output_sha256": "62165dad217b0342f7bcff72882d206529582f7972b14d80074316b8c764c486",
+      "output_sha256": "f25e1e731062d8de05b52b984617c7f1141858d6222e7a9c58d4bcf0fb4955d3",
       "source": "targets/nw-zx300/ui/cassette/Cassette.qml"
     },
     "preferences": {
@@ -435,8 +435,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "9a0bb93c341328fdbe996a59b6335b1fad326552faab7f36c24740557461132f",
-  "bundle_size": 20699854,
+  "bundle_sha256": "5eb8171fdea4490cbc0ec30efd1c939ec0ee2da5abd54dfa6c82933b10bf4047",
+  "bundle_size": 22200781,
   "new_members": [
     {
       "name": "list-search",
@@ -457,7 +457,7 @@
       "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
-      "sha256": "07db3b0a1962108475bb0d94c429c99fa5f8229c41ba7a8409da7092a5e61839"
+      "sha256": "f5635231832f981c5bc5a6dd96999bcaefe57f5ede5706a6d438a1cd2d68c81a"
     },
     {
       "name": "bt-button",
@@ -471,14 +471,14 @@
       "source": "targets/nw-zx300/bin/btrx",
       "mode": "755",
       "destination": "$PM/btrx",
-      "sha256": "96db5b13be2b9799cd5b543ae867334b0a2f10087c84b35939e1e9a9d67ba22d"
+      "sha256": "390e797d3a854253d13712626ebfc470fdfc2a7be8e66e437bb2cbe79e1ffd9d"
     },
     {
       "name": "listsearch",
       "source": "targets/nw-zx300/bin/listsearch",
       "mode": "755",
       "destination": "$PM/listsearch",
-      "sha256": "cb5f621a57652657d8ffe9d2c1168cd7e62d1d4dd93c60bb8bc4853e484be98a"
+      "sha256": "81f73677a768e8ee4bd21743003b068c44875696c0b70cabab853280f239d4c2"
     },
     {
       "name": "zhuyin-js",
@@ -492,7 +492,7 @@
       "source": "targets/nw-zx300/ui/search/ZhuyinKeyboard.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ZhuyinKeyboard.qml",
-      "sha256": "133cb3ff95e213f9179cbb7eca9eaeadc8172961a3f2f8c46f19f3950001d975"
+      "sha256": "b2b67dd3ada77e0ce88ea752b0772e1c8bd393a839f824e6ff5c94687eae55e2"
     },
     {
       "name": "zhuyin-key",
@@ -527,7 +527,7 @@
       "source": "targets/nw-zx300/ui/search/KeyboardNames.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/KeyboardNames.qml",
-      "sha256": "f582cd3c8f3e6e4365a5f2cc4f5c3f293d515d44dcc7cab5b60494f9963cfc02"
+      "sha256": "f6712d57997dc9956ea3d39d59cea4830361744647aacbb540fb5a77b823de67"
     },
     {
       "name": "keyboards-globe",
@@ -562,7 +562,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "21faa2acca34ac2967749c2624bc97e61af9aa0e86c407ea227179e6043a93f1",
+      "sha256": "e1338e255ff7408fa0f943085209e640fb32cf336400af9f7ae134dd498d7826",
       "owner": "0:100"
     },
     {
@@ -654,42 +654,42 @@
       "source": "targets/nw-zx300/bin/netplayd",
       "mode": "755",
       "destination": "$PM/netplayd",
-      "sha256": "5ddfce147053dee1f9ce309b30dc507b92af7939d9714fb01569ee2c1726e6dc"
+      "sha256": "4c31b5e6c9f03585715a639eb9c4b2254e9293324854c5519f0e1d50593d35ba"
     },
     {
       "name": "net-state",
       "source": "targets/nw-zx300/ui/net/NetState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetState.qml",
-      "sha256": "c8d03f86fa1ae37a6b9ca336938af110d83ca23290b24ffd163f97d786d12e76"
+      "sha256": "f5b635aaefd1afcff444ae928ae249cf358ca85760743579399b0fa5e22ba8ba"
     },
     {
       "name": "net-home",
       "source": "targets/nw-zx300/ui/net/NetHome.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetHome.qml",
-      "sha256": "dc5db19228be98ac31ed3b5dc043e3d74348c8c89ed9db2ba73e84b2c522f33e"
+      "sha256": "70f8ab35b1b0a15ed2181dd56b05b151e8207205e9b76c606d5fc73cfafb3c44"
     },
     {
       "name": "net-tiles",
       "source": "targets/nw-zx300/ui/net/LibraryTiles.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LibraryTiles.qml",
-      "sha256": "ac4346108e54c67cfad055d9d81469d149b6729820d6ddcb48c1fadcf789c979"
+      "sha256": "4ccc75f1bd2f84f69fcb3e8137a9e1e3f94f8154aea2738c4b4a9930066e6f29"
     },
     {
       "name": "net-row",
       "source": "targets/nw-zx300/ui/net/NetRow.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NetRow.qml",
-      "sha256": "88f8d48ad39f2ebb3b9567c30c8f3cd7baaca9cb073e7eae1f72e8dbd36ed0d3"
+      "sha256": "a6cc710c0cf0ef3af29051e6adebf5f1e0b6f4b46d9d5ce67fe6b3191d82b680"
     },
     {
       "name": "net-nowbar",
       "source": "targets/nw-zx300/ui/net/NowBar.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/NowBar.qml",
-      "sha256": "b3b4f5e3027a9dede1cc240923af7fe3cfddd5bed89874722e0ad5566908f848"
+      "sha256": "b7bd22b56d8fd2f1f4f35c0df2469b5cb57fae4e50f027e1360ed41bff6feddd"
     },
     {
       "name": "net-nowplaying",
@@ -801,7 +801,7 @@
       "source": "targets/nw-zx300/bin/libpm_dsee.so",
       "mode": "644",
       "destination": "$ROOT/preload/SoundServiceFw.so",
-      "sha256": "0ea608618c1688e97acac89654aec0758fd5d9162646d0ac7e51cd101a8503c1"
+      "sha256": "5b04e14ae2af6d978405ae3b9da60321eb6feb847aa96227e9f35ad33a34c891"
     },
     {
       "name": "usb-awake",
@@ -906,7 +906,7 @@
       "source": "targets/nw-zx300/ui/net/DigitalMeter.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/DigitalMeter.qml",
-      "sha256": "2b9855089540885f8a60bc05b6515f45ce39f925dd67cf4f8bce7d75604cb4f6"
+      "sha256": "77cd4c84a53adb78ad7d8e56ec7427433666c2c1b103431fc2cb317779539f15"
     },
     {
       "name": "net-loading",
@@ -948,7 +948,7 @@
       "source": "targets/nw-zx300/ui/net/PowerMenu.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/PowerMenu.qml",
-      "sha256": "888ef7b3f6946f5a57bbc431b5987295c4a511fcab6f1cbb7044a4aa45690571"
+      "sha256": "31f04fc3dc01830960041efa8b5cd2d3e49c96a3981204502380e065f93518c8"
     },
     {
       "name": "net-spectrum",
@@ -976,7 +976,7 @@
       "source": "targets/nw-zx300/bin/pmlevel",
       "mode": "755",
       "destination": "$PM/pmlevel",
-      "sha256": "35a1cacc4489a0116d9537a5abe2d6b0756f5c77786612afc009a425c67eba2c"
+      "sha256": "ff860548bfc20a655785bf776914601ac1fd287e272f2ff5a2fd25ac4df3ff63"
     },
     {
       "name": "wifi-fivemark",
@@ -1026,7 +1026,7 @@
       "source": "targets/nw-zx300/ui/usbdac/UsbDacPage.qml",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacPage.qml",
-      "sha256": "e51e2fcc299123b8cc6496d4ef5434eb349827754c89a758291c2ad12b85c632"
+      "sha256": "99041e1777a2796ffe153c6b3afe467229bb643f26361d2c32f087da7e3c2ae3"
     },
     {
       "name": "usbdac-text",
@@ -1040,14 +1040,14 @@
       "source": "targets/nw-zx300/ui/usbdac/UsbDacDirect.qml",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacDirect.qml",
-      "sha256": "2080f0672621775355d1c01d783dd0e8c39173c5b8edebda8a755f184837539d"
+      "sha256": "7a5cf52c79972154c5732bc9e78fedc47009f8c5b39164b73da35a277c8c768b"
     },
     {
       "name": "usbdac-shared",
       "source": "targets/nw-zx300/ui/usbdac/UsbDacShared.js",
       "mode": "644",
       "destination": "$ROOT/ui/usbdac/UsbDacShared.js",
-      "sha256": "3aa080725aa5108502beb01c7193494997e72059e9bc4bde4af8c79b9e3514c3"
+      "sha256": "6e7d7f98880aa3515b2ab89cfd771192d48370473c8548f6b45ba4100567f213"
     },
     {
       "name": "usbdac-setting-row",
@@ -1131,7 +1131,7 @@
       "source": "targets/nw-zx300/ui/topbar/DseeBadge.qml",
       "mode": "644",
       "destination": "$ROOT/ui/topbar/DseeBadge.qml",
-      "sha256": "d2880320b44fea8143719b6c2fa56fd79025ae8bcf29ca53c6bce5f5a0ae48f1"
+      "sha256": "0c244577ae7f4b3a612719e0e32c9c8433464f1cdd5efbabd88c19b51939d2eb"
     },
     {
       "name": "topbar-dsee-hx",
@@ -1184,6 +1184,13 @@
       "owner": "0:100"
     },
     {
+      "name": "pmkeep",
+      "source": "targets/nw-zx300/bin/pmkeep",
+      "mode": "755",
+      "destination": "$PM/pmkeep",
+      "sha256": "94006997f6e78b8e18aa32720e1297c4d76e3f6f1f5b9461ed46864270243848"
+    },
+    {
       "name": "kernel-tune",
       "source": "targets/nw-zx300/bin/kernel-tune.sh",
       "mode": "755",
@@ -1209,14 +1216,14 @@
       "source": "targets/nw-zx300/ui/nfc/NfcPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcPanel.qml",
-      "sha256": "a536b80b86de6ee766e7745813daaf9cf302d8ac6ad18485e69de3dd25304491"
+      "sha256": "a0758f777a7defe7ea61c007790be54351066cf714588f4da3d4f34a5adf17f2"
     },
     {
       "name": "nfc-state",
       "source": "targets/nw-zx300/ui/nfc/NfcState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcState.qml",
-      "sha256": "9f44a48ac18a885a2865c00e011d36ef149dfc2a5521e992f41c0f877842adcc"
+      "sha256": "b10b022bc2a8d2534b82ef8d5c22d569ff8dedca6ef1bf10f9af7c7f2c8cfd2b"
     },
     {
       "name": "nfc-text",
@@ -1447,21 +1454,21 @@
       "source": "targets/nw-zx300/ui/settings/HoldKeys.qml",
       "mode": "644",
       "destination": "$ROOT/ui/settings/HoldKeys.qml",
-      "sha256": "3e9f4cbdb4b4f1324e800c0181456fa0333e4db84d4d6977fafe1347a3a9b87e"
+      "sha256": "8104d4eb4392b7815fa62ade8c8dfcf3633859495d2a5c8daabc5be869db4601"
     },
     {
       "name": "nfc-splash",
       "source": "targets/nw-zx300/ui/nfc/NfcSplash.qml",
       "mode": "644",
       "destination": "$ROOT/ui/nfc/NfcSplash.qml",
-      "sha256": "d7cc0ee5a44d4b921b62142081c6f34fc0cb0b3ede61f0ac061703d5463ca8f6"
+      "sha256": "ff4d062ca0c3711d11a4f8ad9bd34b3ca5ecfe8c623d56f23dfba9d16a3e5336"
     },
     {
       "name": "net-lyrics",
       "source": "targets/nw-zx300/ui/net/LyricsView.qml",
       "mode": "644",
       "destination": "$ROOT/ui/net/LyricsView.qml",
-      "sha256": "c955ae4c0befdecf64d6fba151f925e1aa7492561aa291a606e1f28c3f0b7156"
+      "sha256": "ddea0a4e45c03ab1c31929859f3751de45e621fff56c3617d39ac20b1d30b7f6"
     },
     {
       "name": "lyrics-lookup",

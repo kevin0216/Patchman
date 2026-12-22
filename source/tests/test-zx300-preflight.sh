@@ -175,6 +175,10 @@ ok "$(tail -1 "$WORK/zhuyin-phrases.log" | sed 's/^ok - //')"
 sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
 ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, other floors, stop)"
 
+# pmkeep starts helpers again
+sh "$HERE/tests/zx300-keep/run-tests.sh" > "$WORK/keep.log" 2>&1 || { cat "$WORK/keep.log"; die "zx300-keep"; }
+ok "pmkeep: $(grep -c '^ok ' "$WORK/keep.log") checks (start, restart, left alone, asked to end)"
+
 # Card emulator (FeliCa engine, NfcService shim, pmnfc serve)
 sh "$HERE/tests/zx300-nfc/run-tests.sh" > "$WORK/nfc.log" 2>&1 || { cat "$WORK/nfc.log"; die "zx300-nfc"; }
 ok "card emulator: $(grep -c '^ok ' "$WORK/nfc.log") checks (engine, shim, pmnfc)"

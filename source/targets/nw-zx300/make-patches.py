@@ -652,10 +652,24 @@ def main():
              '# NW-ZX300 port r43: the card emulator\'s bridge (one per boot): cards in /contents/NFC, the\n'
              '# panel\'s state in /tmp/patchman-nfc/ui; the emulation is the NfcService preload.\n'
              'if [ -x /system/vendor/patchman/pmnfc ]; then\n    /system/vendor/patchman/pmnfc serve </dev/null >"$PM_LOG/pmnfc.log" 2>&1 &\nfi\n')
+    # pmkeep starts the helpers and starts one again when it dies
+    for a, b in (('# NW-ZX300 port: Bluetooth receiver bridge (one per boot', '# NW-ZX300 port: network player (YouTube Music'),
+                 ('# NW-ZX300 port r42: pmboost', '/system/vendor/patchman/pmnfc serve </dev/null >"$PM_LOG/pmnfc.log" 2>&1 &\nfi\n')):
+        i = t.index(a)
+        j = t.index(b, i) + (len(b) if b.endswith('fi\n') else 0)
+        t = t[:i] + t[j:]
+    t = once(t, '(mkdir -p "$PM_LOG") 2>/dev/null\n',
+             '(mkdir -p "$PM_LOG") 2>/dev/null\n'
+             '# NW-ZX300 port: Bluetooth receiver bridge, list search, Wi-Fi, touch boost and card emulator helpers\n'
+             '# (started again when one dies)\n'
+             'if [ -x /system/vendor/patchman/pmkeep ]; then\n'
+             '    for helper in btrx listsearch pmboost pmnfc; do (: > "$PM_LOG/$helper.log") 2>/dev/null; done\n'
+             '    /system/vendor/patchman/pmkeep /system/vendor/patchman "$PM_LOG" btrx listsearch wifid pmboost "pmnfc serve" </dev/null >/dev/null 2>&1 &\n'
+             'fi\n')
     # The player's console log (qt.log) too
     t = once(t, 'netplayd.log llusbdac.log ', 'netplayd.log llusbdac.log pmboost.log pmnfc.log qt.log qt.log.1 ')
     t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log /data/sony-peq/runtime/pmnfc.log /data/sony-peq/runtime/qt.log /data/sony-peq/runtime/qt.log.1) 2>/dev/null')
-    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); r43: pmnfc serve, the card emulator's bridge. r48 (owner, 2026-12-05): the player's own console log (Patchman's QML messages, libpm_apphook's qt.log), kept on the data partition while debugging, is exported as sony_qt.log and sony_qt.log.1 too, and removed with the others when not debugging.")
+    write('launcher-helpers.json', before, t, "NW-ZX300: start the Bluetooth receiver bridge (btrx), the list search helper (listsearch), the Wi-Fi daemon (wifid) and the network player (netplayd) with the modified player; export their logs as sony_btrx.log, sony_listsearch.log, sony_wifid.log and sony_netplayd.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); r43: pmnfc serve, the card emulator's bridge; pmkeep starts these helpers (all but netplayd and llusbdac) and starts one again when it dies. r48 (owner, 2026-12-05): the player's own console log (Patchman's QML messages, libpm_apphook's qt.log), kept on the data partition while debugging, is exported as sony_qt.log and sony_qt.log.1 too, and removed with the others when not debugging.")
 
     # Release builds log nothing (/contents/Patchman-debug turns it on at next boot)
     before = (SRC / 'src/runtime/log-policy.sh').read_text()
