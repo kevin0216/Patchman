@@ -65,6 +65,7 @@ static int (*const unused_import_)(char*, char**, char**, char**, char**) __attr
 
 static char* const ENV[] = { "PATH=/sbin:/bin:/xbin:/system/bin:/system/xbin", "HOME=/", ENV_RUN, NULL };
 
+#define LOG_MAX 262144
 static void logf_(const char* fmt, ...)
 {
     va_list ap;
@@ -74,6 +75,10 @@ static void logf_(const char* fmt, ...)
     vfprintf(stderr, fmt, ap);
     fputc('\n', stderr);
     va_end(ap);
+    // Log is in RAM, so start it over when long
+    static int lines;
+    struct stat sb;
+    if (++lines % 64 == 0 && fstat(2, &sb) == 0 && S_ISREG(sb.st_mode) && sb.st_size > LOG_MAX) (void)!ftruncate(2, 0);
 }
 
 // Debug mode: /contents/Patchman-debug or Nextman-debug at start
@@ -90,6 +95,23 @@ static double now(void)
 // =============================================================================================== //
 //   Processes
 
+// Child's exit code; if it takes longer than `limit` s, then kill it (reap() collects it later)
+static int child_end(pid_t p, const char* what, double limit)
+{
+    double until = now() + limit;
+    int st;
+    for (int nap = 1000;; nap = nap < 20000 ? nap * 2 : 20000) {
+        pid_t r = waitpid(p, &st, WNOHANG);
+        if (r == p) return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+        if (r < 0 && errno != EINTR) return -1;
+        if (now() >= until) break;
+        usleep(nap);
+    }
+    logf_("%s: no end after %.0f s; stopped", what, limit);
+    kill(p, SIGKILL);
+    return -1;
+}
+
 static int run(char* const argv[])
 {
     pid_t p = fork();
@@ -100,10 +122,7 @@ static int run(char* const argv[])
         execve(argv[0], argv, ENV);
         _exit(127);
     }
-    int st;
-    while (waitpid(p, &st, 0) < 0)
-        if (errno != EINTR) return -1;
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    return child_end(p, argv[0], 20);
 }
 
 // Start without waiting (udhcpc may take ~30 s), reaped in tick()
@@ -133,14 +152,17 @@ static int capture(char* const argv[], char* buf, size_t cap)
     }
     close(fd[1]);
     size_t n = 0;
-    ssize_t r;
-    while (n + 1 < cap && (r = read(fd[0], buf + n, cap - 1 - n)) > 0) n += (size_t)r;
+    ssize_t r = 1;
+    double until = now() + 5;
+    while (n + 1 < cap && r > 0) {
+        struct pollfd pf = { fd[0], POLLIN, 0 };
+        int left = (int)((until - now()) * 1000);
+        if (left <= 0 || poll(&pf, 1, left) <= 0) break;
+        if ((r = read(fd[0], buf + n, cap - 1 - n)) > 0) n += (size_t)r;
+    }
     buf[n] = 0;
     close(fd[0]);
-    int st;
-    while (waitpid(p, &st, 0) < 0)
-        if (errno != EINTR) return -1;
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    return child_end(p, argv[0], until - now() > 1 ? until - now() : 1);
 }
 
 // =============================================================================================== //
@@ -210,7 +232,7 @@ static size_t json_str(char* out, size_t cap, const unsigned char* s, size_t n)
     size_t o = 0;
 #define PUT(c) do { if (o + 1 < cap) out[o++] = (char)(c); } while (0)
     PUT('"');
-    for (size_t i = 0; i < n;) {
+    for (size_t i = 0; i < n && o + 8 <= cap;) {     // room for the longest character and the end
         unsigned char c = s[i];
         size_t len = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : (c & 0xf8) == 0xf0 ? 4 : 0;
         int ok = len > 0 && i + len <= n;
@@ -244,7 +266,9 @@ static int ctrl(const char* cmd, char* reply, size_t cap)
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (s < 0) return -1;
     struct sockaddr_un me = { .sun_family = AF_UNIX }, to = { .sun_family = AF_UNIX };
-    snprintf(me.sun_path, sizeof me.sun_path, RUN "/wifid-%d", (int)getpid());
+    // New path each time, so a late answer isn't taken for the next one's
+    static unsigned asked;
+    snprintf(me.sun_path, sizeof me.sun_path, RUN "/wifid-%d-%u", (int)getpid(), asked++ % 10000);
     snprintf(to.sun_path, sizeof to.sun_path, CTRL "/wlan0");
     unlink(me.sun_path);
     int rc = -1;
@@ -473,22 +497,28 @@ static int wlan0_ifindex(void)
     return n > 0 ? atoi(b) : 0;
 }
 
-static int dhcp_pids(pid_t* out, int max)
+// If this process is udhcpc on wlan0
+static int is_dhcp(const char* pid)
 {
     static const char want[] = BB "\0udhcpc\0-i\0wlan0";   // argv[0..3], NUL-ended
+    char path[32], buf[sizeof want];
+    snprintf(path, sizeof path, "/proc/%.10s/cmdline", pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t r = read(fd, buf, sizeof buf);
+    close(fd);
+    return r == (ssize_t)sizeof buf && memcmp(buf, want, sizeof buf) == 0;
+}
+
+static int dhcp_pids(pid_t* out, int max)
+{
     DIR* d = opendir("/proc");
     if (!d) return 0;
     int n = 0;
     struct dirent* e;
     while ((e = readdir(d)) != NULL && n < max) {
         if (!isdigit((unsigned char)e->d_name[0]) || strlen(e->d_name) > 10) continue;
-        char path[32], buf[sizeof want];
-        snprintf(path, sizeof path, "/proc/%.10s/cmdline", e->d_name);
-        int fd = open(path, O_RDONLY | O_CLOEXEC);
-        if (fd < 0) continue;
-        ssize_t r = read(fd, buf, sizeof buf);
-        close(fd);
-        if (r == (ssize_t)sizeof buf && memcmp(buf, want, sizeof buf) == 0) out[n++] = (pid_t)atoi(e->d_name);
+        if (is_dhcp(e->d_name)) out[n++] = (pid_t)atoi(e->d_name);
     }
     closedir(d);
     return n;
@@ -503,8 +533,12 @@ static void udhcpc_signal(int sig)
 
 static void udhcpc_start(void)
 {
+    static char seen[16];      // client found last time, so /proc isn't searched each tick
     pid_t p[8];
-    if (now() - g_dhcp_at < 3 || dhcp_pids(p, 8) > 0) return;   // one starting or running
+    if (now() - g_dhcp_at < 3) return;       // one starting
+    if (seen[0] && is_dhcp(seen)) return;
+    seen[0] = 0;
+    if (dhcp_pids(p, 8) > 0) { snprintf(seen, sizeof seen, "%d", (int)p[0]); return; }
     char* const a[] = { BB, "udhcpc", "-i", "wlan0", "-b", "-p", UDHCPC_PID, "-t", "8", "-s", DHCP_SH, NULL };  /* NOLINT(bugprone-suspicious-missing-comma): path macros */
     spawn(a);
     g_dhcp_at = now();
@@ -561,6 +595,28 @@ static const char* radio_on(void)
     return supplicant_running() ? NULL : "Wi-Fi could not start (wpa_supplicant).";
 }
 
+// wpa_supplicant that no longer answers
+static void kill_supplicant(void)
+{
+    char b[32] = "", path[40], cmd[sizeof WPA_SUPPLICANT];
+    int fd = open(WPA_PID, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    ssize_t n = read(fd, b, sizeof b - 1);
+    close(fd);
+    int pid = n > 0 ? atoi(b) : 0;
+    if (pid <= 1) return;
+    snprintf(path, sizeof path, "/proc/%d/cmdline", pid);
+    for (int i = 0; i < 20; i++) {
+        if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return;
+        n = read(fd, cmd, sizeof cmd);
+        close(fd);
+        if (n != (ssize_t)sizeof cmd || memcmp(cmd, WPA_SUPPLICANT, sizeof cmd)) return;    // ended, or another program
+        if (i == 0) logf_("wpa_supplicant does not answer; stopped");
+        kill(pid, i < 10 ? SIGTERM : SIGKILL);
+        usleep(100000);
+    }
+}
+
 static void radio_off(void)
 {
     char r[64];
@@ -599,40 +655,45 @@ static int write_conf(const char* text, size_t n)
     return 0;
 }
 
-// Saved SSIDs (hex) in order, returns the count
-static int saved_list(char out[][65], int max)
+// Saved SSIDs (hex) in order, read again only when the file changed
+static struct { char hex[32][65]; int n; struct stat sb; } G;
+
+static int saved_count(void)
 {
+    struct stat sb;
+    if (stat(CONF, &sb) != 0) memset(&sb, 0, sizeof sb);
+    if (sb.st_ino == G.sb.st_ino && sb.st_size == G.sb.st_size && sb.st_mtim.tv_sec == G.sb.st_mtim.tv_sec
+        && sb.st_mtim.tv_nsec == G.sb.st_mtim.tv_nsec)
+        return G.n;
+    G.sb = sb;
+    G.n = 0;
     read_conf();
-    int k = 0;
-    for (const char* p = g_conf; k < max && (p = strstr(p, "\n ssid=")) != NULL; p += 7) {
+    for (const char* p = g_conf; G.n < 32 && (p = strstr(p, "\n ssid=")) != NULL; p += 7) {
         const char* v = p + 7;
+        char* out = G.hex[G.n];
         if (*v == '"') {
             const char* e = strchr(v + 1, '"');
             if (!e || e - v - 1 > 32 || e - v - 1 < 1) continue;
-            hex((const unsigned char*)v + 1, (size_t)(e - v - 1), out[k]);
+            hex((const unsigned char*)v + 1, (size_t)(e - v - 1), out);
         } else {
             size_t n = strcspn(v, "\n");
             if (n < 2 || n > 64) continue;
-            memcpy(out[k], v, n);
-            out[k][n] = 0;
-            lower(out[k]);
+            memcpy(out, v, n);
+            out[n] = 0;
+            lower(out);
         }
-        k++;
+        G.n++;
     }
-    return k;
+    memset(g_conf, 0, sizeof g_conf);      // has the passwords
+    return G.n;
 }
 
-static int is_saved_any(void)
-{
-    static char list[32][65];
-    return saved_list(list, 32) > 0;
-}
+static int is_saved_any(void) { return saved_count() > 0; }
 
 static int is_saved(const char* h)
 {
-    static char list[32][65];
-    int n = saved_list(list, 32);
-    for (int i = 0; i < n; i++) if (strcmp(list[i], h) == 0) return 1;
+    int n = saved_count();
+    for (int i = 0; i < n; i++) if (strcmp(G.hex[i], h) == 0) return 1;
     return 0;
 }
 
@@ -679,6 +740,7 @@ static struct {
     double assoc_at;        // joined at, still no address (0: not waiting)
     int healed;             // "joined, no address" repairs: 1 DHCP, 2 driver
     int restart;            // tick() asks main loop for a driver restart
+    int misses;             // PINGs without an answer in a row
     char last_json[16384];
     // During rejoin(), show the last link with "switching"
     double sw_until, sw_started;
@@ -695,6 +757,7 @@ static struct {
     int resting;               // wpa_supplicant told DISCONNECT by wifid
     time_t rest_at;            // rest start, wall clock (monotonic clock stops while asleep)
     double wake_at;            // screen came on, RECONNECT at this time (0: not yet)
+    double looked_at;          // last full look while resting
     int renew;                 // back from a rest, renew the address once joined
 } W;
 
@@ -716,7 +779,7 @@ static void save_enabled(int on)
 static void write_state(const char* st, const char* wpa_state, const unsigned char* ssid, size_t sn,
                         int signal, int freq, const char* ip, int switching)
 {
-    static char j[16384], s1[160], s2[160];
+    static char j[16384], s1[200], s2[200];
     char cur[65] = "";
     if (sn) hex(ssid, sn, cur);
     size_t o = 0;
@@ -736,13 +799,12 @@ static void write_state(const char* st, const char* wpa_state, const unsigned ch
     }
     // Saved networks
     J("],\"saved\":[");
-    static char list[32][65];
-    int n = saved_list(list, 32);
+    int n = saved_count();
     for (int i = 0; i < n; i++) {
         unsigned char raw[32];
-        int rn = unhex(list[i], raw);
+        int rn = unhex(G.hex[i], raw);
         json_str(s1, sizeof s1, raw, rn > 0 ? (size_t)rn : 0);
-        J("%s{\"ssid\":%s,\"hex\":\"%s\"}", i ? "," : "", s1, list[i]);
+        J("%s{\"ssid\":%s,\"hex\":\"%s\"}", i ? "," : "", s1, G.hex[i]);
     }
     J("]}\n");
 #undef J
@@ -1340,6 +1402,16 @@ static void rest_end(const char* why, int reconnect)
     logf_("rest: back (%s) after %ld min", why, (long)((time(NULL) - W.rest_at + 30) / 60));
 }
 
+// Resting and nothing asks for the network: wpa_supplicant is looked at only now and then
+#ifndef REST_LOOK_S
+#define REST_LOOK_S 30
+#endif
+static int rest_quiet(void)
+{
+    if (!W.resting || !S.enabled || S.busy[0] || W.wake_at > 0 || now() - W.looked_at >= REST_LOOK_S) return 0;
+    return !screen_on() && !net_needed() && !online(POWER_USB) && !online(POWER_DC);
+}
+
 // Rest check per tick, 1 while resting
 static int rest_tick(const char* wpa)
 {
@@ -1347,6 +1419,7 @@ static int rest_tick(const char* wpa)
     int scr = screen_on(), need = net_needed(), power = online(POWER_USB) || online(POWER_DC);
     char r[32];
     if (W.resting) {
+        W.looked_at = t;
         if (need) { rest_end("the network player needs the network", 1); return 0; }
         if (power) { rest_end("USB or a charger connected", 1); return 0; }
         if (scr) {
@@ -1382,6 +1455,33 @@ static int rest_tick(const char* wpa)
 }
 
 static int g_on;                       // wpa_supplicant ran at the last tick (debug events)
+static int g_started;                  // past the start
+static struct { int tries; double at, up_at; } V;       // revive(): starts tried, next one, last good one
+
+// Link's signal in dBm, read again when due (each reading starts a program)
+#define SIGNAL_LIT_S 5
+#define SIGNAL_DARK_S 15
+static int link_signal(const char* bssid)
+{
+    static struct { char bssid[24]; int dbm; double at; } last;
+    int moving = B.pin[0] || roam_busy() || strcmp(bssid, last.bssid) != 0;
+    if (!moving && last.at > 0 && now() - last.at < (screen_on() ? SIGNAL_LIT_S : SIGNAL_DARK_S)) return last.dbm;
+    char sp[512], v[40];
+    int dbm = 0;
+    if (ctrl("SIGNAL_POLL", sp, sizeof sp) == 0 && field(sp, "RSSI", v, sizeof v)) dbm = atoi(v);
+    if (dbm <= -1000 || dbm >= 0) {
+        // MediaTek driver gives -9999 to SIGNAL_POLL, so ask iw
+        char* const a[] = { IW, "dev", "wlan0", "link", NULL };  /* NOLINT(bugprone-suspicious-missing-comma): IW is one path */
+        const char* sg;
+        dbm = 0;
+        if (capture(a, sp, sizeof sp) == 0 && (sg = strstr(sp, "signal: ")) != NULL) dbm = atoi(sg + 8);
+        if (dbm >= 0) dbm = -90;
+    }
+    snprintf(last.bssid, sizeof last.bssid, "%s", bssid);
+    last.dbm = dbm;
+    last.at = now();
+    return dbm;
+}
 
 // ================================================================================================= //
 //   Network Time
@@ -1391,6 +1491,7 @@ struct alarm_ts { int32_t tv_sec, tv_nsec; };
 #define ANDROID_ALARM_SET_RTC _IOW('a', 5, struct alarm_ts)
 #define TIME_EVERY_S (12 * 3600)
 static double g_time_ok_at, g_time_next;
+static int g_lock = -1;                // one per boot
 static int g_time_fails;
 
 // One server: 0 and its time, or -1
@@ -1464,7 +1565,10 @@ static void time_tick(int has_ip)
     if (!has_ip || g_time_pid > 0 || now() < g_time_next) return;
     if (g_time_ok_at > 0 && now() - g_time_ok_at < TIME_EVERY_S) return;
     pid_t p = fork();
-    if (p == 0) _exit(sntp_set());
+    if (p == 0) {
+        close(g_lock);                 // a new wifid needn't wait for it
+        _exit(sntp_set());
+    }
     if (p > 0) g_time_pid = p;
     g_time_next = now() + 60;
 }
@@ -1483,7 +1587,7 @@ static void time_done(int status)
 // Check the radio, act on changes, write the state; returns ms to wait
 static int tick(void)
 {
-    static char st[4096], sp[512];
+    static char st[4096];
     char wpa[40] = "", v[160] = "", ip[40] = "", bssid[24] = "";
     unsigned char ssid[32];
     size_t sn = 0;
@@ -1492,7 +1596,12 @@ static int tick(void)
     int seek_due = 0;                  // ms to the search's own scan
     int resting = 0;
     reap();
-    int on = wlan0_exists() && supplicant_running();
+    if (rest_quiet()) return REST_TICK_MS;
+    int there = wlan0_exists();
+    int on = there && supplicant_running();
+    // If only one answer is missing, then keep the last state and ask again
+    if (on) S.misses = 0;
+    else if (there && g_on && S.enabled && strcmp(S.busy, "on") && ++S.misses < 3) return 1000;
     g_on = on;
     const char* state = "off";
     if (on) {
@@ -1507,15 +1616,7 @@ static int tick(void)
         if (strstr(wpa, "HANDSHAKE")) S.join_handshake = 1;
         if (completed) {
             if (field(st, "freq", v, sizeof v)) freq = atoi(v);
-            if (ctrl("SIGNAL_POLL", sp, sizeof sp) == 0 && field(sp, "RSSI", v, sizeof v)) signal = atoi(v);
-            if (signal <= -1000 || signal >= 0) {
-                // MediaTek driver gives -9999 to SIGNAL_POLL, so ask iw
-                char* const a[] = { IW, "dev", "wlan0", "link", NULL };  /* NOLINT(bugprone-suspicious-missing-comma): IW is one path */
-                const char* sg;
-                signal = 0;
-                if (capture(a, sp, sizeof sp) == 0 && (sg = strstr(sp, "signal: ")) != NULL) signal = atoi(sg + 8);
-                if (signal >= 0) signal = -90;
-            }
+            signal = link_signal(bssid);
             if (g_dhcp_ifindex && g_dhcp_ifindex != wlan0_ifindex()) {
                 logf_("dhcp: wlan0 was recreated under its client; starting a new one");
                 udhcpc_stop();
@@ -1608,6 +1709,7 @@ static int tick(void)
         }
     } else {
         S.scan_at = 0;
+        if (!strcmp(S.busy, "scan")) S.busy[0] = 0;      // no results will come
         S.join_hex[0] = 0;
         S.last_bssid[0] = 0;
         S.lease_net[0] = 0;
@@ -1639,6 +1741,11 @@ static int tick(void)
     if (seek_due > 0 && seek_due < 1000) return seek_due;
     if (S.busy[0] || S.scan_at > 0 || S.join_hex[0] || !strcmp(state, "connecting") || R.scan_at > 0 || R.target[0]) return 1000;
     int ms = !strcmp(state, "connected") ? 3000 : on ? 10000 : 60000;
+    // After a change, look again soon (a join goes through several states)
+    static char seen[64];
+    char key[64];
+    snprintf(key, sizeof key, "%s %s %d %d", state, wpa, resting, ip[0] != 0);
+    if (strcmp(key, seen)) { memcpy(seen, key, sizeof seen); ms = 1000; }
     if (seek_due > 0 && seek_due < ms) ms = seek_due;
     if (on && S.idle_at > 0) {         // wake when the re-join is due
         int due = (int)((S.idle_at + S.kick_wait - now()) * 1000) + 100;
@@ -1689,7 +1796,8 @@ static void debug_capability(void)
 // =============================================================================================== //
 //   Commands
 
-static void cmd_on(void)
+// Radio and wpa_supplicant up, 0 once they run
+static int turn_on(void)
 {
     roam_cancel();                             // also the watchdog's driver restart
     kick_reset();
@@ -1699,12 +1807,48 @@ static void cmd_on(void)
     tick();                                    // show "starting" while modules load
     const char* why = radio_on();
     S.busy[0] = 0;
-    if (why) { logf_("on: %s", why); set_message(why); radio_off(); save_enabled(0); return; }
-    save_enabled(1);
+    if (why) { logf_("on: %s", why); set_message(why); radio_off(); return -1; }
     set_message("");
     debug_capability();
     char r[32];
     if (ctrl("SCAN", r, sizeof r) == 0) S.scan_at = now();
+    return 0;
+}
+
+static void cmd_on(void)
+{
+    V.tries = 0;
+    V.at = 0;
+    save_enabled(turn_on() == 0);
+}
+
+// Wi-Fi is on but not running (failed at start, or wpa_supplicant ended): start it again
+#define REVIVE_TRIES 5
+static void revive(void)
+{
+    static const int wait_s[] = { 30, 120, 600, 600 };
+    V.at = 0;
+    V.tries++;
+    if (V.tries > 1 || g_started) logf_("Wi-Fi is on but not running; starting it again (%d)", V.tries);
+    kill_supplicant();
+    udhcpc_stop();                 // maybe another network next, with another address
+    if (turn_on() == 0) { V.up_at = now(); return; }
+    if (V.tries < REVIVE_TRIES) V.at = now() + wait_s[V.tries - 1];
+    else logf_("Wi-Fi did not start %d times; left off until it is switched on or the next start", V.tries);
+}
+
+// ms until revive() is due, or -1
+static int revive_due(void)
+{
+    if (!S.enabled || S.busy[0] || S.restart) return -1;
+    if (g_on) {
+        if (V.tries && now() - V.up_at > 600) V.tries = 0;      // runs well again
+        return -1;
+    }
+    if (V.tries >= REVIVE_TRIES) return -1;
+    if (V.at == 0) V.at = now() + 2;
+    double left = V.at - now();
+    return left > 0 ? (int)(left * 1000) + 1 : 0;
 }
 
 static void cmd_off(void)
@@ -1749,8 +1893,7 @@ static void restart_driver(void)
     S.restart = 0;
     radio_off();
     if (unload_module("wlan_mt")) log_kernel("driver would not unload");
-    cmd_on();
-    if (S.enabled) S.healed = 2;     // cmd_on cleared it, this was the last repair
+    if (turn_on() == 0) S.healed = 2;     // turn_on cleared it, this was the last repair
 }
 
 static void cmd_join(const char* h, const char* pass)
@@ -1826,7 +1969,7 @@ static void handle(const char* name)
     }
     for (int k = 0; k < 3; k++) line[k][strcspn(line[k], "\r\n")] = 0;
     const char* v = line[0];
-    logf_("command %s", v);
+    if (strcmp(v, "bluetooth") || (line[1][0] == '1') != B.on) logf_("command %s", v);     // that one is repeated
     // If a page command comes while resting, then end the rest
     if (W.resting && strcmp(v, "bluetooth")) rest_end("a command", strcmp(v, "off") != 0);
     // Page's choice comes first (join/connect re-read networks, dropping a pin)
@@ -1844,23 +1987,43 @@ static void handle(const char* name)
     else if (!strcmp(v, "bluetooth")) {
         int was = B.on;
         B.on = line[1][0] == '1';
-        if (B.on) B.tried_at = 0;
-        if (B.on && !was) B.fails = 0;     // Bluetooth again, 5 GHz may be tried again
+        if (B.on && !was) B.tried_at = B.fails = 0;     // Bluetooth again, 5 GHz may be tried again
     }
     memset(buf, 0, sizeof buf);   // may hold a password
 }
 
+static int is_command(const char* name) { return !strncmp(name, "cmd.", 4) && isdigit((unsigned char)name[4]) && !name[5]; }
+
+// Commands waiting, oldest first
 static void handle_all(void)
 {
     DIR* d = opendir(UI);
     if (!d) return;
     struct dirent* e;
-    char names[16][16];
+    struct { char name[8]; struct timespec at; } c[10];
     int k = 0;
-    while ((e = readdir(d)) && k < 16)
-        if (!strncmp(e->d_name, "cmd.", 4) && strlen(e->d_name) < sizeof names[0]) { memcpy(names[k], e->d_name, strlen(e->d_name) + 1); k++; }
+    while ((e = readdir(d)) && k < 10) {
+        struct stat sb;
+        if (!is_command(e->d_name) || fstatat(dirfd(d), e->d_name, &sb, AT_SYMLINK_NOFOLLOW) != 0) continue;
+        int i = k++;
+        for (; i > 0 && (c[i - 1].at.tv_sec > sb.st_mtim.tv_sec
+                         || (c[i - 1].at.tv_sec == sb.st_mtim.tv_sec && c[i - 1].at.tv_nsec > sb.st_mtim.tv_nsec)); i--) c[i] = c[i - 1];
+        snprintf(c[i].name, sizeof c[i].name, "%.6s", e->d_name);
+        c[i].at = sb.st_mtim;
+    }
     closedir(d);
-    for (int i = 0; i < k; i++) handle(names[i]);
+    for (int i = 0; i < k; i++) handle(c[i].name);
+}
+
+// If inotify's events name a command (wifi.json is written there too)
+static int names_command(const char* ev, ssize_t n)
+{
+    for (ssize_t at = 0; at + (ssize_t)sizeof(struct inotify_event) <= n;) {
+        const struct inotify_event* e = (const struct inotify_event*)(ev + at);
+        if ((e->mask & IN_Q_OVERFLOW) || (e->len && is_command(e->name))) return 1;
+        at += (ssize_t)sizeof *e + e->len;
+    }
+    return 0;
 }
 
 // =============================================================================================== //
@@ -1886,8 +2049,8 @@ int main(int argc, char** argv)
         return 1;
     }
     mkdir(DATA, 0700);
-    int lock = open(RUN "/wifid.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;   // one per boot
+    g_lock = open(RUN "/wifid.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (g_lock < 0 || flock(g_lock, LOCK_EX | LOCK_NB) != 0) return 0;
     if (argc == 2 && !strcmp(argv[1], "--once")) { tick(); return 0; }
 
     S.enabled = access(ENABLED, F_OK) == 0;
@@ -1895,7 +2058,7 @@ int main(int argc, char** argv)
     logf_("start, enabled=%d%s", S.enabled, g_debug ? ", debug mode" : "");
     if (!wlan0_exists()) udhcpc_stop();        // clients left by an earlier wifid
     conf_nosae();                              // before wpa_supplicant reads networks
-    if (S.enabled && !(wlan0_exists() && supplicant_running())) cmd_on();
+    if (S.enabled && !(wlan0_exists() && supplicant_running())) revive();
     else if (wlan0_exists() && supplicant_running()) {
         char r[32];
         debug_capability();
@@ -1905,7 +2068,10 @@ int main(int argc, char** argv)
     int in = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     if (in < 0 || inotify_add_watch(in, UI, IN_CLOSE_WRITE | IN_MOVED_TO) < 0) { fputs("wifid: inotify failed\n", stderr); return 1; }
     handle_all();
-    int wait_ms = tick();
+    int wait_ms = tick(), again = revive_due();
+    if (again >= 0 && again < wait_ms) wait_ms = again;
+    g_started = 1;
+    static char ev[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
     for (;;) {
         // Debug mode: read wpa_supplicant events while waiting
         if (g_debug) { if (g_on) mon_open(); else mon_close(); }
@@ -1917,15 +2083,16 @@ int main(int argc, char** argv)
             if (poll(p, g_mon >= 0 ? 2 : 1, left > 0 ? left : 0) <= 0) break;
             if (g_mon >= 0 && (p[1].revents & POLLIN)) mon_read();
             else if (g_mon >= 0 && p[1].revents) mon_close();
-            if (p[0].revents) { cmd = 1; break; }
+            ssize_t n;
+            while (p[0].revents && (n = read(in, ev, sizeof ev)) > 0) cmd |= names_command(ev, n);
+            if (cmd) break;
         }
-        if (cmd) {
-            static char ev[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
-            while (read(in, ev, sizeof ev) > 0) { }
-            handle_all();
-        }
+        if (cmd) handle_all();
         wait_ms = tick();
         if (S.restart && S.enabled) { restart_driver(); wait_ms = tick(); }
         S.restart = 0;
+        int back = revive_due();
+        if (back == 0) { revive(); wait_ms = tick(); back = revive_due(); }
+        if (back >= 0 && back < wait_ms) wait_ms = back;
     }
 }

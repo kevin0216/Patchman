@@ -429,7 +429,7 @@ static int wifi_dhcp_step(const char* lease_net, const char* net, const char* la
 
 #define WIFI_NTP_TO_UNIX 2208988800u     // 1900 to 1970 in seconds
 #define WIFI_TIME_FLOOR 1767225600.0     // 2026-01-01: no answer is older than this build
-#define WIFI_TIME_CEIL 4102444800.0      // 2100-01-01
+#define WIFI_TIME_CEIL 2145916800.0      // 2038-01-01: the kernel's seconds end that month
 
 // Client request; the nonce goes in the transmit time (the clock may be years off)
 static void wifi_ntp_request(unsigned char pkt[48], const unsigned char nonce[8])

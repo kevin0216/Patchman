@@ -33,6 +33,7 @@ class Fake:
         # While SCANNING, scan every scan_interval + 2 s
         self.interval, self.next_scan, self.scans = 5, None, []
         self.log = []            # (time, command) in received order
+        self.mute = (0, 0)       # no answers between these times
         self.attached = set()
         self.t0 = time.monotonic()
         os.makedirs(CTRL_DIR, exist_ok=True)
@@ -150,6 +151,11 @@ class Fake:
             data, addr = self.sock.recvfrom(4096)
         except socket.timeout:
             data = None
+        except OSError:         # ended
+            data = None
+            time.sleep(0.05)
+        if data is not None and self.mute[0] <= self.t() < self.mute[1]:
+            data = None
         if data is not None:
             reply = self.handle(data.decode(errors="replace").strip(), addr)
             if addr:
@@ -219,6 +225,13 @@ def run(scenario, wifid):
     elif scenario == "rest":    # joined; screen, cable and network player change
         fake = Fake([AP(A1, 2412, -50)] + others, A1)
         length = 100
+    elif scenario == "late":    # one answer missing
+        fake = Fake([AP(A1, 2412, -50)] + others, A1)
+        fake.mute = (10, 13)
+        length = 25
+    elif scenario == "died":    # wpa_supplicant ends (its driver files are missing here, so a start fails)
+        fake = Fake([AP(A1, 2412, -50)] + others, A1)
+        length = 75
     elif scenario == "stall":   # after the driver's choice was rejected
         fake = Fake([AP(A1, 2412, -40), AP(A2, 5745, -65)] + others, None)
         fake.state = "DISCONNECTED"
@@ -265,6 +278,9 @@ def run(scenario, wifid):
                  76: lambda: netstate("net", "stopped", 0),     # rests 6 s later
                  88: lambda: command("scan"),                   # the page: RECONNECT at once
                  92: lambda: screen(True)}
+    if scenario == "died":
+        steps = {9: lambda: command("scan"),                    # (the page asks for one as it goes)
+                 10: lambda: (os.unlink(CTRL), fake.sock.close())}
     logf = open("/tmp/wifid.log", "w")
     p = subprocess.Popen([wifid], stdout=subprocess.DEVNULL, stderr=logf)
     samples = []        # (time, state, switching, wpa) from wifi.json
@@ -387,6 +403,17 @@ def run(scenario, wifid):
               fake.state == "COMPLETED" and fake.cur == A1 and iv and iv[-1][1] == 5)
         check("away: logged the pause and the screen's resume, naming nothing",
               "search: no saved network in range; scans paused" in log and "search: scans again (the screen is on)" in log)
+    elif scenario == "late":
+        s = {x[1] for x in samples if x[0] >= 5}
+        check("late: connected all along (%s)" % sorted(s), s == {"connected"})
+        check("late: nothing started again", "starting it again" not in log)
+    elif scenario == "died":
+        off = [x[0] for x in samples if x[1] == "off"]
+        check("died: the page shows off within 5 s (%s)" % off[:1], bool(off) and 10 <= off[0] <= 15)
+        n = log.count("Wi-Fi is on but not running; starting it again")
+        check("died: started again soon, and once more 30 s later (%d)" % n, n == 2)
+        check("died: Wi-Fi stays switched on", os.path.exists("/tmp/simdata/enabled"))
+        check("died: no scan left waiting", json.load(open(UI + "/wifi.json"))["busy"] != "scan")
     elif scenario == "rest":
         dis = [round(t, 1) for t, c in fake.log if c == "DISCONNECT"]
         rec = [round(t, 1) for t, c in fake.log if c == "RECONNECT"]
