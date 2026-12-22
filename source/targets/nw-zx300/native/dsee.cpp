@@ -19,6 +19,9 @@ int pthread_attr_setschedparam(void *, const void *);
 int pthread_attr_destroy(void *);
 unsigned int sleep(unsigned int);
 int usleep(unsigned int);
+int pipe2(int *, int);
+int poll(void *, unsigned long, int);
+int ftruncate(int, long);
 int fsync(int);
 long lseek(int, long, int);
 int rename(const char *, const char *);
@@ -39,7 +42,7 @@ const char *kActive = "/tmp/pm-dsee-active";
 // Sony's fatal checks and BT switch changes (max 256 KB)
 const char *kKeep = "/data/sony-peq/runtime/pm-dsee.log";
 const u32 kInstSize = 256 << 10, kScratchSize = 64 << 10, kParamSize = 0xeaa8, kModelSize = 60000;
-const u32 kMaxCh = 2, kMaxLen = 2048, kMaxRatio = 4, kHeader = 0x48, kRecheck = 64;
+const u32 kMaxCh = 2, kMaxLen = 2048, kMaxRatio = 4, kHeader = 0x48;
 
 typedef int (*InitFn)(u32 *, void *, u32, void *, u32);
 typedef int (*SetParamFn)(u32 *, const void *, u32, u32);
@@ -67,7 +70,6 @@ struct Unit {
     bool haveHeader;
     u32 header[kHeader / 4]; // Sony's last parameter header (to switch engines while playing)
                              // words, since an unaligned copy faults on ARM
-    u32 recheck;
     u32 channels, inFs, outFs;
     bool hires;         // hi-res track (started with Ultimate off), never taken over
     float *in[kMaxCh], *out[kMaxCh];
@@ -77,8 +79,11 @@ struct Unit {
 Unit g_units[4];
 dsx::Image g_hal;
 u8 *g_model;
-int g_state;            // 0 not tried, 1 ready, -1 unavailable
+int g_state;            // 0 not tried, 2 loading, 1 ready, -1 unavailable
+int g_want = -1;        // Ultimate's switch as last read (audio thread reads only this)
 int g_logFd = -1;
+const u32 kLogMax = 256 << 10;
+u32 g_logged;           // bytes since the start or the last cut
 
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void say(const char *fmt, ...) {
@@ -92,6 +97,11 @@ void say(const char *fmt, ...) {
     if (n < 0) return;
     if (n > (int)sizeof buf - 2) n = sizeof buf - 2;
     buf[n++] = '\n';
+    // Log is in RAM, so start it over when long
+    if (__atomic_add_fetch(&g_logged, (u32)n, __ATOMIC_RELAXED) > kLogMax) {
+        __atomic_store_n(&g_logged, 0, __ATOMIC_RELAXED);
+        ftruncate(g_logFd, 0);
+    }
     write(g_logFd, buf, n);
 }
 
@@ -134,7 +144,11 @@ char firstChar(const char *path) {
     close(fd);
     return c;
 }
-bool wanted() { return firstChar(kSwitch) == '1'; }
+bool wanted() {
+    bool on = firstChar(kSwitch) == '1';
+    __atomic_store_n(&g_want, on ? 1 : 0, __ATOMIC_RELAXED);
+    return on;
+}
 // bt-effects.txt: "0" off, "1" or no file on
 bool btWanted() { return firstChar(kBtSwitch) != '0'; }
 
@@ -219,11 +233,18 @@ void countFrame(u32 ultimate) {
     __atomic_store_n(&g_latestUltimate, ultimate, __ATOMIC_RELAXED);
     __atomic_store_n(&g_frames, __atomic_load_n(&g_frames, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
 }
+// Wake the watcher (not from the frames, a write is a system call)
+int g_poke[2] = {-1, -1};
+void poke() {
+    int fd = __atomic_load_n(&g_poke[1], __ATOMIC_ACQUIRE);
+    if (fd >= 0) write(fd, "", 1);
+}
 // Request "no DSEE" at once (frames after it win)
 u32 g_noneSeq, g_noneAt;
 void noneNow() {
     __atomic_store_n(&g_noneAt, __atomic_load_n(&g_frames, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_noneSeq, 1, __ATOMIC_RELEASE);
+    poke();
 }
 // Call log ring (a hook claims a slot, fills it, marks it with number + 1)
 enum { kCallInit, kCallSetParam, kCallUpdate, kCallReset, kCallFinalize };
@@ -239,6 +260,7 @@ void logCall(u32 kind, const void *unit, s32 arg, s32 result) {
     c.kind = kind; c.unit = (u32)unit; c.arg = arg; c.result = result;
     c.frames = __atomic_load_n(&g_frames, __ATOMIC_RELAXED);
     __atomic_store_n(&c.seq, i + 1, __ATOMIC_RELEASE);
+    poke();
 }
 u32 g_ringTail, g_callLines, g_callsSkipped;
 void drainCalls() {
@@ -257,7 +279,8 @@ void drainCalls() {
     }
 }
 const char kNone[] = "", kHx[] = "hx\n", kUltimate[] = "ultimate\n";
-const u32 kTick = 100000, kTicks = 10;     // watcher tick in us, ticks per second
+// ms between the watcher's looks: after a call, while DSEE waits for frames, otherwise
+const u32 kQuick = 100, kWaiting = 500, kSlow = 1000, kQuickFor = 3000;
 char g_activeNew[300];  // kActive + ".new", renamed over kActive
 const char *g_shown;    // what kActive says (0 before the first write)
 bool g_activeFailed;    // logged once
@@ -281,13 +304,29 @@ void showDsee(const char *state) {
     say("status bar: %s", n ? (state == kUltimate ? "DSEE Ultimate" : "DSEE HX") : "no DSEE");
 }
 
-// Watcher: status bar state, call log and Bluetooth switch
+u32 msNow() {
+    long ts[2] = {0, 0};
+    clock_gettime(1 /* CLOCK_MONOTONIC */, ts);
+    return (u32)ts[0] * 1000 + (u32)(ts[1] / 1000000);
+}
+bool loadUltimate();
+bool chained();         // Sony set up DSEE for a track
+
+// Watcher: status bar state, call log and the switches
 void *watch(void *) {
     showDsee(kNone);
-    u32 seen = __atomic_load_n(&g_frames, __ATOMIC_RELAXED), second = seen;
+    u32 seen = __atomic_load_n(&g_frames, __ATOMIC_RELAXED), moved = msNow();
     u32 noneSeen = __atomic_load_n(&g_noneSeq, __ATOMIC_ACQUIRE);
-    for (u32 tick = 0;; tick++) {
-        if (tick % kTicks == 0) {
+    u32 checked = msNow() - 1000, called = msNow();
+    for (;;) {
+        u32 t = msNow();
+        bool look = t - checked >= 1000;
+        if (look) {
+            checked = t;
+            // Engine loaded here, not in the audio thread
+            int had = __atomic_load_n(&g_want, __ATOMIC_RELAXED);
+            if ((wanted() ? 1 : 0) != had) called = t;
+            if (__atomic_load_n(&g_want, __ATOMIC_RELAXED) == 1 && chained() && !__atomic_load_n(&g_state, __ATOMIC_ACQUIRE)) loadUltimate();
             void *impl = __atomic_load_n(&g_impl, __ATOMIC_ACQUIRE);
             int want = btWanted() ? 1 : 0;
             if (impl && want != g_btSent) {
@@ -307,18 +346,27 @@ void *watch(void *) {
         }
         if (frames != seen) {
             seen = frames;
+            moved = t;
             showDsee(__atomic_load_n(&g_latestUltimate, __ATOMIC_RELAXED) ? kUltimate : kHx);
+        } else if (t - moved >= 950) {
+            showDsee(kNone);        // a second without frames
         }
-        if (tick % kTicks == kTicks - 1) {
-            if (frames == second) showDsee(kNone);      // a whole second without frames
-            second = frames;
+        if (look) {
             if (g_callsSkipped) say("call: %u more not logged", g_callsSkipped);
             g_callsSkipped = 0;
             g_callLines = 0;
         }
         if (!g_shown) showDsee(kNone);  // first write failed, so again
         drainCalls();
-        usleep(kTick);
+        // Next look, sooner when Sony calls
+        u32 wait = t - called < kQuickFor ? kQuick : g_shown == kNone && chained() ? kWaiting : kSlow;
+        struct { int fd; short events, revents; } p = {g_poke[0], 1 /* POLLIN */, 0};
+        if (poll(&p, 1, (int)wait) > 0) {
+            char drain[64];
+            while (read(g_poke[0], drain, sizeof drain) > 0) {}
+            called = msNow();
+            usleep(20000);              // calls come in bursts
+        }
     }
     return 0;
 }
@@ -327,6 +375,11 @@ u32 g_watching;
 void startWatch() {
     if (__atomic_exchange_n(&g_watching, 1, __ATOMIC_ACQ_REL)) return;
     snprintf(g_activeNew, sizeof g_activeNew, "%s.new", kActive);
+    int fds[2];
+    if (pipe2(fds, 04000 | 02000000) == 0) {   // O_NONBLOCK|O_CLOEXEC
+        g_poke[0] = fds[0];
+        __atomic_store_n(&g_poke[1], fds[1], __ATOMIC_RELEASE);
+    }
     alignas(8) u8 attr[64] = {0};   // pthread_attr_t is 36 bytes on 32-bit glibc
     int prio = 0;
     unsigned long t;
@@ -372,9 +425,7 @@ int passParams1(ParamsFn orig, void *self, const void *str, const char *which) {
     return r < 0 && !g_strInit ? orig(self, str) : r;
 }
 
-bool loadUltimate() {
-    if (g_state) return g_state > 0;
-    g_state = -1;
+bool loadEngine() {
     if (!dsx::load(g_hal, kHal)) { say("cannot load %s", kHal); return false; }
     ultimate.init = (InitFn)dsx::find(g_hal, "EffectInitDPFDSX");
     ultimate.setParam = (SetParamFn)dsx::find(g_hal, "EffectSetParamDPFDSX");
@@ -390,8 +441,19 @@ bool loadUltimate() {
     if (fd >= 0) close(fd);
     if (n != (int)kModelSize) { say("cannot read %s", kModel); return false; }
     say("ZX500 engine loaded (%d imports left unresolved)", g_hal.unresolved);
-    g_state = 1;
     return true;
+}
+// Loaded once, a second caller waits for the first
+bool loadUltimate() {
+    int none = 0;
+    if (__atomic_compare_exchange_n(&g_state, &none, 2, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&g_state, loadEngine() ? 1 : -1, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == 2) usleep(5000);
+    return __atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == 1;
+}
+bool chained() {
+    for (Unit &u : g_units) if (u.haveHeader) return true;
+    return false;
 }
 
 Unit *find(u32 *sonyUnit, bool create) {
@@ -416,7 +478,7 @@ bool allocate(Unit &u) {
 // DSX parameter: 0x48-byte header, then the coefficient table
 bool configure(Unit &u, const u8 *sonyParam, u32 size, u32 update) {
     u.active = false;
-    if (u.hires || size < 0x48 || !wanted() || !loadUltimate() || !allocate(u)) return false;
+    if (u.hires || size < 0x48 || !loadUltimate() || !allocate(u)) return false;
     const s32 *h = (const s32 *)sonyParam;
     u32 ch = h[1], inFs = h[2], outFs = h[3];
     if (ch == 0 || ch > kMaxCh || inFs == 0 || outFs < inFs || outFs > inFs * kMaxRatio) {
@@ -488,8 +550,8 @@ __attribute__((visibility("default"))) int EffectSetParamDSX(u32 *unit, const vo
         u->broken = false;
         u->hires = g_lastHr;            // Sony just asked CheckAudioInfo about this track
         g_lastHr = false;
-        u->recheck = kRecheck;
-        if (!configure(*u, (const u8 *)param, size, update) && g_state > 0 && wanted()) u->broken = true;
+        if (!wanted()) u->active = false;
+        else if (!configure(*u, (const u8 *)param, size, update) && g_state > 0) u->broken = true;
     }
     return r;
 }
@@ -497,10 +559,10 @@ __attribute__((visibility("default"))) int EffectSetParamDSX(u32 *unit, const vo
 __attribute__((visibility("default"))) int EffectExecuteDSX(u32 *unit, void *frame) {
     if (!bindSony()) return 2;
     Unit *u = find(unit, false);
-    if (u && u->haveHeader && --u->recheck == 0) {
-        u->recheck = kRecheck;
-        bool want = wanted();
-        if (want && !u->active && !u->broken) {
+    if (u && u->haveHeader) {
+        // Watcher reads the switch and loads the engine
+        bool want = __atomic_load_n(&g_want, __ATOMIC_RELAXED) == 1;
+        if (want && !u->active && !u->broken && __atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == 1) {
             if (!configure(*u, (const u8 *)u->header, kHeader, 1)) u->broken = true;
         } else if (!want && u->active) {
             u->active = false;
@@ -546,7 +608,8 @@ __attribute__((visibility("default"))) int EffectResetDSX(u32 *unit) {
 __attribute__((visibility("default"))) int EffectFinalizeDSX(u32 *unit) {
     if (!bindSony()) return 2;
     Unit *u = find(unit, false);
-    if (u) u->active = false;
+    // Slot free again (its buffers stay)
+    if (u) { u->active = false; u->haveHeader = false; u->unit[0] = 0; u->sonyUnit = 0; }
     int r = sony.finalize(unit);
     logCall(kCallFinalize, unit, 0, r);
     noneNow();          // DSEE left the chain

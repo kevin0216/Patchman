@@ -29,6 +29,7 @@ const int O_RDWR = 02;
 const int kModeLevel = 0;            // mode_t: 0 level, 1 spectrum
 const int kModeSpectrum = 1;
 const float kRate = 20.0f;           // a peak per 50 ms
+const int kLevelMs = 50, kSpectrumMs = 25;   // shortest time between two writes
 // Sony player's spectrum settings
 const float kSpectrumRate = 30.0f;
 const unsigned kSpectrumSamples = 2048;
@@ -184,8 +185,16 @@ int run(const char *dir) {
     log("ready");
     int64_t lastWrite = 0;
     for (;;) {
+        // Nothing to measure: until a command; otherwise until the next write or check
+        int wait = -1;
+        if (g_mode) {
+            bool ready = g_mode == 2 ? g_bandNew : g_peak[0] >= 0;
+            int64_t left = lastWrite + (g_mode == 2 ? kSpectrumMs : kLevelMs) - nowMs();
+            wait = !ready ? 500 : left > 0 ? (int)left : 0;
+        }
+        if (g_wake[0] < 0) wait = 50;       // no wake pipe
         pollfd_t p[2] = {{cmd, POLLIN, 0}, {g_wake[0], POLLIN, 0}};
-        poll(p, 2, 50);
+        poll(p, 2, wait);
         if (p[1].revents) { drainWake(); pump(); }
         if (p[0].revents) {
             char line[64];
@@ -208,13 +217,13 @@ int run(const char *dir) {
         if (!g_mode) continue;
         int64_t now = nowMs();
         // Spectrum as the analyzer sends it (30 a second)
-        if (g_mode == 2 && g_bandNew && now - lastWrite >= 25) {
+        if (g_mode == 2 && g_bandNew && now - lastWrite >= kSpectrumMs) {
             writeSpectrum();
             g_writing = true;
             lastWrite = now;
         }
         // Levels, at most every 50 ms
-        if (g_mode == 1 && g_peak[0] >= 0 && now - lastWrite >= 50) {
+        if (g_mode == 1 && g_peak[0] >= 0 && now - lastWrite >= kLevelMs) {
             writeLevels(tenths(g_peak[0]), tenths(g_peak[1]));
             g_peak[0] = g_peak[1] = -1;
             g_writing = true;
