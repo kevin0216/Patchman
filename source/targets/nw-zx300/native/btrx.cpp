@@ -3,6 +3,8 @@
 #include "pstapp.h"
 
 extern "C" {
+int mkdir(const char *, unsigned);
+int chmod(const char *, unsigned);
 // libBtPlayerService.so client (member functions take `this` first)
 void *_ZN3pst8services28BtPlayerServiceClientFactory14CreateInstanceEv(void *factory);
 int _ZN3pst8services21BtPlayerServiceClient11AddListenerEPNS0_16IBtPlayerService16IServiceListenerERKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE(void *client, void *listener, const void *name);
@@ -22,10 +24,10 @@ using namespace pm;
 // ================================================================================================= //
 //   Constants
 
-const char *const kDir = "/data/sony-peq/runtime";
-const char *const kState = "/data/sony-peq/runtime/btrx.json";
+const char *const kDir = "/tmp/patchman-btrx";
+const char *const kState = "/tmp/patchman-btrx/btrx.json";
 const char *const kCommandPrefix = "btrx-cmd";
-const char *const kLock = "/data/sony-peq/runtime/btrx.lock";
+const char *const kLock = "/tmp/patchman-btrx/btrx.lock";
 
 // AVRCP pass-through operation IDs (as libBtCompIf.so maps AvrcpButton)
 const uint8_t OP_VOL_UP = 0x41, OP_VOL_DOWN = 0x42, OP_PLAY = 0x44, OP_PAUSE = 0x46, OP_REWIND = 0x48, OP_FAST_FORWARD = 0x49,
@@ -51,7 +53,8 @@ struct State {
 
 uint32_t g_lock[8];             // pthread_mutex_t (24 bytes), zero = initializer
 State g_state;
-uint32_t g_written = 0xffffffff; // checksum of the last state written
+uint32_t g_written = 0xffffffff; // checksum of the last state written (as the phone gave it)
+int64_t g_writtenAt = 0;
 volatile int g_wantMedia = 0, g_wantStatus = 0;
 bool g_probe = false;
 void *g_client = nullptr;
@@ -92,29 +95,40 @@ void note(const char *fmt, ...) {
 // ================================================================================================= //
 //   JSON state file
 
-void writeState(bool force) {
+// at: when `pos` was right, wall clock ms (the panel may read it much later)
+int stateText(char *body, int size, const State &s, uint32_t pos, int64_t now, int64_t at) {
+    int n = snprintf(body, size,
+                     "{\"version\":1,\"at\":%lld,\"avrcp\":%d,\"avsnk\":%d,\"play\":%d,\"length\":%u,\"position\":%u,"
+                     "\"volume\":%d,\"absVolume\":%s,\"track\":%u,\"seeking\":%s,\"seekRefused\":%s,\"title\":",
+                     (long long)at, s.avrcp, s.avsnk, s.play, s.length, pos, s.volume, s.absVolume ? "true" : "false", s.track,
+                     g_seek.active ? "true" : "false", now < g_seekRefusedUntil ? "true" : "false");
+    n += jsonString(body + n, size - n, s.title);
+    n += snprintf(body + n, size - n, ",\"artist\":");
+    n += jsonString(body + n, size - n, s.artist);
+    n += snprintf(body + n, size - n, ",\"album\":");
+    n += jsonString(body + n, size - n, s.album);
+    return n + snprintf(body + n, size - n, "}\n");
+}
+
+// Written when something changed, or once a second while the panel shows a playing song
+void writeState(bool force, bool watching) {
     char body[1400];
     pthread_mutex_lock(g_lock);
     State s = g_state;
     pthread_mutex_unlock(g_lock);
     int64_t now = nowMs();
-    uint32_t pos = s.position;
-    if (s.play == 1 && s.positionAt) pos += (uint32_t)(now - s.positionAt); // phone does not push position
-    int n = snprintf(body, sizeof body,
-                     "{\"version\":1,\"avrcp\":%d,\"avsnk\":%d,\"play\":%d,\"length\":%u,\"position\":%u,"
-                     "\"volume\":%d,\"absVolume\":%s,\"track\":%u,\"seeking\":%s,\"seekRefused\":%s,\"title\":",
-                     s.avrcp, s.avsnk, s.play, s.length, pos, s.volume, s.absVolume ? "true" : "false", s.track,
-                     g_seek.active ? "true" : "false", now < g_seekRefusedUntil ? "true" : "false");
-    n += jsonString(body + n, sizeof body - n, s.title);
-    n += snprintf(body + n, sizeof body - n, ",\"artist\":");
-    n += jsonString(body + n, sizeof body - n, s.artist);
-    n += snprintf(body + n, sizeof body - n, ",\"album\":");
-    n += jsonString(body + n, sizeof body - n, s.album);
-    n += snprintf(body + n, sizeof body - n, "}\n");
+    // Running position left out, or each write (seen by inotify) makes the next
+    int n = stateText(body, sizeof body, s, s.position, now, 0);
     uint32_t sum = 2166136261u;
     for (int i = 0; i < n; i++) sum = (sum ^ (uint8_t)body[i]) * 16777619u;
-    if (!force && sum == g_written) return;
+    if (!force && sum == g_written && !(watching && now - g_writtenAt >= 1000)) return;
     g_written = sum;
+    g_writtenAt = now;
+    struct { long tv_sec, tv_nsec; } wall = {0, 0};
+    clock_gettime(0 /* CLOCK_REALTIME */, &wall);
+    // phone does not push position
+    uint32_t pos = s.position + (s.play == 1 && s.positionAt ? (uint32_t)(now - s.positionAt) : 0);
+    n = stateText(body, sizeof body, s, pos, now, (int64_t)wall.tv_sec * 1000 + wall.tv_nsec / 1000000);
     writeAtomic(kState, body, n);
 }
 
@@ -354,10 +368,19 @@ void readCommand(const char *name) {
 
 int run(int argc, char **argv) {
     g_probe = argc > 1 && !strcmp(argv[1], "--probe");
+    mkdir(kDir, 0775);
+    chmod(kDir, 0775);                  // whatever the umask
     // One bridge only (the launcher starts one on every player start)
     if (!g_probe) {
         int lock = open(kLock, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
         if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) < 0) { note("already running"); return 0; }
+        // Older versions kept them on the flash
+        const char *const old[] = {"btrx.json", "btrx.json.tmp", "btrx.lock"};
+        for (const char *name : old) {
+            char path[64];
+            snprintf(path, sizeof path, "/data/sony-peq/runtime/%s", name);
+            unlink(path);
+        }
     }
     memset(&g_state, 0, sizeof g_state);
     g_state.volume = -1;
@@ -405,7 +428,7 @@ int run(int argc, char **argv) {
             }
             stepSeek();
         }
-        writeState(true);
+        writeState(true, false);
         note("probe finished; state in %s", kState);
         // Exit without static destructors (tearing Sony's framework down aborts)
         _exit(0);
@@ -413,7 +436,7 @@ int run(int argc, char **argv) {
 
     int in = inotify_init1(O_NONBLOCK | O_CLOEXEC);
     if (in >= 0) inotify_add_watch(in, kDir, IN_CLOSE_WRITE | IN_MOVED_TO);
-    writeState(true);
+    writeState(true, false);
     int64_t nextStatus = 0;
     for (;;) {
         pthread_mutex_lock(g_lock);
@@ -452,7 +475,7 @@ int run(int argc, char **argv) {
             requestStatus();
             nextStatus = now + 1000;
         }
-        writeState(false);
+        writeState(false, watching);
     }
 }
 

@@ -14,13 +14,13 @@ Item {
     property Item mainImage: null
     property Item deviceLabel: null
     property Item mainButton: null
-    property string stateUrl: "file:///data/sony-peq/runtime/btrx.json"
-    property string commandUrl: "file:///data/sony-peq/runtime/btrx-cmd"
+    property string stateUrl: "file:///tmp/patchman-btrx/btrx.json"
+    property string commandUrl: "file:///tmp/patchman-btrx/btrx-cmd"
     property string fontFamily: typeof viewstyle !== "undefined" ? viewstyle.font_family : ""
     property var info: ({})
     property double readAt: 0
     property double lastWatch: 0
-    property bool reading: false
+    property bool screenLit: typeof pmPower === "undefined" || !pmPower || !pmPower.item || pmPower.item.lit !== false
     property int pendingPlay: -1            // optimistic play state after a tap
     property double now: Date.now()
     readonly property bool connected: screen !== null && screen.state_type === 3
@@ -154,20 +154,20 @@ Item {
     function applyState(obj) {
         if (!obj || obj.version !== 1) return
         if (info.track !== obj.track || info.play !== obj.play) pendingPlay = -1
+        // Position from when it was written to now
+        var late = obj.play === 1 && obj.at > 0 ? Date.now() - obj.at : 0
+        if (late > 0) obj.position = (Number(obj.position) || 0) + late
         info = obj
         readAt = Date.now()
         now = readAt
     }
     property var stateReader: null
     function readState() {
-        if (reading) return
-        reading = true
-        // Qt 5.3 keeps every failed file:// request, so reuse one
+        // Qt 5.3 keeps every failed file:// request, so reuse one (a missing file may never answer)
         var xhr = stateReader || new XMLHttpRequest()
         stateReader = xhr
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
-            panel.reading = false
             try { panel.applyState(JSON.parse(xhr.responseText)) } catch (error) {}
         }
         xhr.open("GET", stateUrl + "?r=" + Date.now())
@@ -206,12 +206,15 @@ Item {
         interval: 1000
         repeat: true
         triggeredOnStart: true
-        running: panel.connected
+        running: panel.connected && panel.visible && panel.screenLit
         onTriggered: {
-            panel.now = Date.now()
+            var t = Date.now()
+            // If it stood still (screen off), then the last reading isn't old yet
+            if (panel.readAt > 0 && t - panel.now > 3000) panel.readAt += t - panel.now
+            panel.now = t
             panel.readState()
             // Ask the bridge to poll the play position while shown
-            if (panel.now - panel.lastWatch > 5000) {
+            if (panel.bridgeAlive && panel.now - panel.lastWatch > 5000) {
                 panel.lastWatch = panel.now
                 panel.send("watch")
             }

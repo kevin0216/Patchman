@@ -117,6 +117,13 @@ Rectangle {
             p.applyState(state({avrcp: 1}))
             verify(!p.shown)
         }
+        // File written a while ago: position from then to now
+        function test_position_from_an_older_file() {
+            p.applyState(state({ play: 1, position: 10000, length: 200000, at: Date.now() - 30000 }))
+            verify(Math.abs(p.position - 40000) < 500, p.position)
+            p.applyState(state({ play: 2, position: 10000, length: 200000, at: Date.now() - 30000 }))
+            compare(p.position, 10000)
+        }
         // Halves the screen when linked
         function test_halves_when_linked() {
             p.applyState(state({}))
