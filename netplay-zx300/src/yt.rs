@@ -1021,7 +1021,7 @@ impl Client {
         if let (true, Some(s)) = (signed, &session) {
             self.keep_cookies(s, &resp);
         }
-        let v: Value = serde_json::from_reader(resp.into_reader()).map_err(|e| format!("{endpoint}: {e}"))?;
+        let v: Value = serde_json::from_reader(std::io::BufReader::new(resp.into_reader())).map_err(|e| format!("{endpoint}: {e}"))?;
         if signed {
             self.learn_ids(&v);
         }
@@ -1041,12 +1041,30 @@ impl Client {
         let mut guard = self.session.lock().unwrap();
         let Some(s) = guard.as_mut().filter(|s| s.same_account(used)) else { return vec![] };
         let names = s.renew(&set);
+        drop(guard);
         if !names.is_empty() {
-            if let Err(e) = s.save() {
-                eprintln!("[netplayd] renew: the session could not be saved: {e}");
-            }
+            self.save_session();
         }
         names
+    }
+
+    /// save the session without holding its lock (the flash takes a moment)
+    fn save_session(&self) {
+        loop {
+            let Some(s) = self.session.lock().unwrap().clone() else {
+                // Signed out meanwhile
+                auth::Session::clear();
+                return;
+            };
+            if let Err(e) = s.save() {
+                eprintln!("[netplayd] renew: the session could not be saved: {e}");
+                return;
+            }
+            // If changed meanwhile, then save the newer one
+            if self.session.lock().unwrap().as_ref().map(|n| n.header()) == Some(s.header()) {
+                return;
+            }
+        }
     }
 
     /// renew the sign-in like YouTube's pages (renew.rs)
@@ -1388,7 +1406,7 @@ impl Client {
             let resp: Value = match req.send_string(&player_body(client, video, sts).to_string()) {
                 Ok(r) => {
                     self.keep_cookies(&session, &r);
-                    serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}"))?
+                    serde_json::from_reader(std::io::BufReader::new(r.into_reader())).map_err(|e| format!("player: {e}"))?
                 }
                 Err(e) => { why = format!("player: {e}"); continue; }
             };
@@ -1439,7 +1457,7 @@ impl Client {
             .map_err(|e| e.to_string())
             .and_then(|r| {
                 self.keep_cookies(session, &r);
-                serde_json::from_reader(r.into_reader()).map_err(|e| e.to_string())
+                serde_json::from_reader(std::io::BufReader::new(r.into_reader())).map_err(|e| e.to_string())
             }) {
             Ok(v) => v,
             Err(e) => {
@@ -1553,7 +1571,7 @@ impl Client {
             .set("X-YouTube-Client-Version", "1.02")
             .send_string(&body.to_string())
             .map_err(|e| format!("player: {e}"))
-            .and_then(|r| serde_json::from_reader(r.into_reader()).map_err(|e| format!("player: {e}")))?;
+            .and_then(|r| serde_json::from_reader(std::io::BufReader::new(r.into_reader())).map_err(|e| format!("player: {e}")))?;
         stream_from_vision(&resp)
     }
 }

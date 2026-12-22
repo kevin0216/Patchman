@@ -58,7 +58,7 @@ fn backlight_path() -> String {
 }
 
 /// Sony's backlight is on (no such file: on)
-fn screen_on() -> bool {
+pub fn screen_on() -> bool {
     match std::fs::read_to_string(backlight_path()) {
         Ok(s) => s.trim().parse::<u32>().map_or(true, |b| b > 0),
         Err(_) => true,

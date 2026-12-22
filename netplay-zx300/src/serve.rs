@@ -203,7 +203,7 @@ fn fetch_art(art: &Arc<Art>, urls: Vec<String>, budget: Duration) -> HashMap<Str
     m
 }
 
-type Pages = Mutex<HashMap<String, (String, yt::Page)>>;
+type Pages = Mutex<PageStore>;
 
 ///////////
 // Pages //
@@ -227,12 +227,40 @@ fn mark_rows(v: &mut Value, local: Option<&HashMap<String, String>>, lib: &libra
 
 /// keep a page for its rows (play, queue-add, fav) under its id
 fn remember(pages: &Pages, id: &str, what: String, page: yt::Page) {
-    let mut p = pages.lock().unwrap();
-    if p.len() > 24 {
-        let k = p.keys().next().cloned().unwrap_or_default();
-        p.remove(&k);
+    pages.lock().unwrap().insert(id, what, page);
+}
+
+/// pages whose rows can still be tapped, last used at the end
+#[derive(Default)]
+struct PageStore {
+    v: Vec<(String, (String, yt::Page))>,
+}
+
+const PAGES_MAX: usize = 25;
+/// newest Home versions stay (Home is under every other page)
+const HOMES_KEPT: usize = 3;
+
+impl PageStore {
+    fn insert(&mut self, id: &str, what: String, page: yt::Page) {
+        self.v.retain(|(k, _)| k != id);
+        self.v.push((id.to_string(), (what, page)));
+        while self.v.len() > PAGES_MAX {
+            let is_home = |e: &(String, (String, yt::Page))| e.1 .0.starts_with("home:");
+            let mut spare = self.v.iter().filter(|e| is_home(e)).count().saturating_sub(HOMES_KEPT);
+            let oldest = self.v.iter().position(|e| !is_home(e) || { let s = spare > 0; spare = spare.saturating_sub(1); s });
+            self.v.remove(oldest.unwrap_or(0));
+        }
     }
-    p.insert(id.to_string(), (what, page));
+
+    fn get(&mut self, id: &str) -> Option<&(String, yt::Page)> {
+        let Some(i) = self.v.iter().position(|(k, _)| k == id) else {
+            log("a row of a page no longer kept");
+            return None;
+        };
+        let e = self.v.remove(i);
+        self.v.push(e);
+        self.v.last().map(|e| &e.1)
+    }
 }
 
 /// write page-ID.json as the QML reads it and keep it for its rows
@@ -546,7 +574,7 @@ struct Daemon {
     yt: Arc<yt::Client>,
     art: Arc<Art>,
     dlna: dlna::Dlna,
-    pages: Arc<Mutex<HashMap<String, (String, yt::Page)>>>, // id -> (what was asked, page)
+    pages: Arc<Pages>, // id -> (what was asked, page)
     now_art: Arc<Mutex<(String, String)>>,                   // remote -> local
     pair: Mutex<Option<Arc<pair::Pairing>>>,
     pair_err: Mutex<String>,
@@ -702,7 +730,7 @@ impl Daemon {
             }
             "play" => {
                 // play PAGE SECTION ITEM: album plays on, a song as its radio
-                let pages = self.pages.lock().unwrap();
+                let mut pages = self.pages.lock().unwrap();
                 let Some((what, page)) = pages.get(a(1)) else { return };
                 let (si, ii) = (a(2).parse::<usize>().unwrap_or(0), a(3).parse::<usize>().unwrap_or(0));
                 let Some(sec) = page.sections.get(si) else { return };
@@ -914,7 +942,7 @@ impl Daemon {
             }
             // Row options (MusicPanel): favourite, play next, add to queue
             "fav" => {
-                let pages = self.pages.lock().unwrap();
+                let mut pages = self.pages.lock().unwrap();
                 let Some((_, page)) = pages.get(a(1)) else { return };
                 let (si, ii) = (a(2).parse::<usize>().unwrap_or(0), a(3).parse::<usize>().unwrap_or(0));
                 let Some(row) = page.sections.get(si).and_then(|s| s.items.get(ii)) else { return };
@@ -932,7 +960,7 @@ impl Daemon {
                 }
             }
             "queue-add" => {
-                let pages = self.pages.lock().unwrap();
+                let mut pages = self.pages.lock().unwrap();
                 let Some((what, page)) = pages.get(a(1)).cloned() else { return };
                 drop(pages);
                 let (si, ii) = (a(2).parse::<usize>().unwrap_or(0), a(3).parse::<usize>().unwrap_or(0));
@@ -1192,11 +1220,95 @@ fn run_id() -> &'static str {
     RUN.get_or_init(|| format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), std::process::id()))
 }
 
+/// asked of the kernel at most once a second
 fn own_ip_up() -> bool {
+    static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut g = LAST.lock().unwrap();
+    match *g {
+        Some((at, up)) if at.elapsed() < Duration::from_secs(1) => up,
+        _ => {
+            let up = has_own_ip();
+            *g = Some((Instant::now(), up));
+            up
+        }
+    }
+}
+
+fn has_own_ip() -> bool {
     std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|s| { s.connect("8.8.8.8:53")?; s.local_addr() })
         .map(|a| !a.ip().is_loopback() && !a.ip().is_unspecified())
         .unwrap_or(false)
+}
+
+/// command files: cmd.N, app-N, lrc.N
+fn is_command(n: &[u8]) -> bool {
+    n.len() == 5 && (n.starts_with(b"cmd.") || n.starts_with(b"app-") || n.starts_with(b"lrc.")) && n[4].is_ascii_digit()
+}
+
+/// longest wait before the state is looked at again
+fn round_wait(st: &str, quick: bool, lit: bool) -> Duration {
+    Duration::from_millis(match st {
+        "loading" => 200,
+        _ if quick => 200,
+        "playing" if lit => 200,
+        "playing" | "paused" => 1000,
+        _ => 3000,
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+const IN_Q_OVERFLOW: u32 = 0x4000;
+
+/// whether inotify's events name a command (or some were lost)
+#[cfg(any(target_os = "linux", test))]
+fn names_command(buf: &[u8]) -> bool {
+    // wd, mask, cookie, len, then the name padded with NULs
+    let int = |i: usize| u32::from_ne_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
+    let mut at = 0;
+    while at + 16 <= buf.len() {
+        let (mask, len) = (int(at + 4), int(at + 12) as usize);
+        if mask & IN_Q_OVERFLOW != 0 {
+            return true;
+        }
+        let name = &buf[at + 16..(at + 16 + len).min(buf.len())];
+        if is_command(name.split(|b| *b == 0).next().unwrap_or(b"")) {
+            return true;
+        }
+        at += 16 + len;
+    }
+    false
+}
+
+/// wait for a command file, the folder's other files don't count
+fn wait_command(ino: i32, wait: Duration) {
+    let t = Instant::now();
+    loop {
+        let left = wait.saturating_sub(t.elapsed());
+        let mut p = libc::pollfd { fd: ino, events: libc::POLLIN, revents: 0 };
+        unsafe { libc::poll(&mut p, 1, left.as_millis() as i32) };
+        if p.revents & libc::POLLIN == 0 {
+            if t.elapsed() >= wait || p.revents != 0 {
+                return;
+            }
+            continue;   // a signal, or less than a millisecond left
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut found = false;
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = unsafe { libc::read(ino, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+                if n <= 0 {
+                    break;
+                }
+                found |= names_command(&buf[..n as usize]);
+            }
+            if found {
+                return;
+            }
+        }
+    }
 }
 
 pub fn run() {
@@ -1266,7 +1378,7 @@ pub fn run() {
             }
         }).ok();
     }
-    let d = Daemon { tx, sh, yt, art, dlna: dl, pages: Arc::new(Mutex::new(HashMap::new())), now_art: Arc::new(Mutex::new((String::new(), String::new()))), pair: Mutex::new(None), pair_err: Mutex::new(String::new()), lib: Arc::new(library::Library::load()), seek_to: Mutex::new(None), lyrics: Default::default() };
+    let d = Daemon { tx, sh, yt, art, dlna: dl, pages: Default::default(), now_art: Arc::new(Mutex::new((String::new(), String::new()))), pair: Mutex::new(None), pair_err: Mutex::new(String::new()), lib: Arc::new(library::Library::load()), seek_to: Mutex::new(None), lyrics: Default::default() };
     if conf.get("autoplay").map(String::as_str) == Some("off") {
         d.sh.autoplay.store(false, Ordering::SeqCst);
     }
@@ -1322,16 +1434,11 @@ pub fn run() {
     // Side buttons: network player's while owner (State::keys_net)
     let mut keys_told: Option<(bool, Instant)> = None;
     let mut net_seen = crate::net::epoch();
+    let mut commanded: Option<Instant> = None;
     loop {
-        let mut p = libc::pollfd { fd: ino, events: libc::POLLIN, revents: 0 };
-        let playing = matches!(d.sh.state.lock().unwrap().st.as_str(), "playing" | "paused" | "loading");
-        // While playing, paused or loading, a state change shows within 0.2 s
-        let wait = if playing { 200 } else { 3000 };
-        unsafe { libc::poll(&mut p, 1, wait) };
-        if p.revents & libc::POLLIN != 0 {
-            let mut buf = [0u8; 4096];
-            while unsafe { libc::read(ino, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) } > 0 {}
-        }
+        let st = d.sh.state.lock().unwrap().st.clone();
+        let quick = commanded.map_or(false, |t| t.elapsed() < Duration::from_secs(3));
+        wait_command(ino, round_wait(&st, quick, crate::spectrum::screen_on()));
         if pruned.elapsed() >= Duration::from_secs(60) {
             pruned = Instant::now();
             prune_pages(ui, Duration::from_secs(300));
@@ -1350,12 +1457,14 @@ pub fn run() {
             .flatten()
             .filter(|e| {
                 let n = e.file_name();
-                let n = n.to_string_lossy();
-                n.len() == 5 && (n.starts_with("cmd.") || n.starts_with("app-") || n.starts_with("lrc.")) && n.as_bytes()[4].is_ascii_digit()
+                is_command(n.to_string_lossy().as_bytes())
             })
             .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
             .collect();
         cmds.sort();
+        if !cmds.is_empty() {
+            commanded = Some(Instant::now());
+        }
         for (when, path) in cmds {
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             // Command ends with a newline, a half-written one waits
@@ -1423,6 +1532,50 @@ pub fn run() {
 ///////////
 // Tests //
 ///////////
+
+/// rounds of the serve loop, pages kept for their rows
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    fn event(mask: u32, name: &[u8]) -> Vec<u8> {
+        let len = if name.is_empty() { 0 } else { (name.len() / 16 + 1) * 16 };
+        let mut b = vec![];
+        for x in [1, mask, 0, len as u32] { b.extend_from_slice(&u32::to_ne_bytes(x)); }
+        b.extend_from_slice(name);
+        b.resize(16 + len, 0);
+        b
+    }
+
+    #[test]
+    fn only_commands_wake_it() {
+        let own = [event(8, b"level"), event(0x80, b"state.json"), event(8, b"cmd.tmp")].concat();
+        assert!(!names_command(&own) && !names_command(b""));
+        assert!(names_command(&[own.clone(), event(0x80, b"cmd.3")].concat()));
+        assert!(names_command(&event(0x80, b"app-0")) && names_command(&event(8, b"lrc.7")));
+        assert!(names_command(&event(IN_Q_OVERFLOW, b"")), "events lost: look");
+    }
+
+    #[test]
+    fn slower_in_the_dark_and_while_paused() {
+        let ms = |st: &str, quick, lit| round_wait(st, quick, lit).as_millis();
+        assert_eq!([ms("playing", false, true), ms("playing", false, false), ms("paused", false, true), ms("stopped", false, true)], [200, 1000, 1000, 3000]);
+        assert_eq!([ms("loading", false, false), ms("stopped", true, true), ms("paused", true, false)], [200, 200, 200]);
+    }
+
+    #[test]
+    fn home_and_the_last_used_pages_stay() {
+        let mut p = PageStore::default();
+        for i in 0..5 { p.insert(&format!("h{i}"), "home:".into(), yt::Page::default()); }
+        for i in 0..60 {
+            p.insert(&format!("b{i}"), "browse:x".into(), yt::Page::default());
+            assert!(p.get("b0").is_some(), "used all the time");
+        }
+        assert_eq!(p.v.len(), PAGES_MAX);
+        assert!(p.get("h4").is_some() && p.get("h2").is_some() && p.get("h1").is_none());
+        assert!(p.get("b59").is_some() && p.get("b1").is_none());
+    }
+}
 
 /// side buttons owner told to the hook on change, then every 2 s
 #[cfg(test)]
@@ -1580,7 +1733,7 @@ mod home_tests {
     fn kept_home_at_once_then_the_first_screen_then_all() {
         let _one = homecache::test_file();
         test_ui();
-        let (lib, pages) = (library::Library::load(), Mutex::new(HashMap::new()));
+        let (lib, pages) = (library::Library::load(), Pages::default());
         let key = homecache::key("en", "");
         // Nothing kept, nothing at once
         assert!(kept_home(&key, "p1x1", &lib, &pages).is_none());
@@ -1597,7 +1750,7 @@ mod home_tests {
         assert_eq!(v["kind"], "home");
         assert!(v["sections"][0]["items"][0]["art"].as_str().unwrap().starts_with("file://"));
         assert_eq!(v["sections"][0]["items"][11]["art"], "");
-        assert!(pages.lock().unwrap().contains_key("p1x1"), "its rows play");
+        assert!(pages.lock().unwrap().get("p1x1").is_some(), "its rows play");
         // Last version (all artwork), kept for the next first open
         for i in 0..12 {
             have_art(i);
