@@ -1213,6 +1213,8 @@ pub fn run() {
     if fd < 0 || unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return;
     }
+    // What an earlier daemon held when it crashed
+    crate::output::after_crash();
     // Keep the player's priority (0), clear leftover solver scripts
     for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with("netplay-jsc-") {

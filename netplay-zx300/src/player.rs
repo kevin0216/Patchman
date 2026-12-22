@@ -381,7 +381,7 @@ pub fn spawn_with(yt: Arc<yt::Client>, rx: Receiver<Cmd>, tx: Sender<Cmd>, cache
         .name("player".into())
         .stack_size(1024 * 1024)
         .spawn(move || Engine { yt, sh: s2, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx: 0, fails: 0, yt_blocked_until: None, web_stream: false, mem_waits: 0,
-                                ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }.run())
+                                ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false, loading: None }.run())
         .expect("player thread");
     sh
 }
@@ -416,6 +416,8 @@ struct Engine {
     net_waits: u32,
     /// paused seek didn't land, read on only after a seek there
     lost_pos: bool,
+    /// awake while a song loads (its output holds its own once open)
+    loading: Option<crate::output::WakeLock>,
 }
 
 /// bot check or refused stream: stop, never work around it
@@ -704,6 +706,7 @@ impl Engine {
             }
             self.idx = i;
             let flow = self.play_one(i);
+            self.loading = None;
             // Up next may have moved the current song meanwhile
             i = self.idx;
             // Skip drops what the output still holds of the last song
@@ -795,8 +798,7 @@ impl Engine {
             Some(x) => x,
             None => return Flow::Ended,
         };
-        // Awake while loading (output holds its own wake lock once open)
-        let mut loading = Some(crate::output::WakeLock::take("netplayd-load"));
+        self.loading = Some(crate::output::WakeLock::take("netplayd-load"));
         // Same song again from where it was (Flow::Reopen)
         let resume = self.resume_at.take();
         if let Some(p) = resume {
@@ -975,7 +977,7 @@ impl Engine {
         let mut want_pos: Option<f64> = resume.filter(|t| *t > 0.5);
         let mut start_at = want_pos.unwrap_or(0.0);
         if self.sh.away.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            loading = None;
+            self.loading = None;
             match self.paused(start_at, Some(&mut tr)) {
                 Some(f) => return f,
                 None => {
@@ -990,15 +992,17 @@ impl Engine {
                 o.finish();   // last song's tail first, at its own rate
             }
             self.set(|s| s.want += 1);
-            match Output::open(rate, Duration::from_secs(6), &|| true) {
+            let opened = Output::open(rate, Duration::from_secs(6), &|| !self.rx.waiting());
+            match opened {
                 Ok(o) => { let dev = o.device.clone(); self.out = Some(o); self.set(|s| s.out = dev); }
+                Err(e) if e == crate::http::INTERRUPTED => return self.loading_interrupted(i, start_at),
                 Err(e) => {
                     self.set(|s| { s.st = "error".into(); s.msg = e; });
                     return Flow::Stop;
                 }
             }
         }
-        drop(loading);
+        self.loading = None;
         self.set(|s| s.playing());   // and the player that played last
         self.end_early();            // last song, ask for what follows now
         let mut base = start_at; // seconds at the last seek
@@ -1026,8 +1030,10 @@ impl Engine {
                                     if std::mem::take(&mut self.lost_pos) || want_pos.is_some() { want_pos = Some(p); }
                                     if self.out.is_none() {
                                         self.set(|s| s.want += 1);
-                                        match Output::open(rate, Duration::from_secs(6), &|| true) {
+                                        let opened = Output::open(rate, Duration::from_secs(6), &|| !self.rx.waiting());
+                                        match opened {
                                             Ok(o) => { let dev = o.device.clone(); self.out = Some(o); self.set(|s| s.out = dev); }
+                                            Err(e) if e == crate::http::INTERRUPTED => return self.loading_interrupted(i, p),
                                             Err(e) => { self.set(|s| { s.st = "error".into(); s.msg = e; }); return Flow::Stop; }
                                         }
                                     }
@@ -1099,7 +1105,11 @@ impl Engine {
                         // If aplay went away, then open the output again once
                         eprintln!("[netplayd] {e}; opening the output again");
                         self.out = None;
-                        match Output::open(rate, Duration::from_secs(3), &|| true) {
+                        let opened = Output::open(rate, Duration::from_secs(3), &|| !self.rx.waiting());
+                        match opened {
+                            Err(e) if e == crate::http::INTERRUPTED => {
+                                return self.loading_interrupted(i, base + frames as f64 / tr.rate as f64);
+                            }
                             Ok(mut o) => { let _ = o.write(&pcm); let dev = o.device.clone(); self.out = Some(o); self.set(|s| s.out = dev); }
                             Err(_) => {
                                 self.set(|s| { s.st = "error".into(); s.msg = e; });
@@ -1356,6 +1366,7 @@ impl Engine {
         // State first (page shows the pause at once), then the device goes
         self.set(|s| { s.st = "paused".into(); s.pos = pos; });
         self.out = None;
+        self.loading = None;    // may sleep now
         let since = Instant::now();
         loop {
             match self.rx.recv_timeout(Duration::from_secs(1)) {
@@ -1909,7 +1920,7 @@ mod autoplay_tests {
             autoplay: std::sync::atomic::AtomicBool::new(true), repeat: Default::default(), unshuffled: Mutex::new(None), away: Default::default(),
             cache: Arc::new(crate::cache::AudioCache::new(dir.join("c"), Some(dir.join("no-mount")))) });
         Engine { yt: Arc::new(yt::Client::new()), sh, rx: Cmds::new(rx), tx, out: None, vol: 100, mute: false, radio: false, idx, fails: 0, yt_blocked_until: None, web_stream: false, mem_waits: 0,
-                 ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false }
+                 ended_after: String::new(), resume_at: None, net_waits: 0, lost_pos: false, loading: None }
     }
 
     fn song(v: &str, auto: bool) -> QItem {

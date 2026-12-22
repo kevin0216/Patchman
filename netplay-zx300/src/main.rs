@@ -33,8 +33,10 @@ fn supervise() {
     loop {
         starts.retain(|t| t.elapsed() < std::time::Duration::from_secs(600));
         if starts.len() >= 5 {
-            eprintln!("[netplayd] stopped 5 times in 10 minutes; not starting it again");
-            return;
+            eprintln!("[netplayd] stopped 5 times in 10 minutes; starting it again in 10 minutes");
+            output::after_crash();
+            std::thread::sleep(std::time::Duration::from_secs(600));
+            starts.clear();
         }
         starts.push(std::time::Instant::now());
         let status = match std::process::Command::new(&exe).arg("serve").env("NETPLAYD_CHILD", "1").status() {

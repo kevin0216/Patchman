@@ -11,16 +11,40 @@ use std::time::{Duration, Instant};
 /// wake lock held while playing, or the Walkman suspends
 pub struct WakeLock(&'static str);
 
+/// holders of each name (the kernel's lock is a name, not a count)
+static HELD: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
 impl WakeLock {
     pub fn take(name: &'static str) -> WakeLock {
-        let _ = std::fs::write("/sys/power/wake_lock", name);
+        let mut g = HELD.lock().unwrap();
+        if !g.contains(&name) {
+            let _ = std::fs::write("/sys/power/wake_lock", name);
+        }
+        g.push(name);
         WakeLock(name)
     }
 }
 
 impl Drop for WakeLock {
     fn drop(&mut self) {
-        let _ = std::fs::write("/sys/power/wake_unlock", self.0);
+        let mut g = HELD.lock().unwrap();
+        if let Some(i) = g.iter().position(|n| *n == self.0) {
+            g.swap_remove(i);
+        }
+        if !g.contains(&self.0) {
+            let _ = std::fs::write("/sys/power/wake_unlock", self.0);
+        }
+    }
+}
+
+/// let go of what a crashed daemon held (wake locks, Sony's player)
+pub fn after_crash() {
+    for name in ["netplayd-output", "netplayd-load"] {
+        let _ = std::fs::write("/sys/power/wake_unlock", name);
+    }
+    if app_suspended() == Some(true) {
+        // Its sstrack ends first
+        sony_restore_later(Duration::from_millis(1500));
     }
 }
 
@@ -238,6 +262,9 @@ fn aplay_path() -> &'static str {
     if std::path::Path::new("/bin/aplay").exists() { "/bin/aplay" } else { "aplay" }
 }
 
+/// longest try for Sony's sound service before aplay
+const SONY_WAIT: Duration = Duration::from_secs(10);
+
 impl Output {
     fn spawn(device: &str, rate: u32) -> Result<Output, OpenError> {
         let mut child = Command::new(aplay_path())
@@ -268,7 +295,7 @@ impl Output {
     }
 
     /// music track of Sony's sound service through sstrack
-    fn spawn_sony(rate: u32) -> Option<Output> {
+    fn spawn_sony(rate: u32, keep_going: &dyn Fn() -> bool) -> Option<Output> {
         let path = sstrack_path();
         if !SOUND_SERVICE.load(std::sync::atomic::Ordering::SeqCst) || !std::path::Path::new(&path).exists() {
             return None;
@@ -276,12 +303,17 @@ impl Output {
         SONY_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Suspend Sony's player first, or the request hangs
         let released = sony_release();
+        let t = Instant::now();
         let mut out = match Output::try_sstrack(&path, rate) {
             Ok(o) => Some(o),
             Err(m) if released && (m.contains("refused") || m == "no answer") => {
                 // The suspension reaches Sony's player thread a moment later
                 let mut got = None;
                 for wait in [100u64, 200, 300, 400, 600] {
+                    // One that never answers takes 11 s to end
+                    if !keep_going() || t.elapsed() >= SONY_WAIT {
+                        break;
+                    }
                     std::thread::sleep(Duration::from_millis(wait));
                     if let Ok(o) = Output::try_sstrack(&path, rate) {
                         got = Some(o);
@@ -352,13 +384,16 @@ impl Output {
         Ok(out)
     }
 
-    /// open at `rate`: sstrack first, then aplay
+    /// open at `rate`: sstrack first, then aplay (http::INTERRUPTED when a command came first)
     pub fn open(rate: u32, wait: Duration, keep_going: &dyn Fn() -> bool) -> Result<Output, String> {
-        if let Some(o) = Output::spawn_sony(rate) {
+        if let Some(o) = Output::spawn_sony(rate, keep_going) {
             return Ok(o);
         }
         let t = Instant::now();
         loop {
+            if !keep_going() {
+                return Err(crate::http::INTERRUPTED.into());
+            }
             let mut busy = false;
             let mut why = String::new();
             for dev in ["hw:0,0", "hw:0,4"] {
@@ -371,7 +406,7 @@ impl Output {
             if !busy {
                 return Err(if why.is_empty() { format!("the output refused {rate} Hz") } else { why });
             }
-            if t.elapsed() >= wait || !keep_going() {
+            if t.elapsed() >= wait {
                 return Err("The headphone output is busy.".into());
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -414,7 +449,9 @@ impl Output {
             }
             return;
         }
-        // aplay can't drop its buffer, so start it again on the same device
+        // aplay can't drop its buffer, so end it and start another on the same device
+        let _ = self.child.kill();
+        let _ = self.child.wait();
         if let Ok(o) = Output::spawn(&self.device.clone(), self.rate) {
             *self = o;
         }
@@ -517,7 +554,7 @@ mod tests {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         std::env::set_var("NETPLAY_SSTRACK", &ready);
-        let mut o = Output::spawn_sony(44100).expect("a ready sstrack is used");
+        let mut o = Output::spawn_sony(44100, &|| true).expect("a ready sstrack is used");
         assert_eq!(o.device, "sony");
         o.write(&[0i16; 64]).unwrap();
         let t = Instant::now();
@@ -526,9 +563,9 @@ mod tests {
         let ended = std::fs::read_to_string(&mark).unwrap_or_default();
         assert!(ended.starts_with("term") || ended.starts_with("eof"), "ended by itself: {ended:?}");
         std::env::set_var("NETPLAY_SSTRACK", &refuse);
-        assert!(Output::spawn_sony(44100).is_none(), "a refusal falls back");
+        assert!(Output::spawn_sony(44100, &|| true).is_none(), "a refusal falls back");
         std::env::set_var("NETPLAY_SSTRACK", dir.join("missing"));
-        assert!(Output::spawn_sony(44100).is_none(), "no sstrack falls back");
+        assert!(Output::spawn_sony(44100, &|| true).is_none(), "no sstrack falls back");
 
         // Refused while Sony's player holds the track
         let app = dir.join("app");
@@ -561,11 +598,11 @@ mod tests {
         opened.recv_timeout(Duration::from_secs(2)).unwrap();
         std::env::set_var("NETPLAY_APP", &app);
         std::env::set_var("NETPLAY_SSTRACK", &held);
-        let o = Output::spawn_sony(44100).expect("sstrack once Sony's player is suspended");
+        let o = Output::spawn_sony(44100, &|| true).expect("sstrack once Sony's player is suspended");
         assert_eq!(app_suspended(), Some(true));
         assert_eq!(*heard.lock().unwrap(), vec!["release".to_string()]);
         drop(o);
-        let o = Output::spawn_sony(44100).expect("the next song keeps the track"); // within 1.5 s
+        let o = Output::spawn_sony(44100, &|| true).expect("the next song keeps the track"); // within 1.5 s
         drop(o);
         std::thread::sleep(Duration::from_millis(1900));
         assert_eq!(*heard.lock().unwrap(), vec!["release".to_string(), "restore".to_string()], "one restore, after the last output");
@@ -573,6 +610,18 @@ mod tests {
         std::env::remove_var("NETPLAY_APP");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// a second holder of a name keeps the lock when the first goes
+    #[test]
+    fn wake_lock_counts_its_holders() {
+        let held = || HELD.lock().unwrap().iter().filter(|n| **n == "netplayd-test").count();
+        let a = WakeLock::take("netplayd-test");
+        let b = WakeLock::take("netplayd-test");
+        drop(a);
+        assert_eq!(held(), 1);
+        drop(b);
+        assert_eq!(held(), 0);
     }
 }
 
@@ -817,7 +866,7 @@ pub(crate) mod feeder_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (rec, mark) = recorder(&dir);
-        let mut o = Output::spawn_sony(44100).expect("the stand-in");
+        let mut o = Output::spawn_sony(44100, &|| true).expect("the stand-in");
         o.write(&[1000i16; 4410 * 2]).unwrap();          // 0.1 s of a song
         std::thread::sleep(Duration::from_millis(400));   // the next one loads
         let fed = o.silence_fed();
