@@ -13,8 +13,8 @@ Item {
     property var reader: null
     property var page: null
     function read() {
-        if (reader && reader.readyState !== XMLHttpRequest.DONE) return
-        var xhr = new XMLHttpRequest()
+        // Qt 5.3 keeps every failed request, so reuse one (a missing file may never answer)
+        var xhr = reader || new XMLHttpRequest()
         reader = xhr
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return

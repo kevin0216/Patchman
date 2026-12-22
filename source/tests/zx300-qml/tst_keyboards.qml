@@ -645,8 +645,14 @@ Item {
             compare(findChild(s, "patchmanHoldKeysPage"), null)
             verify(!s.closePeqPanel(), "then Back is Sony's")
             compare(row.description, "すべて")
-            writeFile(dir + "-hold.txt", "touch\n")
+            // Sony's language change: a signal, the text itself stays ""
             Tr.force("en")
+            var look = {}
+            for (var k in root.viewstyle) look[k] = root.viewstyle[k]
+            root.viewstyle = look
+            compare(row.title, "Buttons Locked by HOLD")
+            compare(row.description, "All")
+            writeFile(dir + "-hold.txt", "touch\n")
             hold.read()
             tryCompare(row, "description", "Touch Screen Only")
             writeFile(dir + "-hold.txt", "both\n")                  // an old value: now All

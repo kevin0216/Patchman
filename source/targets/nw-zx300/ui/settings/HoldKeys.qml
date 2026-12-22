@@ -15,7 +15,6 @@ Item {
     property string selected: "all"
     property var reader: null
     property var page: null
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
     readonly property var choices: ["all", "volumes", "play", "touch"]
     readonly property var labels: ["All", "Volumes", "Play Controls", "Touch Screen Only"]
     readonly property var notes: ["Every button (Sony's HOLD)", "Play controls still work",
@@ -30,12 +29,14 @@ Item {
     property bool again: false
     function read(done) {
         if (done) waiting = waiting.concat([done])
-        if (reader && reader.readyState !== XMLHttpRequest.DONE) { again = true; return }
+        if (noAnswer.running) { again = true; return }
         again = false
+        noAnswer.start()
         var xhr = reader || new XMLHttpRequest()     // Qt 5.3: reuse one request
         reader = xhr
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
+            noAnswer.stop()
             // first line only (Qt's file PUT may leave an older longer value's end)
             var v = xhr.responseText.split("\n")[0].replace(/^\s+|\s+$/g, "")
             hold.selected = choices.indexOf(v) >= 0 ? v : "all"
@@ -48,6 +49,8 @@ Item {
         xhr.send()
     }
     Timer { id: readAgain; interval: 1; onTriggered: hold.read() }
+    // No file yet (nothing chosen) may never answer
+    Timer { id: noAnswer; interval: 800; onTriggered: if (hold.again) hold.read() }
     Component.onCompleted: read()
     onVisibleChanged: if (visible) read()
 
@@ -66,8 +69,8 @@ Item {
         id: row
         objectName: "patchmanHoldKeysRow"
         width: hold.width
-        title: PmText.t("Buttons Locked by HOLD") + hold.pmLang
-        description: hold.label(hold.selected) + hold.pmLang
+        title: PmText.t("Buttons Locked by HOLD") + viewstyle.empty_string
+        description: hold.label(hold.selected) + viewstyle.empty_string
         onClicked: hold.open()
         onEdgeReleased: hold.edge("onReleased")
         onEdgeCanceled: hold.edge("onReleased")
@@ -131,7 +134,7 @@ Item {
                 id: titleArea
                 objectName: "patchmanHoldKeysTitle"
                 z: 11
-                titleText: PmText.t("Buttons Locked by HOLD") + hold.pmLang
+                titleText: PmText.t("Buttons Locked by HOLD") + viewstyle.empty_string
                 visibleMusicLibraryTopicon: false
                 fontWeight: Font.Light
             }
@@ -158,7 +161,7 @@ Item {
                             x: 20
                             y: 30
                             width: 440
-                            text: PmText.t("While HOLD is on, lock") + hold.pmLang
+                            text: PmText.t("While HOLD is on, lock") + viewstyle.empty_string
                             color: viewstyle.textcolor.L2
                             font.pixelSize: viewstyle.textsize.S
                             font.weight: Font.Normal
@@ -171,8 +174,8 @@ Item {
                             objectName: "holdChoice" + index
                             radio: true
                             chosen: hold.selected === hold.choices[index]
-                            title: PmText.t(modelData) + hold.pmLang
-                            value: PmText.t(hold.notes[index]) + hold.pmLang
+                            title: PmText.t(modelData) + viewstyle.empty_string
+                            value: PmText.t(hold.notes[index]) + viewstyle.empty_string
                             enabled: !panel.saving
                             dimmed: false
                             onTapped: panel.select(hold.choices[index])
@@ -191,7 +194,7 @@ Item {
                                                          && sony.isDisableScreenTouchDuringHold === false
                         text: (panel.message.length ? PmText.t(panel.message)
                                : touchOff ? PmText.t("Touch Screen Only locks just the touch screen: also turn on the touch screen setting above, or HOLD locks nothing.")
-                               : PmText.t("Except with All, holding the power button opens the power menu. The touch screen follows the setting above.")) + hold.pmLang
+                               : PmText.t("Except with All, holding the power button opens the power menu. The touch screen follows the setting above.")) + viewstyle.empty_string
                         color: viewstyle.textcolor.L2
                         font.pixelSize: viewstyle.textsize.S
                         font.weight: Font.Light
