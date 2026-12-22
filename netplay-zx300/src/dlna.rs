@@ -162,7 +162,7 @@ fn parse_hms(t: &str) -> Option<f64> {
     for p in t.trim().split(':') {
         total = total * 60.0 + p.parse::<f64>().ok()?;
     }
-    Some(total)
+    Some(total).filter(|t| t.is_finite())   // "inf" is a number too
 }
 
 /// queue item from a URI and its DIDL-Lite metadata
@@ -242,11 +242,20 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
         };
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
+        let died = Arc::new(AtomicBool::new(false));
         let location = format!("http://{ip}:{port}/desc.xml");
         eprintln!("[netplayd] dlna: renderer at {location}");
         {
-            let (c, s, st) = (ctx.clone(), server.clone(), stop.clone());
-            thread::Builder::new().name("dlna-http".into()).stack_size(256 * 1024).spawn(move || http_loop(c, s, st)).ok();
+            let (c, s, st, gone) = (ctx.clone(), server.clone(), stop.clone(), died.clone());
+            thread::Builder::new().name("dlna-http".into()).stack_size(256 * 1024).spawn(move || {
+                http_loop(c, s, st.clone());
+                // If it ended unasked, then the renderer starts again
+                if !st.load(Ordering::SeqCst) {
+                    eprintln!("[netplayd] dlna: the server ended; starting it again");
+                    gone.store(true, Ordering::SeqCst);
+                    crate::net::notify();
+                }
+            }).ok();
         }
         // Made here so the supervisor can wake the SSDP thread
         let sock = match ssdp_socket(ip) {
@@ -270,7 +279,7 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
         let epoch = crate::net::epoch();
         loop {
             seen = crate::net::wait_change(seen, IDLE_LOOK);
-            if !enabled.load(Ordering::SeqCst) || own_ip() != Some(ip) || crate::net::epoch() != epoch {
+            if !enabled.load(Ordering::SeqCst) || own_ip() != Some(ip) || crate::net::epoch() != epoch || died.load(Ordering::SeqCst) {
                 break;
             }
         }
@@ -284,7 +293,7 @@ fn supervisor(ctx: Arc<Ctx>, enabled: Arc<AtomicBool>) {
             let _ = h.join();
         }
         drop(waker);
-        thread::sleep(Duration::from_secs(1));
+        thread::sleep(Duration::from_secs(if died.load(Ordering::SeqCst) { 5 } else { 1 }));
     }
 }
 
@@ -314,6 +323,15 @@ fn targets(uuid: &str) -> Vec<(String, String)> {
     ]
 }
 
+/// one datagram and its sender, None at the timeout or once shut down
+// std's recv_from can abort on a shut-down socket (no address comes with it)
+fn receive(sock: &UdpSocket, buf: &mut [u8]) -> Option<(usize, SocketAddrV4)> {
+    // SAFETY: recv_from only writes initialised bytes into the buffer
+    let raw = unsafe { &mut *(buf as *mut [u8] as *mut [std::mem::MaybeUninit<u8>]) };
+    let (n, from) = socket2::SockRef::from(sock).recv_from(raw).ok()?;
+    Some((n, from.as_socket_ipv4()?))
+}
+
 fn ssdp_loop(ctx: Arc<Ctx>, sock: UdpSocket, location: String, stop: Arc<AtomicBool>) {
     let group = SocketAddrV4::new(SSDP, 1900);
     let notify = |nts: &str| {
@@ -339,10 +357,7 @@ fn ssdp_loop(ctx: Arc<Ctx>, sock: UdpSocket, location: String, stop: Arc<AtomicB
         // Wait for a datagram until the next announcement, at most IDLE_LOOK
         let wait = next_alive.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(100), IDLE_LOOK);
         let _ = sock.set_read_timeout(Some(wait));
-        let (n, from) = match sock.recv_from(&mut buf) {
-            Ok(x) => x,
-            Err(_) => continue,
-        };
+        let Some((n, from)) = receive(&sock, &mut buf) else { continue };
         let req = String::from_utf8_lossy(&buf[..n]);
         if !req.starts_with("M-SEARCH") {
             continue;
@@ -908,5 +923,29 @@ fn event_loop(ctx: Arc<Ctx>) {
                 thread::spawn(move || notify_one(&url, &sid, seq, &b));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_socket_shut_down_while_read_has_no_sender() {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut buf = [0u8; 64];
+        peer.send_to(b"NOTIFY", sock.local_addr().unwrap()).unwrap();
+        let (n, from) = receive(&sock, &mut buf).unwrap();
+        assert_eq!((&buf[..n], from.port()), (&b"NOTIFY"[..], peer.local_addr().unwrap().port()));
+
+        let waker = sock.try_clone().unwrap();
+        let t = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let _ = socket2::SockRef::from(&waker).shutdown(std::net::Shutdown::Read);
+        });
+        assert!(receive(&sock, &mut buf).is_none());
+        t.join().unwrap();
     }
 }

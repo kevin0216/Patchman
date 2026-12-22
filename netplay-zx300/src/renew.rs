@@ -33,7 +33,7 @@ pub fn body_from_page(page: &str) -> Option<String> {
             continue;
         }
         let args = &after[end + 1..];
-        let args = &args[..args.find(')').unwrap_or(args.len()).min(200)];
+        let args = args.get(..args.find(')').unwrap_or(args.len()).min(200)).unwrap_or("");
         let mut nums = args.split(',').skip(1).map(|a| {
             let a = a.trim().trim_matches(|c| c == '\'' || c == '"');
             a.parse::<i64>().ok().filter(|n| *n != 0).map_or(Value::Null, |n| json!(n))

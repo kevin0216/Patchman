@@ -899,10 +899,10 @@ impl Daemon {
             // Sony's Bluetooth receiver, same way with owner "btrx"
             "btrx" => player::away(&self.sh, &self.tx, "btrx"),
             "btrx-end" => self.sh.state.lock().unwrap().function_ended("btrx"),
-            "seek" => { if let Ok(t) = a(1).parse::<f64>() { let _ = self.tx.send(Cmd::Seek(t)); } }
+            "seek" => { if let Some(t) = a(1).parse::<f64>().ok().filter(|t| t.is_finite()) { let _ = self.tx.send(Cmd::Seek(t)); } }
             // Holding a side button (seconds from the current position)
             "seekby" => {
-                if let Ok(d) = a(1).parse::<f64>() {
+                if let Some(d) = a(1).parse::<f64>().ok().filter(|t| t.is_finite()) {
                     let (pos, dur) = { let st = self.sh.state.lock().unwrap(); (st.pos, st.dur) };
                     // Repeats of one hold add up from the last target
                     let mut last = self.seek_to.lock().unwrap();

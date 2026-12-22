@@ -254,6 +254,10 @@ impl Track {
 
     /// seek to `secs`, returns where it landed
     pub fn seek(&mut self, secs: f64) -> Result<f64, String> {
+        // symphonia stops the whole daemon on these
+        if !secs.is_finite() {
+            return Err("seek: not a time".into());
+        }
         let to = SeekTo::Time { time: Time::from(secs.max(0.0)), track_id: Some(self.id) };
         let r = self.reader.seek(SeekMode::Coarse, to).map_err(|e| format!("seek: {e}"))?;
         self.decoder.reset();
