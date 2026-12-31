@@ -1,4 +1,11 @@
-# Nextman
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/nextman-dark.svg">
+    <img src="docs/logo/nextman.svg" alt="Nextman" width="340">
+  </picture>
+</h1>
+
+<p align="center"><b>繁體中文</b> ｜ <a href="README-EN.md">English</a></p>
 
 > 新世代的 Walkman，重新定義
 
