@@ -1,8 +1,9 @@
 # Nextman
 
+> 新世代的 Walkman，重新定義
+
 **Nextman 是 Sony Walkman 的功能擴充套件**，從 [Patchman v1.5.1](https://github.com/farukuruc/Patchman)
-分支（fork）而來，並以 MrWalkman 的 **Walkman One** 自訂韌體為基礎。它保留 Sony 原本的介面與操作方式，
-在上面加入 Wi-Fi、YouTube Music 與 DLNA 網路播放、DSEE Ultimate、注音輸入、清單搜尋等功能。
+分支而來，並以 MrWalkman 的 **Walkman One** 自訂韌體為基礎。它保留 Sony 原本的介面與操作方式，加入了 Wi-Fi、YouTube Music 與 DLNA 網路播放、DSEE Ultimate、注音輸入、清單搜尋等功能。
 
 > Nextman 是社群專案，不是 Sony、MrWalkman 或 Patchman 原作者的官方版本。安裝前請先備份
 > 內部儲存空間中的音樂與 `CFW` 資料夾。
@@ -11,15 +12,15 @@
 
 | 機型 | 狀態 |
 | --- | --- |
-| **NW-ZX300 / NW-ZX300A**（Walkman One for ZX300 01.10） | ✅ **完整測試**：所有功能都在實機上安裝並確認過 |
-| **NW-A55**（Walkman One 3.02） | ⚠️ **部分支援**：沿用 Patchman v1.5.1 的功能，Nextman 新增的部分缺乏實機測試 |
+| **NW-ZX300 / NW-ZX300A**（Walkman One for ZX300 01.10） | ✅ **功能完整**：所有功能都在實機上安裝並確認過 |
+| **NW-A35/NW-A45/NW-A55**（Walkman One 3.02） | ⚠️ **部分支援**：沿用 Patchman v1.5.1 的功能，Nextman 新增的部分缺乏實機測試 |
 | **NW-WM1A / NW-WM1Z** | ⏳ **尚待支援**：目前沒有實機可以測試 |
 
 ## 截圖
 
 | 首頁 | 注音連打 | 鍵盤選擇 |
 | :---: | :---: | :---: |
-| ![首頁：YouTube Music、DLNA 與卡片模擬器](docs/screenshots/home.png) | ![注音鍵盤：ㄊㄧㄢㄑㄧ 列出「天氣」](docs/screenshots/zhuyin.png) | ![文字輸入：英文、日文、注音](docs/screenshots/keyboards.png) |
+| ![首頁：YouTube Music、DLNA 與卡片模擬器](docs/screenshots/home.png) | ![注音鍵盤](docs/screenshots/zhuyin.png) | ![文字輸入：英文、日文、注音](docs/screenshots/keyboards.png) |
 | **聲音設定** | **Wi-Fi** | **USB DAC Direct 模式** |
 | ![DSEE Ultimate 與藍牙音效處理](docs/screenshots/settings-sound.png) | ![Wi-Fi 設定頁](docs/screenshots/wifi.png) | ![USB DAC 低延遲 Direct 模式](docs/screenshots/usbdac.png) |
 | **YouTube Music（離線）** | | |
@@ -36,16 +37,12 @@
 
 ### 網路與播放
 
-- **Wi-Fi**：在 Sony 的設定中新增 Wi-Fi 頁面，可搜尋、加入與刪除網路；支援 5 GHz 與藍牙同時使用。
-  閒置時 Wi-Fi 會自動離線休息以節省電量，換到其他網路時會重新取得 IP 位址，
-  連線後也會透過網路校正時鐘（時間錯誤會讓所有 HTTPS 連線失敗）。
+- **Wi-Fi**：在 Sony 的設定中新增 Wi-Fi 頁面，可搜尋、加入與刪除網路；支援 5 GHz 與藍牙同時使用。連線後會透過網路校正時鐘（時間錯誤會讓所有 HTTPS 連線失敗）。
 - **YouTube Music**：首頁新增 YouTube Music，可從手機或電腦登入帳號、瀏覽首頁與搜尋、
   最近播放、收藏、播放清單與待播清單，並可**下載歌曲離線收聽**。
-  播放畫面仿照 Sony 播放器：滑動切換待播／收藏、拖放排序、音量電平表與 Sony 的選項選單。
 - **DLNA 接收端**：讓手機或電腦把音樂推送到 Walkman 播放。
 - 網路播放同樣經過 **Sony 的音效處理**（DSEE HX、等化器等），並支援側邊按鍵與螢幕關閉後播放。
-- **同步歌詞**：在 Sony 播放器的選項中新增「查詢歌詞」，從 YouTube Music 取得時間軸歌詞，
-  存成與歌曲同名的 `.lrc` 檔。
+- **同步歌詞**：在 Sony 播放器的選項中新增「查詢歌詞」，從 YouTube Music 取得時間軸歌詞，存成與歌曲同名的 `.lrc` 檔。
 
 ### 音質
 
@@ -71,9 +68,8 @@
 ### 其他
 
 - **藍牙接收器**：Walkman 作為藍牙接收端時顯示播放中畫面與控制、可跳轉播放位置。
-- **卡片模擬器**：讓 Walkman 透過 NFC 模擬你自己的 FeliCa Lite-S 卡片（僅限你自己擁有的卡片）。
-- **系統調校**：針對 ZX300 的核心設定（儲存排程器等）、Cortex-A7 最佳化編譯、記憶體與待機耗電改善，
-  當機重開後自動復原。移除 Nextman 後全部回復 Sony 原設定。
+- **卡片模擬器**：讓 Walkman 透過 NFC 模擬你自己的 FeliCa Lite-S 卡片。
+- **系統調校**：針對 ZX300 的核心設定（儲存排程器等）、Cortex-A7 最佳化編譯、記憶體與待機耗電改善。
 
 ## 安裝
 
