@@ -320,6 +320,7 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
                 text: (!wifi.installed ? Tw.t("Wi-Fi is not available.")
+                    : wifi.receiver && wifi.radioEnabled ? Tw.t("Wi-Fi is off while Bluetooth Receiver is on, to keep the connection stable. It turns back on afterwards.")
                     : !wifi.radioOn ? (wifi.phase === "starting" ? "" : Tw.t("Turn on Wi-Fi to see the networks around you."))
                     : wifi.networks.length === 0 && !wifi.scanning ? Tw.t("No networks found.")
                     : wifi.networks.length ? Tw.t("Hold a saved network to forget it.") : "") + viewstyle.empty_string

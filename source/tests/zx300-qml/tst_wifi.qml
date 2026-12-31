@@ -236,6 +236,20 @@ Item {
         }
 
         // Settings > Wi-Fi in Sony's language
+        // Off during the Bluetooth receiver, the switch keeps the user's choice
+        function test_6b_bluetooth_receiver() {
+            put("wifi.json", wifiJson("off", {enabled: true, receiver: true, networks: []}))
+            var s = stateComponent.createObject(root, {stateUrl: dir + "wifi.json", commandUrl: dir + "unused"})
+            tryCompare(s, "receiver", true, 2000)
+            verify(!s.radioOn && s.radioEnabled)
+            compare(s.summary, "Off during Bluetooth Receiver")
+            put("wifi.json", wifiJson("off", {enabled: false, receiver: true, networks: []}))
+            tryCompare(s, "summary", "Off", 5000)
+            put("wifi.json", wifiJson("connected", {receiver: false}))
+            tryCompare(s, "receiver", false, 5000)
+            verify(s.connected)
+            s.destroy()
+        }
         function test_7_languages() {
             Tr.force("ja")
             put("wifi.json", wifiJson("off", {enabled: false}))

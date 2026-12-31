@@ -8,6 +8,7 @@ var T = {
     "Not available": ["無法使用", "利用できません"],
     "Turning on…": ["正在開啟…", "オンにしています…"],
     "Off": ["關閉", "オフ"],
+    "Off during Bluetooth Receiver": ["使用 Bluetooth 接收器時關閉", "Bluetoothレシーバー使用中はオフ"],
     "Connecting to %1…": ["正在連接到 %1…", "%1 に接続中…"],
     "Connecting…": ["正在連接…", "接続中…"],
     "Not connected": ["未連接", "未接続"],
@@ -40,6 +41,9 @@ var T = {
     "Networks": ["網路", "ネットワーク"],
     "Wi-Fi is not available.": ["無法使用 Wi-Fi。", "Wi-Fi を利用できません。"],
     "Turn on Wi-Fi to see the networks around you.": ["開啟 Wi-Fi 即可查看附近的網路。", "Wi-Fi をオンにすると、周辺のネットワークが表示されます。"],
+    "Wi-Fi is off while Bluetooth Receiver is on, to keep the connection stable. It turns back on afterwards.":
+        ["為了讓連線保持穩定，使用 Bluetooth 接收器時會關閉 Wi-Fi，結束後會自動重新開啟。",
+         "接続を安定させるため、Bluetoothレシーバーの使用中は Wi-Fi がオフになります。終了すると自動でオンに戻ります。"],
     "No networks found.": ["找不到網路。", "ネットワークが見つかりません。"],
     "Hold a saved network to forget it.": ["長按已儲存的網路即可刪除。", "保存済みのネットワークを長押しすると削除できます。"],
     "Forget %1?": ["要刪除 %1 嗎？", "%1 を削除しますか？"],

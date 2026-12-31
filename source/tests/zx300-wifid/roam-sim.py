@@ -14,6 +14,7 @@ UI = "/tmp/patchman-wifi/ui"
 SSID = "Home Net"
 BACKLIGHT = "/tmp/simbacklight"     # wifid built with these paths (run-roam-sim.sh)
 NETSTATE = "/tmp/simnetstate.json"
+APPSTATE = "/tmp/simapp"
 USB = "/tmp/simusb"                 # POWER_USB (POWER_DC stays absent)
 
 
@@ -35,6 +36,7 @@ class Fake:
         self.log = []            # (time, command) in received order
         self.mute = (0, 0)       # no answers between these times
         self.attached = set()
+        self.gone = False        # told to end
         self.t0 = time.monotonic()
         os.makedirs(CTRL_DIR, exist_ok=True)
         try:
@@ -115,6 +117,9 @@ class Fake:
             return "network id / ssid / bssid / flags\n0\t%s\tany\t[CURRENT]\n" % SSID
         if cmd.startswith("GET_CAPABILITY"):
             return "NONE IEEE8021X WPA-EAP WPA-PSK\n"
+        if cmd == "TERMINATE":
+            self.gone = True
+            return "OK\n"
         if cmd == "ATTACH":
             self.attached.add(addr)
             return "OK\n"
@@ -163,6 +168,9 @@ class Fake:
                     self.sock.sendto(reply.encode(), addr)
                 except OSError:
                     pass
+            if self.gone:
+                os.unlink(CTRL)
+                self.sock.close()
         self.step()
 
     def cmds(self, prefix=""):
@@ -232,6 +240,9 @@ def run(scenario, wifid):
     elif scenario == "died":    # wpa_supplicant ends (its driver files are missing here, so a start fails)
         fake = Fake([AP(A1, 2412, -50)] + others, A1)
         length = 75
+    elif scenario == "receiver":    # receiver on 8 to 40 s (wlan0 never goes here: 10 s to switch off; a start fails, as in died)
+        fake = Fake([AP(A1, 2412, -50)] + others, A1)
+        length = 60
     elif scenario == "stall":   # after the driver's choice was rejected
         fake = Fake([AP(A1, 2412, -40), AP(A2, 5745, -65)] + others, None)
         fake.state = "DISCONNECTED"
@@ -258,6 +269,13 @@ def run(scenario, wifid):
         with open(USB, "w") as f:
             f.write("1\n" if on else "0\n")
 
+    def func(mode, wake=True):
+        with open(APPSTATE + ".tmp", "w") as f:
+            f.write("keys sony suspended 0 sony 0 sleep sony func %d gc 9\n" % mode)
+        os.rename(APPSTATE + ".tmp", APPSTATE)
+        if wake:
+            command("receiver")
+
     screen(True)
     netstate("sony", "stopped", 0)
     usb(False)
@@ -278,6 +296,12 @@ def run(scenario, wifid):
                  76: lambda: netstate("net", "stopped", 0),     # rests 6 s later
                  88: lambda: command("scan"),                   # the page: RECONNECT at once
                  92: lambda: screen(True)}
+    if scenario == "receiver":
+        steps = {8: lambda: func(7),
+                 21: lambda: command("scan"),                   # the page asks, nothing starts
+                 24: lambda: command("off"),                    # the switch counts for afterwards
+                 28: lambda: command("on"),
+                 40: lambda: func(0)}
     if scenario == "died":
         steps = {9: lambda: command("scan"),                    # (the page asks for one as it goes)
                  10: lambda: (os.unlink(CTRL), fake.sock.close())}
@@ -307,7 +331,7 @@ def run(scenario, wifid):
             last_sample = now
             try:
                 j = json.load(open(UI + "/wifi.json"))
-                samples.append((now, j["state"], j["switching"], j["wpa"], j.get("resting")))
+                samples.append((now, j["state"], j["switching"], j["wpa"], j.get("resting"), j["enabled"], j["receiver"]))
             except (OSError, ValueError):
                 pass
     p.terminate()
@@ -414,6 +438,21 @@ def run(scenario, wifid):
         check("died: started again soon, and once more 30 s later (%d)" % n, n == 2)
         check("died: Wi-Fi stays switched on", os.path.exists("/tmp/simdata/enabled"))
         check("died: no scan left waiting", json.load(open(UI + "/wifi.json"))["busy"] != "scan")
+    elif scenario == "receiver":
+        end = [t for t, c in fake.log if c == "TERMINATE"]
+        check("receiver: wpa_supplicant ended within 1.5 s of the receiver's start (%s)" % ["%.1f" % t for t in end],
+              len(end) >= 1 and 8 <= end[0] <= 9.5)
+        held = [x for x in samples if 19.5 <= x[0] < 40]
+        check("receiver: off, and said why, while it was on (%d samples)" % len(held),
+              held and all(x[1] == "off" and x[6] is True for x in held))
+        check("receiver: the switch stayed on, and followed the page",
+              all(x[5] is True for x in held if x[0] < 24 or x[0] >= 29.5) and all(x[5] is False for x in held if 25.5 <= x[0] < 28))
+        lines = [l.split("] ", 1)[1] for l in log.splitlines() if "] " in l]
+        on, off = lines.index("receiver: on; Wi-Fi goes off meanwhile"), lines.index("receiver: off; Wi-Fi comes back")
+        check("receiver: nothing started while it was on", not [l for l in lines[on:off] if "starting it again" in l or l.startswith("on: ")])
+        check("receiver: started again at its end", any(l.startswith("on: ") for l in lines[off:off + 6]))
+        check("receiver: said so in wifi.json", samples[-1][6] is False)
+        check("receiver: Wi-Fi stays switched on", os.path.exists("/tmp/simdata/enabled"))
     elif scenario == "rest":
         dis = [round(t, 1) for t, c in fake.log if c == "DISCONNECT"]
         rec = [round(t, 1) for t, c in fake.log if c == "RECONNECT"]

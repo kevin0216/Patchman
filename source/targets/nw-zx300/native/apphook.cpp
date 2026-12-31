@@ -169,6 +169,12 @@ void send_netplayd(const char *command) {
     rename(tmp, path);
 }
 
+// Bluetooth receiver started or ended: wifid looks at the state file
+void wake_wifid() {
+    put("/tmp/patchman-wifi/ui/.app.tmp", "receiver\n", O_TRUNC);
+    rename("/tmp/patchman-wifi/ui/.app.tmp", "/tmp/patchman-wifi/ui/cmd.8");
+}
+
 bool sstrack_running() {
     void *d = opendir("/proc");
     if (!d) return false;
@@ -1166,6 +1172,7 @@ extern "C" int _ZN3pst8services8funcarch7funcmgr14FuncMgrService13EnterFuncModeE
         } else {
             publish();
         }
+        if ((m == kModeA2dpSink) != (was == kModeA2dpSink)) wake_wifid();
     }
     if (!real) real = (Fn)dlsym(RTLD_NEXT, "_ZN3pst8services8funcarch7funcmgr14FuncMgrService13EnterFuncModeERKNS1_8FuncModeE");
     int st = real ? real(self, mode) : 1;  // 1: Sony's client answer without its service
@@ -1189,6 +1196,7 @@ extern "C" int _ZN3pst8services8funcarch7funcmgr14FuncMgrService18GetCurrentFunc
         log(line);
         if (const char *command = away_command(m)) leave_music(m, command);
         else publish();
+        if (m == kModeA2dpSink) wake_wifid();
     }
     return m;
 }

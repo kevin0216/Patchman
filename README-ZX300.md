@@ -235,6 +235,9 @@ storage lists the raw and shown numbers, voltage and charger state.
 
 ## Bluetooth receiver (r4, r5)
 
+Wi-Fi goes off while the receiver is on, because both share one radio and the link to
+the phone dropped otherwise. It comes back when the receiver ends, if it was on before.
+
 In Bluetooth receiver mode (Sony's **Bluetooth Receiver** function, with a phone
 connected), the receiver screen now has two halves:
 

@@ -13,6 +13,7 @@ Item {
 
     property bool installed: false       // wifid has written a state
     property bool radioEnabled: false    // user's switch
+    property bool receiver: false        // Bluetooth receiver on, Wi-Fi off meanwhile
     property string phase: "off"         // off, starting, on, connecting, connected
     property string busy: ""
     property string message: ""
@@ -31,6 +32,7 @@ Item {
     // + viewstyle.empty_string so the text follows Sony's language
     readonly property string summary: (!installed ? ""
         : phase === "starting" ? Tw.t("Turning on…")
+        : radioEnabled && receiver ? Tw.t("Off during Bluetooth Receiver")
         : !radioEnabled || phase === "off" ? Tw.t("Off")
         : connected ? ssid
         : phase === "connecting" ? (ssid.length ? Tw.t("Connecting to %1…", ssid) : Tw.t("Connecting…"))
@@ -53,6 +55,7 @@ Item {
         if (!s || s.installed !== true) return
         installed = true
         radioEnabled = !!s.enabled
+        receiver = !!s.receiver
         phase = String(s.state || "off")
         busy = String(s.busy || "")
         message = String(s.message || "")

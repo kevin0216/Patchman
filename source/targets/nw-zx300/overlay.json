@@ -435,8 +435,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "df8deff258093ab183664e38ecfee456f76b4f32ae5b8120fffc938b5b57412e",
-  "bundle_size": 22200938,
+  "bundle_sha256": "d1aa1d7982ee7830ba8c2eb874d09c028b164c34940449c737e70820913e2910",
+  "bundle_size": 22202153,
   "new_members": [
     {
       "name": "list-search",
@@ -562,7 +562,7 @@
       "source": "targets/nw-zx300/bin/wifid",
       "mode": "4750",
       "destination": "$PM/wifid",
-      "sha256": "e1338e255ff7408fa0f943085209e640fb32cf336400af9f7ae134dd498d7826",
+      "sha256": "42951288f198be82abcb6fc0ce1726717fffa2bc547c80751210bfc5f2fd1269",
       "owner": "0:100"
     },
     {
@@ -626,7 +626,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiState.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiState.qml",
-      "sha256": "7bfbf937462090a24c135c79915e0359af491ca610acc91a6906b6b77ae47df9"
+      "sha256": "d6a8ee5a142004d17a2b1cbf262d2e2428664ddc8b545e4c331ff55d5e89c2ec"
     },
     {
       "name": "wifi-rows",
@@ -640,7 +640,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiPanel.qml",
-      "sha256": "29185a7dc5fc26d1109cfece9f8c93001e145bd8ae98e5b6d4d0aa4e001c528e"
+      "sha256": "7d04955da3d2a4289c9c184908fefafc098cb993db08ddb2be3260ea56fb301f"
     },
     {
       "name": "topbar-wifiglyph",
@@ -794,7 +794,7 @@
       "source": "targets/nw-zx300/bin/libpm_apphook.so",
       "mode": "644",
       "destination": "$PM/libpm_apphook.so",
-      "sha256": "5512d68b3b251fcdab6e5843e5a8f3db53f022c441e181318f389dea454a931c"
+      "sha256": "d34ff285eb62af229aeb9677b859a48611fee4f7c6d975e601e24cef15ae8e6d"
     },
     {
       "name": "dsee",
@@ -871,7 +871,7 @@
       "source": "targets/nw-zx300/ui/wifi/WifiText.js",
       "mode": "644",
       "destination": "$ROOT/ui/wifi/WifiText.js",
-      "sha256": "0d747dc21909f8e6cd20dfc5aa3e1a3987e8bd48cf6e9d69600a865dd6d2b3bf"
+      "sha256": "02fd91f14d316e9d1d602d02d50f736663f67e24ca5d72e15322f01ee892d4bb"
     },
     {
       "name": "net-text",

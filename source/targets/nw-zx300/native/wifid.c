@@ -761,6 +761,8 @@ static struct {
     int renew;                 // back from a rest, renew the address once joined
 } W;
 
+static int g_held;             // Bluetooth receiver on, Wi-Fi off meanwhile (see Bluetooth Receiver)
+
 #define MSG_NO_ADDRESS "Connected, but the network gave no address."
 
 static void set_message(const char* m) { snprintf(S.message, sizeof S.message, "%s", m ? m : ""); }
@@ -787,9 +789,9 @@ static void write_state(const char* st, const char* wpa_state, const unsigned ch
     json_str(s1, sizeof s1, ssid, sn);
     json_str(s2, sizeof s2, (const unsigned char*)S.message, strlen(S.message));
     J("{\"installed\":true,\"enabled\":%s,\"state\":\"%s\",\"wpa\":\"%s\",\"busy\":\"%s\",\"message\":%s,"
-      "\"ssid\":%s,\"hex\":\"%s\",\"signal\":%d,\"level\":%d,\"freq\":%d,\"switching\":%s,\"ip\":\"%s\",\"scanning\":%s,\"resting\":%s,\"networks\":[",
+      "\"ssid\":%s,\"hex\":\"%s\",\"signal\":%d,\"level\":%d,\"freq\":%d,\"switching\":%s,\"ip\":\"%s\",\"scanning\":%s,\"resting\":%s,\"receiver\":%s,\"networks\":[",
       S.enabled ? "true" : "false", st, wpa_state, S.busy, s2, s1, cur, signal, sn ? level_of(signal) : 0, sn ? freq : 0, switching ? "true" : "false", ip,
-      S.scan_at > 0 ? "true" : "false", W.resting ? "true" : "false");
+      S.scan_at > 0 ? "true" : "false", W.resting ? "true" : "false", g_held ? "true" : "false");
     // Scanned networks
     for (int i = 0; i < S.nnet; i++) {
         json_str(s1, sizeof s1, S.nets[i].ssid, S.nets[i].sn);
@@ -1819,7 +1821,8 @@ static void cmd_on(void)
 {
     V.tries = 0;
     V.at = 0;
-    save_enabled(turn_on() == 0);
+    if (g_held) save_enabled(1);               // on once the receiver ends
+    else save_enabled(turn_on() == 0);
 }
 
 // Wi-Fi is on but not running (failed at start, or wpa_supplicant ended): start it again
@@ -1840,7 +1843,7 @@ static void revive(void)
 // ms until revive() is due, or -1
 static int revive_due(void)
 {
-    if (!S.enabled || S.busy[0] || S.restart) return -1;
+    if (!S.enabled || g_held || S.busy[0] || S.restart) return -1;
     if (g_on) {
         if (V.tries && now() - V.up_at > 600) V.tries = 0;      // runs well again
         return -1;
@@ -1851,15 +1854,64 @@ static int revive_due(void)
     return left > 0 ? (int)(left * 1000) + 1 : 0;
 }
 
-static void cmd_off(void)
+// Radio down, the user's switch stays
+static void turn_off(void)
 {
     seek_reset();
-    save_enabled(0);
     radio_off();
     S.nnet = 0;
     S.scan_at = 0;
     S.join_hex[0] = 0;
     set_message("");
+}
+
+static void cmd_off(void)
+{
+    save_enabled(0);
+    if (!g_held) turn_off();
+}
+
+// =============================================================================================== //
+//   Bluetooth Receiver
+// Wi-Fi shares its radio with Bluetooth, so it is off while the Walkman receives
+#ifndef APPSTATE
+#define APPSTATE "/tmp/patchman-app/state"     // written by the app hook
+#endif
+#define FUNC_RECEIVER 7
+
+static int receiver_on(void)
+{
+    char b[160];
+    int fd = open(APPSTATE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, b, sizeof b - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    b[n] = 0;
+    const char* f = strstr(b, " func ");
+    return f && atoi(f + 6) == FUNC_RECEIVER;
+}
+
+static void receiver_tick(void)
+{
+    int on = receiver_on();
+    if (on == g_held) return;
+    g_held = on;
+    logf_("receiver: %s%s", on ? "on" : "off", !S.enabled ? "" : on ? "; Wi-Fi goes off meanwhile" : "; Wi-Fi comes back");
+    if (!S.enabled) return;
+    if (on) {
+        W.resting = W.renew = 0;
+        W.since = W.wake_at = 0;
+        S.busy[0] = 0;
+        S.sw_until = 0;
+        S.restart = 0;
+        g_on = 0;
+        turn_off();
+    } else {
+        V.tries = 0;
+        V.at = 0;
+        turn_on();                             // if it fails, revive() tries again
+    }
 }
 
 static void select_network(const char* h, int from_join)
@@ -1971,6 +2023,7 @@ static void handle(const char* name)
     const char* v = line[0];
     if (strcmp(v, "bluetooth") || (line[1][0] == '1') != B.on) logf_("command %s", v);     // that one is repeated
     // If a page command comes while resting, then end the rest
+    if (!strcmp(v, "receiver")) return;        // only wakes receiver_tick()
     if (W.resting && strcmp(v, "bluetooth")) rest_end("a command", strcmp(v, "off") != 0);
     // Page's choice comes first (join/connect re-read networks, dropping a pin)
     if (!strcmp(v, "on") || !strcmp(v, "off") || !strcmp(v, "join") || !strcmp(v, "connect") || !strcmp(v, "forget"))
@@ -2058,7 +2111,8 @@ int main(int argc, char** argv)
     logf_("start, enabled=%d%s", S.enabled, g_debug ? ", debug mode" : "");
     if (!wlan0_exists()) udhcpc_stop();        // clients left by an earlier wifid
     conf_nosae();                              // before wpa_supplicant reads networks
-    if (S.enabled && !(wlan0_exists() && supplicant_running())) revive();
+    receiver_tick();
+    if (S.enabled && !g_held && !(wlan0_exists() && supplicant_running())) revive();
     else if (wlan0_exists() && supplicant_running()) {
         char r[32];
         debug_capability();
@@ -2088,6 +2142,7 @@ int main(int argc, char** argv)
             if (cmd) break;
         }
         if (cmd) handle_all();
+        receiver_tick();
         wait_ms = tick();
         if (S.restart && S.enabled) { restart_driver(); wait_ms = tick(); }
         S.restart = 0;
