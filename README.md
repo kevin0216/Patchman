@@ -30,10 +30,18 @@
 | ![首頁：YouTube Music、DLNA 與卡片模擬器](docs/screenshots/home.png) | ![注音鍵盤](docs/screenshots/zhuyin.png) | ![文字輸入：英文、日文、注音](docs/screenshots/keyboards.png) |
 | **聲音設定** | **Wi-Fi** | **USB DAC Direct 模式** |
 | ![DSEE Ultimate 與藍牙音效處理](docs/screenshots/settings-sound.png) | ![Wi-Fi 設定頁](docs/screenshots/wifi.png) | ![USB DAC 低延遲 Direct 模式](docs/screenshots/usbdac.png) |
-| **YouTube Music（離線）** | | |
-| ![沒有 Wi-Fi 時仍可播放下載項目](docs/screenshots/ytm-offline.png) | | |
 
-狀態列（格式、NFC、Sony 原生音量圖示、電量百分比）：
+### YouTube Music
+
+| 首頁 | 搜尋結果 | 專輯 |
+| :---: | :---: | :---: |
+| ![YouTube Music 首頁：搜尋、最近播放、我的最愛與下載項目](docs/screenshots/ytm-home.png) | ![YouTube Music 搜尋結果](docs/screenshots/ytm-search.png) | ![專輯頁面，可下載整張專輯](docs/screenshots/ytm-album.png) |
+| **正在播放** | **接下來播放** | **沒有 Wi-Fi 時** |
+| ![正在播放：AAC 256 kbps 與 DSEE Ultimate](docs/screenshots/ytm-playing.png) | ![待播清單與自動播放](docs/screenshots/ytm-queue.png) | ![沒有 Wi-Fi 時仍可播放下載項目](docs/screenshots/ytm-offline.png) |
+
+### 狀態列
+
+DSEE 標誌、音訊格式、NFC、Wi-Fi、Sony 原生音量圖示與電量百分比：
 
 ![狀態列](docs/screenshots/statusbar.png)
 

@@ -35,10 +35,18 @@ and Japanese.
 | ![Home: YouTube Music, DLNA and the card emulator](docs/screenshots/home.png) | ![Zhuyin keyboard](docs/screenshots/zhuyin.png) | ![Text input: English, Japanese, Zhuyin](docs/screenshots/keyboards.png) |
 | **Sound settings** | **Wi-Fi** | **USB DAC Direct mode** |
 | ![DSEE Ultimate and Bluetooth sound effects](docs/screenshots/settings-sound.png) | ![Wi-Fi settings page](docs/screenshots/wifi.png) | ![Low-latency Direct mode for USB DAC](docs/screenshots/usbdac.png) |
-| **YouTube Music (offline)** | | |
-| ![Downloads still play without Wi-Fi](docs/screenshots/ytm-offline.png) | | |
 
-Status bar (format, NFC, Sony's own volume icon, battery percentage):
+### YouTube Music
+
+| Home | Search results | Album |
+| :---: | :---: | :---: |
+| ![YouTube Music home: search, recently played, favourites and downloads](docs/screenshots/ytm-home.png) | ![YouTube Music search results](docs/screenshots/ytm-search.png) | ![Album page, with a button to download the whole album](docs/screenshots/ytm-album.png) |
+| **Now Playing** | **Up next** | **Without Wi-Fi** |
+| ![Now Playing: AAC 256 kbps with DSEE Ultimate](docs/screenshots/ytm-playing.png) | ![The play queue and Autoplay](docs/screenshots/ytm-queue.png) | ![Downloads still play without Wi-Fi](docs/screenshots/ytm-offline.png) |
+
+### Status bar
+
+DSEE logo, audio format, NFC, Wi-Fi, Sony's own volume icon and battery percentage:
 
 ![Status bar](docs/screenshots/statusbar.png)
 
