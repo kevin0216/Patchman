@@ -408,10 +408,10 @@ require_space /contents 22770
 ARCHIVE_READY=1
 UPG="/contents/$(nvpstr ufn).UPG"
 fwpchk -f "$UPG" -c -2 "$ARCHIVE_STAGE/bundle.raw" || fail "Extract bundle"
-BUNDLE_HASH="$("$BB" head -c 22202153 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
-[ "$BUNDLE_HASH" = 'd1aa1d7982ee7830ba8c2eb874d09c028b164c34940449c737e70820913e2910' ] || fail "Bundle checksum"
+BUNDLE_HASH="$("$BB" head -c 22202263 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
+[ "$BUNDLE_HASH" = '516a3d213c7c656d59c6a50be060faa1eb036dc555eb79f24484a835f9f0bd1b' ] || fail "Bundle checksum"
 STREAM_OK=0
-if "$BB" head -c 22202153 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
+if "$BB" head -c 22202263 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
     hash_is "$ARCHIVE_STAGE/probe" '651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3' && STREAM_OK=1
 fi
 "$BB" rm -f "$ARCHIVE_STAGE/probe"
@@ -422,7 +422,7 @@ if [ "$STREAM_OK" = 1 ] && [ "$CONTENTS_FREE" -ge 45212 ]; then
     echo "mode: contents extraction; small data partition reserved for runtime"
 else
     MODE=data
-    require_space /data 36225
+    require_space /data 36226
     echo "mode: ext4 fallback; tar stdout unavailable or contents space limited"
 fi
 "$BB" mkdir -p "$TMP" || fail "Temporary directory"
@@ -430,7 +430,7 @@ STAGING_READY=1
 if [ "$MODE" = data ]; then "$BB" chmod 700 "$TMP" || fail "Staging permissions"; fi
 "$BB" mkdir -p "$TMP/files" || fail "Bundle directory"
 # One-pass unpack in both modes (busybox tar works on FAT too, put() sets owners and modes)
-"$BB" head -c 22202153 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
+"$BB" head -c 22202263 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
 for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones zhuyin-phrases wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide net-spectrum net-spectrum-js usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost usb-awake nfcemu pmnfc nfc-panel nfc-state nfc-text net-img-card net-img-card-pressed net-nfc-page nfc-add nfc-list-row nfc-types nfc-off nfc-img-large nfc-img-felica nfc-img-stat nfc-img-add kernel-tune cassette-tapes cassette-text cassette-row cassette-panel cassette-taperow cassette-tape-ahf cassette-tape-bhf cassette-tape-chf cassette-tape-duad cassette-tape-jhf cassette-tape-metal cassette-tape-metal-master cassette-tape-ucx-s cassette-reels-chf cassette-reels-metal-master list-edges list-edges-js option-marks-js choice-row hold-keys nfc-splash net-lyrics net-downloads-entry net-download-mark goto-icon lyrics-lookup lyrics-sync lyrics-mark lyrics-icon pmkeep; do
     [ -f "$TMP/files/$member" ] || fail "Extract member: $member"
 done
@@ -447,7 +447,7 @@ hash_is "$TMP/files/topbar-rightcluster" "afcd83e77d9d6159c15cb66d64171f9e0b0676
 hash_is "$TMP/files/topbar-speakerglyph" "3714c03b67c2d808b35596b0bc54b4384a70ceae8da6481dacf1737d91af695c" || fail "Payload checksum: topbar-speakerglyph"
 hash_is "$TMP/files/list-search" "6ee5875bc549473fcfeb721b10ce2ace906ab31fac2960584816ed60f36a1ab3" || fail "Payload checksum: list-search"
 hash_is "$TMP/files/all-tracks" "41a61769145f9c60347c70eb7117f0c043bb8308719243aa9738ec19ea807c98" || fail "Payload checksum: all-tracks"
-hash_is "$TMP/files/bt-panel" "1254418396de2a84e147a276603c240d108e2cf738bc2f21fb870c2d78c85427" || fail "Payload checksum: bt-panel"
+hash_is "$TMP/files/bt-panel" "8ec018b152a0f2d4854c6ec880bbf48da728b5418887a0804785459ed019064f" || fail "Payload checksum: bt-panel"
 hash_is "$TMP/files/bt-button" "1ad9285947907f4518e5705478af1a2e7fdcefd60b0637d56577395bfa7715cc" || fail "Payload checksum: bt-button"
 hash_is "$TMP/files/btrx" "390e797d3a854253d13712626ebfc470fdfc2a7be8e66e437bb2cbe79e1ffd9d" || fail "Payload checksum: btrx"
 hash_is "$TMP/files/listsearch" "81f73677a768e8ee4bd21743003b068c44875696c0b70cabab853280f239d4c2" || fail "Payload checksum: listsearch"

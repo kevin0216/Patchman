@@ -239,19 +239,19 @@ Wi-Fi goes off while the receiver is on, because both share one radio and the li
 the phone dropped otherwise. It comes back when the receiver ends, if it was on before.
 
 In Bluetooth receiver mode (Sony's **Bluetooth Receiver** function, with a phone
-connected), the receiver screen now has two halves:
+connected), the receiver screen now has two parts:
 
 | Part | Shows |
 | --- | --- |
-| **Upper half** | Sony's own content: the Walkman and wireless picture (cropped to what it draws, so the Walkman is almost full size), codec and the phone's name |
-| **Lower half** | The phone's **track title**, **artist · album**, Sony's **seek bar** with elapsed and total time, **previous / play-pause / next**, and **Phone volume − / +** (with a level bar when the phone reports its level) |
+| **Upper part** | Sony's own content: the title (without the space around it), the Walkman and wireless picture (cropped to what it draws, so the Walkman is almost full size), codec and the phone's name |
+| **Lower part** | The phone's **track title**, **artist · album**, Sony's **seek bar** with elapsed and total time, **previous / play-pause / next**, and **Phone volume − / +** (with a level bar when the phone reports its level) |
 
 **No seeking (r41).** The bar and times show the phone's position only. Bluetooth
 remote control has no "go to position" command; r11 to r40 pressed the phone's
 fast-forward or rewind until the position was reached, which most phone apps
 ignore (the one tested on a Galaxy Z Fold7 did), so the bar no longer takes a drag.
 
-The lower half looks like Sony's Now Playing: the playback buttons are the
+The lower part looks like Sony's Now Playing: the playback buttons are the
 player's own (the same images, so they follow a Walkman One theme), the seek
 bar and fonts are Sony's, and − / + are the buttons of Sony's volume dialog
 (the thin − and +, with "Phone volume" between them as Sony shows "VOLUME").
@@ -262,7 +262,7 @@ status, the playback buttons and absolute volume, but Sony's player never
 showed it. Patchman's small **btrx** helper connects to that service, like
 Sony's own components do, and passes the information to the screen.
 
-- The lower half appears only while the phone's AVRCP link is up. Until then,
+- The lower part appears only while the phone's AVRCP link is up. Until then,
   and if btrx is not running, the screen looks exactly as before.
 - **Phone volume** changes the phone's media volume: − / + send the phone's
   volume keys. If the phone also reports its volume level to the Walkman
@@ -275,7 +275,7 @@ Sony's own components do, and passes the information to the screen.
   title, artist and album; some send only a title or nothing ("No track
   information"). Playback buttons work with nearly every phone.
 
-If the lower half never appears, put an empty file named `Nextman-debug` on the internal storage,
+If the lower part never appears, put an empty file named `Nextman-debug` on the internal storage,
 restart the player twice (cable or not) and send `sony_btrx.log` from the internal storage: it
 lists the bridge's start-up and the first events it received.
 

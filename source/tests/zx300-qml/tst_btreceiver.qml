@@ -6,7 +6,7 @@ import "../../targets/nw-zx300/ui/i18n/Tr.js" as Tr
 Rectangle {
     id: screen
     width: 480
-    height: 692                // the receiver screen on the player
+    height: 662                // the receiver screen on the player
     color: "black"
     property int state_type: 3
     property string main_button_title: "Disconnect"
@@ -126,15 +126,16 @@ Rectangle {
             p.applyState(state({ play: 2, position: 10000, length: 200000, at: Date.now() - 30000 }))
             compare(p.position, 10000)
         }
-        // Halves the screen when linked
-        function test_halves_when_linked() {
+        // Splits the screen when linked
+        function test_splits_when_linked() {
             p.applyState(state({}))
             verify(p.shown)
             var lower = child("patchmanBtReceiverLower")
             verify(lower.visible)
-            compare(p.middle, Math.max(Math.round(88 + (692 - 88) / 2), 692 - 8 - 300))   // 300 px of controls and an 8 px margin
+            compare(p.middle, 662 - 4 - 316)                  // the controls at their full size
+            compare(titleArea.height, 54)                     // no space around the title's button
             compare(lower.y, p.middle)
-            // Sony's content fits the upper half, its button above the middle
+            // Sony's content fits above the divider, its button too
             compare(device.anchors.topMargin, 8)
             verify(device.y + device.height <= mainButton.y - 16 + 0.5, "device name above button")
             compare(mainButton.y + mainButton.height, p.middle - 14)
@@ -143,8 +144,18 @@ Rectangle {
             // Restored when the link drops
             screen.state_type = 1
             verify(!p.shown)
+            compare(titleArea.height, 88)
             compare(device.anchors.topMargin, 40)
             compare(mainButton.anchors.bottomMargin, 14)
+        }
+        // Low screen: the picture keeps its least room, the lower part shrinks
+        function test_low_screen() {
+            screen.height = 560
+            p.applyState(state({}))
+            compare(p.middle, 54 + 186 + 48)
+            verify(child("patchmanBtReceiverLower").u < 1)
+            screen.height = 662
+            compare(child("patchmanBtReceiverLower").u, 1)
         }
         // Walkman picture bands: only the Walkman and waves, one scale (max 80%)
         function test_walkman_picture_bands() {
@@ -158,9 +169,13 @@ Rectangle {
             compare(mainImage.opacity, 0)                     // Sony's image keeps its place for the labels
             compare(mainImage.height, p.imageHeight)
             compare(picture.y, mainImage.y)
-            compare(p.bandScale, p.maxBandScale)              // room for more: kept at 80%
+            compare(p.bandScale, p.maxBandScale)              // 80% with the controls at their full size
             compare(mainImage.anchors.topMargin, p.imageTopMargin)
-            verify(p.imageTopMargin > 0, "group centred in the upper half")
+            // Room for more: still 80%, centred
+            screen.height = 800
+            compare(p.bandScale, p.maxBandScale)
+            verify(p.imageTopMargin > 0, "group centred above the divider")
+            screen.height = 662
             verify(device.y + device.height <= p.middle, "name above the divider")
             screen.state_type = 1
             compare(mainImage.opacity, 1)
@@ -168,6 +183,20 @@ Rectangle {
             mainButton.visible = true
             mainImage.source = Qt.resolvedUrl("stub-btreceiver.png")
             screen.state_type = 3
+        }
+        // Rows of the lower part: room between them, none past the end
+        function test_lower_rows_have_room() {
+            mainButton.visible = false
+            p.applyState(state({}))
+            var lower = child("patchmanBtReceiverLower")
+            compare(lower.u, 1)
+            function top(name) { return child(name).mapToItem(lower, 0, 0).y }
+            function bottom(name) { return top(name) + child(name).height }
+            verify(top("patchmanBtReceiverProgress") - bottom("patchmanBtReceiverArtist") >= 12, "artist to times")
+            verify(top("patchmanBtReceiverPlay") - bottom("patchmanBtReceiverProgress") >= 10, "seek bar to buttons")
+            verify(top("patchmanBtReceiverVolume") - bottom("patchmanBtReceiverPlay") >= 0, "buttons to volume")
+            verify(bottom("patchmanBtReceiverVolume") <= lower.height, "volume above the end")
+            mainButton.visible = true
         }
         // Picture keeps its own size after the fill mode goes back
         function test_sony_picture_own_size_after() {

@@ -435,8 +435,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "d1aa1d7982ee7830ba8c2eb874d09c028b164c34940449c737e70820913e2910",
-  "bundle_size": 22202153,
+  "bundle_sha256": "516a3d213c7c656d59c6a50be060faa1eb036dc555eb79f24484a835f9f0bd1b",
+  "bundle_size": 22202263,
   "new_members": [
     {
       "name": "list-search",
@@ -457,7 +457,7 @@
       "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
-      "sha256": "1254418396de2a84e147a276603c240d108e2cf738bc2f21fb870c2d78c85427"
+      "sha256": "8ec018b152a0f2d4854c6ec880bbf48da728b5418887a0804785459ed019064f"
     },
     {
       "name": "bt-button",

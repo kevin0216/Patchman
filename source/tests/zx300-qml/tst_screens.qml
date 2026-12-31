@@ -111,7 +111,7 @@ Item {
             screenLoader.source = "framework/BtReceiver.qml"
             compare(screenLoader.status, Loader.Ready, "receiver screen loads")
             var screen = screenLoader.item
-            screen.height = 692
+            screen.height = 662
             screen.state_type = 3
             screen.connected_device_name = "Pixel 9"
             screen.connection_codec_name = "LDAC"
@@ -129,15 +129,18 @@ Item {
             verify(panel.deviceLabel.y + panel.deviceLabel.height <= panel.mainButton.y, "Sony's content in the upper half")
             compare(findChild(panel, "patchmanBtReceiverTitle").text, "Song")
             // Phone connected: picture takes the button's room
-            var withButton = panel.imageRoom
+            compare(panel.titleArea.height, 54)
+            compare(panel.imageRoom, panel.middle - 54 - 94 - 92)
             screen.main_button_title = ""
-            compare(panel.imageRoom, withButton + 92)
+            compare(panel.imageRoom, panel.middle - 54 - 94)
+            compare(panel.lowerHeight, panel.lowerContent + panel.bottomGap)
             compare(panel.mainImage.height, panel.imageHeight)
             if (panel.mainImage.implicitHeight > 0) compare(panel.imageHeight, Math.min(panel.mainImage.implicitHeight, panel.imageRoom))
             verify(panel.deviceLabel.y + panel.deviceLabel.height <= panel.middle, "name above the divider")
             verify(panel.middle - (panel.deviceLabel.y + panel.deviceLabel.height) <= 40, "no large gap under the name")
             screen.main_button_title = "Disconnect"
             screen.state_type = 1
+            compare(panel.titleArea.height, 88)
             compare(panel.mainButton.anchors.bottomMargin, 14)
             compare(panel.deviceLabel.anchors.topMargin, 40)
         }

@@ -37,15 +37,17 @@ Item {
     // Android sends "Not Provided" when the app gives no title
     readonly property string trackTitle: info.title && info.title !== "Not Provided" ? info.title : ""
 
-    // Divider position for the lower half
-    readonly property real contentTop: titleArea ? titleArea.y + titleArea.height : 88
-    readonly property real bottomGap: 8
-    readonly property real lowerContent: 300
-    readonly property real middle: Math.round(Math.max(contentTop + (height - contentTop) / 2, height - bottomGap - lowerContent))
+    // Divider position: the phone's part gets its full height, the picture the rest
+    readonly property real titleHeight: 54      // Sony's title row without the space around its button
+    readonly property real contentTop: titleArea ? titleArea.y + titleHeight : titleHeight
+    readonly property real bottomGap: 4
+    readonly property real lowerContent: 316
+    readonly property real minImageRoom: 48
+    readonly property real middle: Math.round(Math.max(contentTop + belowImage + minImageRoom, height - bottomGap - lowerContent))
     readonly property real lowerHeight: height - middle
     // Room below the picture for Sony's codec, name and button
     readonly property real belowImage: 94 + (mainButton && mainButton.visible ? 92 : 0)
-    readonly property real imageRoom: Math.max(48, middle - contentTop - belowImage)
+    readonly property real imageRoom: Math.max(minImageRoom, middle - contentTop - belowImage)
 
     // Show only the two bands of Sony's connected picture
     readonly property var bands: [[62, 228], [305, 368]]
@@ -78,12 +80,14 @@ Item {
     function layoutSony() {
         if (!shown) { restoreSony(); return }
         if (!saved) saved = {
+            titleHeight: titleArea ? titleArea.height : 0,
             fillMode: mainImage ? mainImage.fillMode : 0,
             opacity: mainImage ? mainImage.opacity : 1,
             imageMargin: mainImage ? mainImage.anchors.topMargin : 0,
             deviceMargin: deviceLabel ? deviceLabel.anchors.topMargin : 0,
             buttonMargin: mainButton ? mainButton.anchors.bottomMargin : 0
         }
+        if (titleArea) titleArea.height = titleHeight
         if (mainImage) {
             mainImage.fillMode = Image.PreserveAspectFit
             mainImage.height = imageHeight
@@ -97,6 +101,7 @@ Item {
         if (!saved) return
         var s = saved
         saved = null
+        if (titleArea) titleArea.height = s.titleHeight
         if (mainImage) {
             var image = mainImage
             image.fillMode = s.fillMode
@@ -231,7 +236,7 @@ Item {
     }
 
     ////////////////////////////////
-    // Lower half (phone's music) //
+    // Lower part (phone's music) //
     ////////////////////////////////
 
     function styleSize(name, fallback) {
@@ -257,7 +262,7 @@ Item {
         y: panel.middle
         width: panel.width
         height: panel.lowerHeight
-        // designed for 300 px, shrinks evenly if less
+        // Designed for lowerContent, shrinks evenly if less
         readonly property real u: Math.min(1, (height - panel.bottomGap) / panel.lowerContent)
 
         Image {
@@ -293,6 +298,7 @@ Item {
             objectName: "patchmanBtReceiverArtist"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: title.bottom
+            anchors.topMargin: 2 * lower.u
             width: 440
             height: 30
             horizontalAlignment: Text.AlignHCenter
@@ -311,7 +317,7 @@ Item {
             objectName: "patchmanBtReceiverProgress"
             visible: panel.length > 0
             x: 0
-            y: 78 * lower.u
+            y: 91 * lower.u
             width: parent.width
             height: 24 + 4 + 10
             Text {
@@ -375,7 +381,7 @@ Item {
         Row {
             id: transport
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 120 * lower.u
+            y: 139 * lower.u
             spacing: 10
             TransportButton {
                 objectName: "patchmanBtReceiverPrev"
@@ -408,7 +414,7 @@ Item {
             id: volumeRow
             objectName: "patchmanBtReceiverVolume"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 222 * lower.u
+            y: 240 * lower.u
             height: 76 * lower.u
             TransportButton {
                 objectName: "patchmanBtReceiverVolDown"

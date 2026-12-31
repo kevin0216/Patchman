@@ -185,7 +185,7 @@ removes whole-line comments and adds a `Loader`) loads `ui/btrx/BtReceiverPanel.
 The panel finds Sony's title area, picture, device-name label and button by
 their properties, and while the AVRCP link is up sets the picture height,
 the name's top margin and the button's bottom margin so Sony's content fills the
-upper half; it restores them explicitly (Binding's restore behaviour differs
+upper part; it restores them explicitly (Binding's restore behaviour differs
 between Qt 5.3 and 5.15).
 
 **Process start-up (r5).** A Sony service client only works inside Sony's
@@ -296,12 +296,13 @@ and draws the two bands from the same source in clipped items, 10 px apart and
 at one scale, sized from `sourceSize` (with a fixed height and
 PreserveAspectFit, Qt changes an Image's implicit width). A picture of another
 size is scaled whole instead. With a phone connected Sony hides its main
-button, so no room is kept for it. The receiver screen is 692 px tall on the
-player (measured: title 88 px, Sony's bottom bar below the screen); the
-divider sits 308 px above its bottom (300 px of controls, 8 px margin), or
-halfway, whichever is lower; the transport buttons are 100 px. The Walkman is
-capped at 80% of its size (r8's 93% looked too large on the player), against
-52% in r6.
+button, so no room is kept for it. The receiver screen is 662 px tall on the
+player. While a phone is connected Sony's title row is cut from 88 px to 54 px,
+the height of its round button (its parts are centred in it, so only the empty
+space goes). The divider sits 320 px above the bottom (316 px of controls, 4 px
+margin) and moves down only if Sony's part would leave the picture less than
+48 px; the transport buttons are 100 px. The Walkman is capped at 80% of its
+size, which is also what the room above the divider gives.
 
 ## Zhuyin, seeking and high gain (r11)
 
@@ -1283,6 +1284,7 @@ What changed:
 - *pmkeep* (native/pmkeep.cpp, glibc only): `pmkeep BIN_DIR LOG_DIR "HELPER [ARG]"...`, one per boot, started by the launcher for btrx, listsearch, wifid, pmboost and pmnfc. Blocks in waitpid; 2 s before the first restart, four times longer each, 10 min at most, left alone after 8 failures in a row (forgotten after 10 min up). Exit codes 0, 3, 4, 127 and SIGTERM, SIGINT, SIGHUP are taken as meant. It execs the helpers rather than forking them from inside, since Sony's libraries start threads before main. `tests/zx300-keep`.
 - *wifid.* `child_end`: no child is waited for longer than 20 s (`iw` 5 s). `link_signal`: SIGNAL_POLL and `iw` every 5 s, 15 s with the screen off, at once for a new access point, a pin or a move. `saved_count`: wpa.conf read again only when its inode, size or time changed. The udhcpc pid is remembered. inotify events count only for `cmd.N`; a changed state or `wpa_state` brings the next tick after 1 s (the self-wake had hidden that a join after a rest was seen 10 s late). `rest_quiet`: while resting only the backlight, state.json and the supplies are read, wpa_supplicant every 30 s. Three missing PINGs before "off". `revive`: radio and wpa_supplicant started again 2 s after they are found gone, then after 30 s, 2, 10 and 10 min; `enabled` is cleared only by the page's own failed "on". Commands go by file time. Control socket path new per request. SSIDs of control characters fit the JSON. `WIFI_TIME_CEIL` 2038-01-01 (`struct alarm_ts` is 32-bit). roam-sim: `late` and `died` (11 scenarios).
 - *Wi-Fi off during the Bluetooth receiver.* Wi-Fi and Bluetooth share one radio, and on 2.4 GHz the link to the phone stalled (LDAC underflows) and dropped. When the app hook sees Sony's function mode 7 start or end it drops a `receiver` command that wakes wifid; `receiver_tick` reads the mode from `/tmp/patchman-app/state` (also at each tick and at wifid's start, so a restart of either cannot miss it), switches the radio off, and on again at the end. The user's switch (`enabled`) is never changed by this: on or off in the page meanwhile counts for afterwards. wifi.json says `"receiver":true`. Test: roam-sim.py `receiver`.
+- *Receiver page with more room.* The lower part was designed for a 692 px screen and never rose above the middle; the screen is 662 px, so it was drawn at 93% with the rows touching. The empty space around Sony's title (34 px) now goes to the lower part, the divider follows the lower part's own height, and the rows are further apart. The picture keeps its 80%. Tests: `tst_btreceiver` `test_lower_rows_have_room` and `test_low_screen`, `tst_screens`.
 - *netplayd.* `offline.rs`: `load` takes `albums`; a song without an album becomes a single; `index.new` synced, `index.json` kept as `index.bak`, a file that does not parse renamed `index.bad`; part files synced before the rename. `output.rs`: wake locks count their holders; `after_crash` (unlock, `restore`) at start and before the supervisor's 10 min pause; `spawn_sony` stops trying after 10 s or for a command; aplay's flush ends the old aplay first. `serve.rs`: `wait_command` reads the event names; `round_wait` 200 ms while loading, playing on a lit screen or within 3 s of a command, else 1 s (3 s stopped); `PageStore` drops the least recently used page and keeps the last three Homes. `jsc.rs`: bytecode synced; if QuickJS cannot use it, compiled again once, the old one kept until the new one is done. `player.rs`: the loading wake lock goes at a pause. `yt.rs`: the session saved outside its lock, answers read through a BufReader. `dlna.rs`: a server that ended is started again; `receive` reads SSDP through socket2, because std's `recv_from` leaves the address uninitialised and asserts its length, and a read ended by `shutdown` comes with length 0 (seen on the Walkman's 3.10 kernel): with an old IPv4 address left there, a network change aborted netplayd (three times in the logs of 2026-12). Under emulation, 200 level files cost 4 ticks of CPU instead of 53.
 - *dsee.cpp.* The watcher polls a pipe (`poke`, from Sony's calls, never from frames): 100 ms for 3 s after a call, 500 ms while DSEE waits for frames, else 1 s. It reads the switch into `g_want` and loads the engine; `EffectExecuteDSX` only loads two atomics. `EffectFinalizeDSX` frees the unit's slot. Log cut at 256 KB. `test-dsee-shim.sh` passes ("no DSEE" 1.1 s after the last frame, was 2.0).
 - *pmlevel.* Waits for a command while off; otherwise until the next write is due.
