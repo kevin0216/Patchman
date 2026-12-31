@@ -435,8 +435,8 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "516a3d213c7c656d59c6a50be060faa1eb036dc555eb79f24484a835f9f0bd1b",
-  "bundle_size": 22202263,
+  "bundle_sha256": "34de5f7f0cc6f4d439aaac69da6a87f72ecad633276388d232e9a052cba1337b",
+  "bundle_size": 22202262,
   "new_members": [
     {
       "name": "list-search",
@@ -1110,7 +1110,7 @@
       "source": "targets/nw-zx300/ui/info/InfoVersion.js",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoVersion.js",
-      "sha256": "448850c7f0305ad14c4c431abe1510e0c1b17556a7dc79906a4a6c2be2b25aad"
+      "sha256": "b21443a432eaec5bc02422a461a9467dcb19963b63fb7bc68f21e77f0767ff96"
     },
     {
       "name": "info-art",
