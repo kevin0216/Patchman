@@ -124,7 +124,27 @@ Patchman 原有的檔案屬於其原作者（上游 Patchman 沒有設定授權�
 Nextman 使用的第三方元件及其授權條款（PolyForm Noncommercial、GPL、LGPL、MPL、MIT、BSD、ISC、
 Apache 2.0、Unicode 等）列於 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-- 本儲存庫不包含 Sony 的韌體、程式或介面檔案；但**發行的安裝包**含有 Sony 的更新工具
-  （`FirmwareUpdateTool.exe`、`WmFwUpdater.dll`）以及在原處修補的 Sony 播放器，這些屬於 Sony，
-  不在任何開放授權範圍內。
-- 部分程式碼來自 Cinder，採 PolyForm Noncommercial 1.0.0 授權，**不得用於商業用途**。
+部分程式碼來自 Cinder，採 PolyForm Noncommercial 1.0.0 授權，**不得用於商業用途**。
+
+### Sony 的檔案
+
+本儲存庫不包含 Sony 的韌體、程式或介面檔案，但**發行的安裝包**含有下列 Sony 檔案：
+
+| 檔案 | 內容 | 來源 |
+| --- | --- | --- |
+| `FirmwareUpdateTool.exe`、`WmFwUpdater.dll` | Windows 韌體更新工具 | Patchman v1.5.1 安裝包 |
+| `HgrmMediaPlayerApp` | Walkman 播放器，介面經 Patchman 與 Nextman 修改 | Walkman One 韌體 |
+| `hagodaemon`、`bootswitcher.sh` | 音訊常駐程式與開機指令碼 | Walkman One 韌體 |
+| `audio.primary.icx1295.so`、`DseeAi.bin` | DSEE Ultimate 引擎與 AI 模型 | NW-ZX500 韌體 |
+| `tape*.png`、`reels*.png` | 卡帶畫面的卡帶與轉軸圖片 | NW-A100 韌體，由 Wampy 擷取 |
+
+**這些檔案的著作權屬於 Sony，保留所有權利。** Sony 沒有以開放授權釋出它們，因此不適用 Nextman 的
+GPL-3.0 或上述任何授權，Nextman 也無法授予你使用、修改或再散布它們的權利。
+Sony 的規定見 [Notes on the software](https://helpguide.sony.net/dmp/nwzx300/v1/en/contents/TP0001449066.html)
+與 Walkman 隨附的「重要資訊」（Important Information），逐項清單見
+[THIRD-PARTY-NOTICES.md 第 7 節](THIRD-PARTY-NOTICES.md#7-not-covered-sony-walkman-one-microsoft-patchman)。
+
+### 商標
+
+Walkman、DSEE、DSEE HX、DSEE Ultimate 與 FeliCa 是 Sony 的商標或註冊商標。
+YouTube 與 YouTube Music 是 Google LLC 的商標。其他名稱屬於各自的權利人，在此僅用於說明相容性與功能。
