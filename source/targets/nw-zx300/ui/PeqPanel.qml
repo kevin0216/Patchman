@@ -12,7 +12,8 @@ Rectangle {
     objectName: "patchmanPeqPanel"
     color: typeof viewstyle !== "undefined" ? viewstyle.bgcolor.D1 : "black"
     signal closed()
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
+    // Follow Sony's language change (read in each text, a property would keep "" and never tell)
+    function pmLang() { return typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : "" }
     property string runtimeUrl: "file:///data/sony-peq/runtime/"
     property bool busy: false
     property bool eqEnabled: false
@@ -106,7 +107,7 @@ Rectangle {
         id: titleArea
         objectName: "patchmanPeqTitle"
         z: 11
-        titleText: PmText.t("Parametric EQ") + panel.pmLang
+        titleText: PmText.t("Parametric EQ") + panel.pmLang()
         visibleMusicLibraryTopicon: false
         fontWeight: Font.Light
     }
@@ -133,8 +134,8 @@ Rectangle {
                 onMovedYPosition: Edges.move(peqSwitch, posY)
                 onEdgeReleased: Edges.release(peqSwitch)
                 onEdgeCanceled: Edges.release(peqSwitch)
-                title: PmText.t("Parametric EQ") + panel.pmLang
-                description: (panel.selected.length ? panel.selected : PmText.t("No profile selected")) + panel.pmLang
+                title: PmText.t("Parametric EQ") + panel.pmLang()
+                description: (panel.selected.length ? panel.selected : PmText.t("No profile selected")) + panel.pmLang()
                 checked: panel.eqEnabled
                 enabled: !panel.busy && panel.backendReady
                 onClicked: panel.toggle()
@@ -149,7 +150,7 @@ Rectangle {
                     x: panel.leftMargin
                     y: 30
                     width: 440
-                    text: PmText.t("Load profile (.txt)") + panel.pmLang
+                    text: PmText.t("Load profile (.txt)") + panel.pmLang()
                     color: viewstyle.textcolor.L2
                     font.pixelSize: viewstyle.textsize.S
                     font.weight: Font.Normal
@@ -177,14 +178,14 @@ Rectangle {
                 height: visible ? 84 : 0
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
-                text: PmText.t("No .txt profiles in PEQ") + panel.pmLang
+                text: PmText.t("No .txt profiles in PEQ") + panel.pmLang()
                 color: viewstyle.textcolor.L2
                 font.pixelSize: viewstyle.textsize.M
                 font.weight: Font.Light
             }
             ChoiceRow {
                 objectName: "patchmanPeqRefresh"
-                title: PmText.t("Refresh") + panel.pmLang
+                title: PmText.t("Refresh") + panel.pmLang()
                 enabled: !panel.busy
                 dimmed: false
                 onTapped: panel.request("refresh", "")
@@ -196,7 +197,7 @@ Rectangle {
                 height: implicitHeight + 40
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
-                text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Tap a profile to load and enable it.")) + panel.pmLang
+                text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Tap a profile to load and enable it.")) + panel.pmLang()
                 color: viewstyle.textcolor.L2
                 font.pixelSize: viewstyle.textsize.S
                 font.weight: Font.Light

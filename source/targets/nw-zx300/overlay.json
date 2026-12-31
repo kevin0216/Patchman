@@ -356,12 +356,12 @@
     },
     "panel": {
       "input_sha256": "bf7f0e5915dbbdc08ef5c1117c516b9764bf014865b98d8a8631310b54c70039",
-      "output_sha256": "9b7dfd20ebf8daa316b05515a36502392ab45f8abf1528f9edd927d0fb01913c",
+      "output_sha256": "c336c6d5ffb2f724a4e7dd31f6e6a4be56943db0ac72a720d67a63e892b66ed1",
       "source": "targets/nw-zx300/ui/PeqPanel.qml"
     },
     "sort-panel": {
       "input_sha256": "a942290769a13f91abc7983552f25b3e761569cccb8794e0c54e2f9170a95494",
-      "output_sha256": "ba12eb50876490b59b06cf7c244c956e43997abd196ce2a4cd2fbd5ea4488ead",
+      "output_sha256": "114ec9810a74aa6e2bcb757a52ce0f5237d9c93fc53f00484bbf9631bd29bf9e",
       "source": "targets/nw-zx300/ui/SortingOptions.qml"
     },
     "audio-path": {
@@ -435,15 +435,15 @@
       "source": "targets/nw-zx300/ui/cassette/CassettePreferences.qml"
     }
   },
-  "bundle_sha256": "5eb8171fdea4490cbc0ec30efd1c939ec0ee2da5abd54dfa6c82933b10bf4047",
-  "bundle_size": 22200781,
+  "bundle_sha256": "df8deff258093ab183664e38ecfee456f76b4f32ae5b8120fffc938b5b57412e",
+  "bundle_size": 22200938,
   "new_members": [
     {
       "name": "list-search",
       "source": "targets/nw-zx300/ui/search/ListSearch.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ListSearch.qml",
-      "sha256": "1e80676164501629d7d57c252308a3c503a80ce631554b5a3f1f33b8f47e0d78"
+      "sha256": "6ee5875bc549473fcfeb721b10ce2ace906ab31fac2960584816ed60f36a1ab3"
     },
     {
       "name": "all-tracks",
@@ -457,7 +457,7 @@
       "source": "targets/nw-zx300/ui/btrx/BtReceiverPanel.qml",
       "mode": "644",
       "destination": "$ROOT/ui/btrx/BtReceiverPanel.qml",
-      "sha256": "f5635231832f981c5bc5a6dd96999bcaefe57f5ede5706a6d438a1cd2d68c81a"
+      "sha256": "1254418396de2a84e147a276603c240d108e2cf738bc2f21fb870c2d78c85427"
     },
     {
       "name": "bt-button",
@@ -492,7 +492,7 @@
       "source": "targets/nw-zx300/ui/search/ZhuyinKeyboard.qml",
       "mode": "644",
       "destination": "$ROOT/ui/search/ZhuyinKeyboard.qml",
-      "sha256": "b2b67dd3ada77e0ce88ea752b0772e1c8bd393a839f824e6ff5c94687eae55e2"
+      "sha256": "d60cb1abab330732a89e7799a8d7c6b1e2e4c541c03c7e0776135c7ca7cabbcd"
     },
     {
       "name": "zhuyin-key",
@@ -1096,7 +1096,7 @@
       "source": "targets/nw-zx300/ui/info/InfoCredits.qml",
       "mode": "644",
       "destination": "$ROOT/ui/info/InfoCredits.qml",
-      "sha256": "4f137ac89123d9801d73aa75d3ad0daab4492d29d94c6427dcf3dd0e10ed5f12"
+      "sha256": "f08c71925303d4ac69eb24dd0971d08ab8e88b0d7a628a9a4fefd21af3492a49"
     },
     {
       "name": "info-text",

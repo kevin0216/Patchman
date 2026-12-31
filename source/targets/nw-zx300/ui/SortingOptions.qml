@@ -11,7 +11,8 @@ Rectangle {
     objectName: "patchmanSortingOptions"
     color: typeof viewstyle !== "undefined" ? viewstyle.bgcolor.D1 : "black"
     signal closed()
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
+    // Follow Sony's language change (read in each text, a property would keep "" and never tell)
+    function pmLang() { return typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : "" }
     property string preferenceUrl: "file:///data/sony-peq/runtime/album-sort.txt"
     property string selected: "newest"
     property bool ready: false
@@ -90,7 +91,7 @@ Rectangle {
         id: titleArea
         objectName: "patchmanSortingTitle"
         z: 11
-        titleText: PmText.t("Sorting Options") + panel.pmLang
+        titleText: PmText.t("Sorting Options") + panel.pmLang()
         visibleMusicLibraryTopicon: false
         fontWeight: Font.Light
     }
@@ -118,7 +119,7 @@ Rectangle {
                     x: panel.leftMargin
                     y: 30
                     width: 440
-                    text: PmText.t("Albums inside an artist") + panel.pmLang
+                    text: PmText.t("Albums inside an artist") + panel.pmLang()
                     color: viewstyle.textcolor.L2
                     font.pixelSize: viewstyle.textsize.S
                     font.weight: Font.Normal
@@ -131,7 +132,7 @@ Rectangle {
                     objectName: "sortChoice" + index
                     radio: true
                     chosen: panel.selected === panel.choices[index]
-                    title: PmText.t(modelData) + panel.pmLang
+                    title: PmText.t(modelData) + panel.pmLang()
                     enabled: panel.ready && !panel.saving
                     dimmed: !panel.ready
                     onTapped: panel.select(panel.choices[index])
@@ -144,7 +145,7 @@ Rectangle {
                 height: implicitHeight + 40
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
-                text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Albums without a year stay at the end of year order.")) + panel.pmLang
+                text: (panel.message.length ? PmText.t(panel.message) : PmText.t("Albums without a year stay at the end of year order.")) + panel.pmLang()
                 color: viewstyle.textcolor.L2
                 font.pixelSize: viewstyle.textsize.S
                 font.weight: Font.Light

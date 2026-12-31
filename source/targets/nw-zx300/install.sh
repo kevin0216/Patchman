@@ -408,10 +408,10 @@ require_space /contents 22770
 ARCHIVE_READY=1
 UPG="/contents/$(nvpstr ufn).UPG"
 fwpchk -f "$UPG" -c -2 "$ARCHIVE_STAGE/bundle.raw" || fail "Extract bundle"
-BUNDLE_HASH="$("$BB" head -c 22200781 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
-[ "$BUNDLE_HASH" = '5eb8171fdea4490cbc0ec30efd1c939ec0ee2da5abd54dfa6c82933b10bf4047' ] || fail "Bundle checksum"
+BUNDLE_HASH="$("$BB" head -c 22200938 "$ARCHIVE_STAGE/bundle.raw" | "$BB" sha256sum | "$BB" cut -d' ' -f1)"
+[ "$BUNDLE_HASH" = 'df8deff258093ab183664e38ecfee456f76b4f32ae5b8120fffc938b5b57412e' ] || fail "Bundle checksum"
 STREAM_OK=0
-if "$BB" head -c 22200781 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
+if "$BB" head -c 22200938 "$ARCHIVE_STAGE/bundle.raw" 2>/dev/null | "$BB" tar -xzOf - queue-cache > "$ARCHIVE_STAGE/probe" 2>/dev/null; then
     hash_is "$ARCHIVE_STAGE/probe" '651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3' && STREAM_OK=1
 fi
 "$BB" rm -f "$ARCHIVE_STAGE/probe"
@@ -430,13 +430,13 @@ STAGING_READY=1
 if [ "$MODE" = data ]; then "$BB" chmod 700 "$TMP" || fail "Staging permissions"; fi
 "$BB" mkdir -p "$TMP/files" || fail "Bundle directory"
 # One-pass unpack in both modes (busybox tar works on FAT too, put() sets owners and modes)
-"$BB" head -c 22200781 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
+"$BB" head -c 22200938 "$ARCHIVE_STAGE/bundle.raw" | "$BB" tar -xzf - -C "$TMP/files" || fail "Unpack bundle"
 for member in shim profile ui-helper guard panel queue-cache log-policy goto-navigator goto-logic goto-native goto-status goto-target audio-path audio-path-labels cassette preferences tape reels wrapper boot original-daemon original-boot gate year-shim year-builder year-view year-exec year-js year-status photo-view photo-component player launcher sort-panel topbar-batteryindicator topbar-batterystate topbar-headerlayout topbar-nativebatteryicon topbar-nativeglyph topbar-playbackglyph topbar-rightcluster topbar-speakerglyph continuous-title list-search all-tracks bt-panel bt-button btrx listsearch zhuyin-js zhuyin-keyboard zhuyin-key zhuyin-tones zhuyin-phrases wifid wifi-mod-compat wifi-mod-cfg80211 wifi-mod-wmt wifi-mod-wlan wifi-wpa-supplicant wifi-wpa-cli wifi-iw wifi-dhcp wifi-state wifi-rows wifi-panel topbar-wifiglyph netplayd net-state net-home net-tiles net-row net-nowbar net-nowplaying net-music net-receiver net-img-music net-img-music-pressed net-img-receiver net-img-receiver-pressed qjs yt-solver-lib yt-solver-core net-signin net-rowoptions net-queue sstrack apphook dsee dsee-engine dsee-model dsee-state dsee-row dsee-page dsee-text i18n-tr i18n-patchman wifi-text net-text net-swipe net-swipe-area net-favorites net-meter net-loading net-minibar net-nowifi net-shuffle net-repeat net-powermenu net-img-wifi-large pmlevel wifi-fivemark dsee-bt-effects dsee-bt-state dsee-bt-unavailable llusbdac llusbdac-ko usbdac-page usbdac-text usbdac-direct usbdac-shared screen-settings-sed covers-cache covers-pins settings-fade topbar-dseebadge topbar-dsee-hx topbar-dsee-ultimate topbar-dsee-ultimate-wide net-spectrum net-spectrum-js usbdac-setting-row info-header info-credits info-text info-version info-art keyboards-js keyboards-popup keyboards-choices keyboards-names topbar-batteryhistory keyboards-globe keyboards-globe-pressed info-wordmark pmsplash topbar-activity pmboost usb-awake nfcemu pmnfc nfc-panel nfc-state nfc-text net-img-card net-img-card-pressed net-nfc-page nfc-add nfc-list-row nfc-types nfc-off nfc-img-large nfc-img-felica nfc-img-stat nfc-img-add kernel-tune cassette-tapes cassette-text cassette-row cassette-panel cassette-taperow cassette-tape-ahf cassette-tape-bhf cassette-tape-chf cassette-tape-duad cassette-tape-jhf cassette-tape-metal cassette-tape-metal-master cassette-tape-ucx-s cassette-reels-chf cassette-reels-metal-master list-edges list-edges-js option-marks-js choice-row hold-keys nfc-splash net-lyrics net-downloads-entry net-download-mark goto-icon lyrics-lookup lyrics-sync lyrics-mark lyrics-icon pmkeep; do
     [ -f "$TMP/files/$member" ] || fail "Extract member: $member"
 done
 progress 20
 "$BB" rm -f "$ARCHIVE_STAGE/bundle.raw" || fail "Release archive"
-hash_is "$TMP/files/sort-panel" "ba12eb50876490b59b06cf7c244c956e43997abd196ce2a4cd2fbd5ea4488ead" || fail "Payload checksum: sort-panel"
+hash_is "$TMP/files/sort-panel" "114ec9810a74aa6e2bcb757a52ce0f5237d9c93fc53f00484bbf9631bd29bf9e" || fail "Payload checksum: sort-panel"
 hash_is "$TMP/files/topbar-batteryindicator" "426855597000fe9a1dd2b715ed91cb364f25237eec3c5a72080029ca44a9f0fc" || fail "Payload checksum: topbar-batteryindicator"
 hash_is "$TMP/files/topbar-batterystate" "1be3fc3dce38e0c4581cbc9da704a838ff44d26499f4cb78ef231383fd45cc40" || fail "Payload checksum: topbar-batterystate"
 hash_is "$TMP/files/topbar-headerlayout" "a2dfdd2bd754335c66ba2b0cd49040b46b2fd9734809b6a6ae50d220cfa6c8af" || fail "Payload checksum: topbar-headerlayout"
@@ -445,14 +445,14 @@ hash_is "$TMP/files/topbar-nativeglyph" "6c5d1ce281c85d0f3ea79e86fc693f614a05b39
 hash_is "$TMP/files/topbar-playbackglyph" "0e9b4475931c6c84ad1bee903038965ebe7fc450086323729933307a4780f595" || fail "Payload checksum: topbar-playbackglyph"
 hash_is "$TMP/files/topbar-rightcluster" "afcd83e77d9d6159c15cb66d64171f9e0b0676b87205090dd1320381a4264109" || fail "Payload checksum: topbar-rightcluster"
 hash_is "$TMP/files/topbar-speakerglyph" "3714c03b67c2d808b35596b0bc54b4384a70ceae8da6481dacf1737d91af695c" || fail "Payload checksum: topbar-speakerglyph"
-hash_is "$TMP/files/list-search" "1e80676164501629d7d57c252308a3c503a80ce631554b5a3f1f33b8f47e0d78" || fail "Payload checksum: list-search"
+hash_is "$TMP/files/list-search" "6ee5875bc549473fcfeb721b10ce2ace906ab31fac2960584816ed60f36a1ab3" || fail "Payload checksum: list-search"
 hash_is "$TMP/files/all-tracks" "41a61769145f9c60347c70eb7117f0c043bb8308719243aa9738ec19ea807c98" || fail "Payload checksum: all-tracks"
-hash_is "$TMP/files/bt-panel" "f5635231832f981c5bc5a6dd96999bcaefe57f5ede5706a6d438a1cd2d68c81a" || fail "Payload checksum: bt-panel"
+hash_is "$TMP/files/bt-panel" "1254418396de2a84e147a276603c240d108e2cf738bc2f21fb870c2d78c85427" || fail "Payload checksum: bt-panel"
 hash_is "$TMP/files/bt-button" "1ad9285947907f4518e5705478af1a2e7fdcefd60b0637d56577395bfa7715cc" || fail "Payload checksum: bt-button"
 hash_is "$TMP/files/btrx" "390e797d3a854253d13712626ebfc470fdfc2a7be8e66e437bb2cbe79e1ffd9d" || fail "Payload checksum: btrx"
 hash_is "$TMP/files/listsearch" "81f73677a768e8ee4bd21743003b068c44875696c0b70cabab853280f239d4c2" || fail "Payload checksum: listsearch"
 hash_is "$TMP/files/zhuyin-js" "da73337968d07edc94d6b7e3a14211a83ed6de96c9b9a312ce6edb17f5e6ba5e" || fail "Payload checksum: zhuyin-js"
-hash_is "$TMP/files/zhuyin-keyboard" "b2b67dd3ada77e0ce88ea752b0772e1c8bd393a839f824e6ff5c94687eae55e2" || fail "Payload checksum: zhuyin-keyboard"
+hash_is "$TMP/files/zhuyin-keyboard" "d60cb1abab330732a89e7799a8d7c6b1e2e4c541c03c7e0776135c7ca7cabbcd" || fail "Payload checksum: zhuyin-keyboard"
 hash_is "$TMP/files/zhuyin-key" "4941ce7362e384cbc9493672fd5b121f440b840a3b68bc9f311d912aab5344e8" || fail "Payload checksum: zhuyin-key"
 hash_is "$TMP/files/keyboards-js" "2b49cc9893a397e7230f0f77670734dec57988c640521f0c467a24ca54319f66" || fail "Payload checksum: keyboards-js"
 hash_is "$TMP/files/keyboards-popup" "6b78ee118f939c70d2982807be7c1ddab78400524c531c629501a731bd6a6e5b" || fail "Payload checksum: keyboards-popup"
@@ -538,7 +538,7 @@ hash_is "$TMP/files/covers-cache" "f1a2d608299d645acef7b4d9a85eed4149690a32f29e8
 hash_is "$TMP/files/covers-pins" "f26a47e814c2f8d0bfa7b6117edac50dfd7e83718ebf62d9d0be2f70ec53abe4" || fail "Payload checksum: covers-pins"
 hash_is "$TMP/files/settings-fade" "794d81b54d80d3509192db94e493f4d386689ab6f6eac361634eb0eb506d534c" || fail "Payload checksum: settings-fade"
 hash_is "$TMP/files/info-header" "8fe40fa1e2f4450d3300faf4c57c0f933c2e6b83199b3ff236fab114ad83c3c9" || fail "Payload checksum: info-header"
-hash_is "$TMP/files/info-credits" "4f137ac89123d9801d73aa75d3ad0daab4492d29d94c6427dcf3dd0e10ed5f12" || fail "Payload checksum: info-credits"
+hash_is "$TMP/files/info-credits" "f08c71925303d4ac69eb24dd0971d08ab8e88b0d7a628a9a4fefd21af3492a49" || fail "Payload checksum: info-credits"
 hash_is "$TMP/files/info-text" "dd15f53e9c6bca0875a494fa5d4a18e9295748a21999252196d2da6baf53dcfa" || fail "Payload checksum: info-text"
 hash_is "$TMP/files/info-version" "448850c7f0305ad14c4c431abe1510e0c1b17556a7dc79906a4a6c2be2b25aad" || fail "Payload checksum: info-version"
 hash_is "$TMP/files/info-art" "dfe950b8654f4f2ba66e85e364c2c41a7ce028a6689cc23a4922bc4a87cb8f7c" || fail "Payload checksum: info-art"
@@ -573,7 +573,7 @@ hash_is "$TMP/files/shim" "587e7b085fca1e4f6ab5e99e76bf29cde5a6c3e13029b9d1b4097
 hash_is "$TMP/files/profile" "6c8b23b3cd649856f2b8bb778e8ad69cb5291d406079c4f754ab0b62eb15d79e" || fail "Payload checksum: profile"
 hash_is "$TMP/files/ui-helper" "e42373ba09d8e93003518ea356c84392900ef4ca58352b381e2d1d5d9d067284" || fail "Payload checksum: ui-helper"
 hash_is "$TMP/files/guard" "e44e1bc2b07751c055115cb45b51fc7826556b7e5a35318c3ad91cafc3b579c5" || fail "Payload checksum: guard"
-hash_is "$TMP/files/panel" "9b7dfd20ebf8daa316b05515a36502392ab45f8abf1528f9edd927d0fb01913c" || fail "Payload checksum: panel"
+hash_is "$TMP/files/panel" "c336c6d5ffb2f724a4e7dd31f6e6a4be56943db0ac72a720d67a63e892b66ed1" || fail "Payload checksum: panel"
 hash_is "$TMP/files/queue-cache" "651027e7d13f1d5752a21c9077633b406ff1fc250a5efa6fbb616996f3f82ea3" || fail "Payload checksum: queue-cache"
 hash_is "$TMP/files/log-policy" "da3b09419a6acce3e513ffa6e3591f7f9aff92adf7b285f1ad1e54e8a56649d7" || fail "Payload checksum: log-policy"
 hash_is "$TMP/files/goto-navigator" "6a00eb657b65bef78302d33f4eb62be31ccf29be60a965d5c843889f1849b147" || fail "Payload checksum: goto-navigator"

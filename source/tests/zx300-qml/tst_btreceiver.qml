@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import QtTest 1.0
+import "../../targets/nw-zx300/ui/i18n/Tr.js" as Tr
 
 // BT receiver panel test (ui/btrx/BtReceiverPanel.qml)
 Rectangle {
@@ -11,6 +12,7 @@ Rectangle {
     property string main_button_title: "Disconnect"
     property string connected_device_name: "Pixel 9"
     property string connection_codec_name: "LDAC"
+    property var viewstyle: ({empty_string: ""})
 
     Item {
         id: titleArea
@@ -207,6 +209,17 @@ Rectangle {
         function test_not_provided_title() {
             p.applyState(state({title: "Not Provided"}))
             compare(child("patchmanBtReceiverTitle").text, "No track information")
+        }
+        // Sony's language change: a signal, the text itself stays ""
+        function test_follows_the_language() {
+            p.applyState(state({title: ""}))
+            compare(child("patchmanBtReceiverTitle").text, "No track information")
+            Tr.force("zh_TW")
+            screen.viewstyle = {empty_string: ""}
+            compare(child("patchmanBtReceiverTitle").text, "沒有歌曲資訊")
+            compare(child("patchmanBtReceiverVolumeLabel").text, "手機音量")
+            Tr.force("")
+            screen.viewstyle = {empty_string: ""}
         }
         // Track info and time
         function test_track_info_and_time() {

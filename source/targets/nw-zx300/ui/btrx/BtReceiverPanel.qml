@@ -4,8 +4,8 @@ import "../i18n/PatchmanText.js" as PmText
 // Now Playing for Sony's Bluetooth receiver screen
 Item {
     id: panel
-    // Follow Sony's language change
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
+    // Follow Sony's language change (read in each text, a property would keep "" and never tell)
+    function pmLang() { return typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : "" }
     objectName: "patchmanBtReceiverPanel"
     anchors.fill: parent
 
@@ -282,7 +282,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
-            text: (panel.trackTitle.length ? panel.trackTitle : PmText.t("No track information")) + pmLang
+            text: (panel.trackTitle.length ? panel.trackTitle : PmText.t("No track information")) + pmLang()
             color: panel.trackTitle.length ? panel.colorL1 : panel.colorL2
             font.family: panel.fontFamily
             font.pixelSize: panel.trackTitle.length ? panel.sizeL : panel.sizeM
@@ -427,7 +427,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: bar.visible ? -10 : 0
-                    text: PmText.t("Phone volume") + pmLang
+                    text: PmText.t("Phone volume") + pmLang()
                     color: panel.colorL1
                     font.family: panel.fontFamily
                     font.pixelSize: panel.sizeSS

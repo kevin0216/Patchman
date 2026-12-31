@@ -11,7 +11,7 @@ Item {
     property var page: null     // Sony's page (infoMain), for its edge-glow handlers
     readonly property bool styled: typeof viewstyle !== "undefined" && !!viewstyle
     readonly property string fontFamily: styled ? viewstyle.font_family : ""
-    readonly property string lang: styled ? viewstyle.empty_string : ""
+    function lang() { return styled ? viewstyle.empty_string : "" }
     readonly property var projects: [
         { name: "Patchman", by: "farukuruc" },
         { name: "Wampy", by: "unknown321" },
@@ -28,7 +28,7 @@ Item {
         Item { width: 1; height: 12 }
         Text {
             objectName: "patchmanInfoCreditsTitle"
-            text: Ti.t("Credits") + credits.lang
+            text: Ti.t("Credits") + credits.lang()
             font.family: credits.fontFamily
             font.pixelSize: credits.styled ? viewstyle.textsize.S : 22
             font.weight: Font.Light

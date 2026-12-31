@@ -5,8 +5,8 @@ import "../i18n/PatchmanText.js" as PmText
 // Zhuyin (Bopomofo) keyboard for Sony's text popup
 Rectangle {
     id: kb
-    // Follow Sony's language change
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
+    // Follow Sony's language change (read in each text, a property would keep "" and never tell)
+    function pmLang() { return typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : "" }
     objectName: "patchmanZhuyinKeyboard"
     color: "black"
 
@@ -283,7 +283,7 @@ Rectangle {
         Text {
             anchors.centerIn: candidateList
             visible: candidateList.count === 0
-            text: (kb.dictionaryMissing ? PmText.t("Dictionary unavailable") : kb.pinyin.length ? "…" : "") + pmLang
+            text: (kb.dictionaryMissing ? PmText.t("Dictionary unavailable") : kb.pinyin.length ? "…" : "") + pmLang()
             color: "#989898"
             font.family: kb.fontFamily
             font.pixelSize: 20

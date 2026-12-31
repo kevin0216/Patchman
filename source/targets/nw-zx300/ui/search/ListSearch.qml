@@ -7,8 +7,8 @@ import "../common/ListEdges.js" as Edges
 // Search bar for Sony's Album, Artist, All Songs and Folder lists
 Item {
     id: search
-    // Follow Sony's language change
-    readonly property string pmLang: typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : ""
+    // Follow Sony's language change (read in each text, a property would keep "" and never tell)
+    function pmLang() { return typeof viewstyle !== "undefined" && viewstyle ? viewstyle.empty_string : "" }
     objectName: "patchmanListSearch"
     anchors.fill: parent
 
@@ -549,7 +549,7 @@ Item {
             objectName: "patchmanSearchStatus"
             anchors.centerIn: parent
             visible: results.count === 0
-            text: (!search.active ? PmText.t("Type a search…") : search.scanning ? PmText.t("Searching…") : PmText.t("No matches")) + pmLang
+            text: (!search.active ? PmText.t("Type a search…") : search.scanning ? PmText.t("Searching…") : PmText.t("No matches")) + pmLang()
             color: search.colorL2
             font.family: search.fontFamily
             font.pixelSize: search.sizeM
@@ -563,7 +563,7 @@ Item {
             color: "#cc000000"
             Text {
                 anchors.centerIn: parent
-                text: PmText.t("Searching… %1 / %2", search.cursor, search.total) + pmLang
+                text: PmText.t("Searching… %1 / %2", search.cursor, search.total) + pmLang()
                 color: search.colorL2
                 font.family: search.fontFamily
                 font.pixelSize: search.sizeSS
@@ -631,7 +631,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             // Re-read when shown (else English from before the translation)
-            text: (search.active ? search.query : PmText.t("Search")) + pmLang + (visible ? "" : "")
+            text: (search.active ? search.query : PmText.t("Search")) + pmLang() + (visible ? "" : "")
             color: search.active ? search.colorL1 : search.colorL2
             font.family: search.fontFamily
             font.pixelSize: search.sizeM
