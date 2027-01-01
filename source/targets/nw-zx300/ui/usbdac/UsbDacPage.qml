@@ -9,6 +9,10 @@ import "UsbDacText.js" as T
 Item {
     id: pm
     objectName: "patchmanUsbDac"
+    // Backlight on, looked at only while the page is up
+    property bool screenLit: true
+    property string brightnessUrl: "file:///sys/class/leds/lcd-backlight/brightness"
+    property var litReader: null
     property var page: null          // Sony's screen (dacScreenBase): streamingInfo, frameUpdate()
     property var titleItem: null     // Sony's title area, for the switch's place
     property string meterUrl: "file:///sys/module/llusbdac/parameters/meter"
@@ -119,6 +123,16 @@ Item {
         xhr.send()
     }
 
+    function readLit() {
+        var x = litReader || new XMLHttpRequest()
+        litReader = x
+        x.onreadystatechange = function () {
+            if (x.readyState === XMLHttpRequest.DONE) pm.screenLit = !/^\s*0\s*$/.test(x.responseText)
+        }
+        x.open("GET", brightnessUrl + "?r=" + Date.now())
+        x.send()
+    }
+
     function setRoute(r) {
         route = r
         note = r ? T.sony() : T.direct()
@@ -144,9 +158,19 @@ Item {
     }
 
     Timer {
-        interval: 40
+        objectName: "patchmanUsbDacLit"
+        interval: pm.screenLit ? 3000 : 1000
         repeat: true
         running: pm.page !== null && pm.page.visible
+        triggeredOnStart: true
+        onTriggered: pm.readLit()
+    }
+    Timer {
+        objectName: "patchmanUsbDacPoll"
+        // quick only while there is a level to draw
+        interval: pm.playing || !pm.blank ? 40 : 200
+        repeat: true
+        running: pm.page !== null && pm.page.visible && pm.screenLit
         triggeredOnStart: true
         onTriggered: pm.poll()
     }
