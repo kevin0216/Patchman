@@ -51,6 +51,7 @@ build llusbdac   # llusbdac.ko loader (setuid root)
 RUNPATH=
 build pmsplash libm.so.6 libc.so.6
 build pmboost libc.so.6
+build pmkeep libc.so.6
 RUNPATH=/system/vendor/sony/lib
 build_lib apphook
 build_lib dseeoff           # no DSEE (in SoundServiceFw)
