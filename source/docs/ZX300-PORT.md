@@ -5,7 +5,7 @@ and how to reproduce every step from the Walkman One download. User
 instructions are in [README-ZX300.md](../../README-ZX300.md).
 
 
-## Nextman Lite (branch nextman-lite, r42-lite1)
+## Nextman Lite (branch nextman-lite, r42-lite2)
 
 Nextman Lite is Nextman r42 without the network player, Wi-Fi, DSEE, Bluetooth and NFC, for
 performance and battery (owner's request, 2026-12-01). The sections below are Nextman's notes; the
@@ -14,8 +14,8 @@ parts about removed features describe the `zx300-port` branch.
 - **Removed from the package:** netplayd, QuickJS and yt-dlp's solver scripts, pmlevel, sstrack and
   every `ui/net` file but the power menu (now `ui/power/PowerMenu.qml` with `PowerText.js`); wifid,
   the Wi-Fi modules and tools and `ui/wifi`; DSEE Ultimate (libpm_dsee.so, the ZX500 engine and
-  model, `ui/dsee`) and the status bar's DSEE logo; btrx and `ui/btrx`. 40 new members instead of
-  104; 37 player resource edits instead of 38 (no 0x694701 Bluetooth receiver screen, 0x633519
+  model, `ui/dsee`) and the status bar's DSEE logo; btrx and `ui/btrx`. 43 new members instead of
+  153; 37 player resource edits instead of 38 (no 0x694701 Bluetooth receiver screen, 0x633519
   NetHome, Nextman's 0x678bb6 DSEE page or 0x671aa1 DC Phase page edits; Lite's own: 0x5fab69,
   0x678bb6 and 0x5fdecc, below). `netplay-zx300/` and `wifi-zx300/` are not in
   this branch. The tools take `--zx500-dsee` only when a member needs it (Lite has none).
@@ -80,13 +80,32 @@ parts about removed features describe the `zx300-port` branch.
   a NETLINK_KOBJECT_UEVENT socket for uevents naming android_usb (and at most 30 s). No allocation,
   no stdio. `/data/sony-peq/runtime/usb-awake-off` turns it off; it needs the wrapper (PEQ on), like
   every preload. install.sh refuses an unknown `UsbMgrServiceFw.so`; remove.sh deletes its own.
-- **Over Nextman:** install.sh removes Nextman's extra binaries (wifid with its setuid bit, netplayd,
-  qjs, btrx, sstrack, pmlevel), `$PM/wifi`, `$PM/yt-solver`, `$PM/dsee` (the ZX500 files), the
+- **Base system changes from Nextman (r42-lite2, owner: only these are synced).** What runs beneath the
+  screens, taken from `zx300-port` at 2026.12.31.1441:
+  - `bin/kernel-tune.sh` and the boot guard that starts it (r44), byte for byte Nextman's.
+  - `native/pmkeep.cpp` (r52), byte for byte Nextman's; the launcher gives it listsearch and pmboost.
+  - `native/apphook.cpp`: Nextman's file without the HOLD choices and the wifid wake-up, with Lite's
+    Bluetooth and NFC switch-off. It brings the answers to Sony's sleep sequence (r45), the screen-off
+    `gc` and `trim` (r49; BatteryState.qml collects at its minute sample) and the kept console log
+    (r48, only while debugging).
+  - USB DAC (r52): `UsbDacDirect.qml` and `UsbDacShared.js` are Nextman's. `UsbDacPage.qml` looks at the
+    backlight itself, only while the page is up: Nextman's power menu polls it all the time for the
+    many screens that ask, and Lite has one. `KeyboardNames.qml` reuses its request.
+  - `tools/nextman.sh`, `LICENSE` and `THIRD-PARTY-NOTICES.md` (only what Lite ships) in the package.
+- **From Lite to Nextman.** Nextman's installer knows its own launcher and player copy only, and
+  remove.sh used to leave both, so Lite's remove.sh deletes them once Walkman One's own config is back.
+  Nextman 2026.12.31.1441 then installs; straight over Lite it stops at "Unknown launcher contents"
+  before changing anything.
+- **Over Nextman:** install.sh knows Nextman's players, launchers and preloads up to 2026.12.31.1441
+  and removes Nextman's extra binaries (wifid with its setuid bit, netplayd,
+  qjs, btrx, sstrack, pmlevel, pmnfc), the card emulator's `preload/NfcService.so`, the phrase table,
+  the extra tapes, `$PM/wifi`, `$PM/yt-solver`, `$PM/dsee` (the ZX500 files), the
   removed `ui` folders and status bar files, `/data/sony-peq/wifi` (saved networks and their
   passwords), the YouTube sign-in, `netplay.conf`, `home-tiles.json`, the DSEE and Bluetooth
-  settings files and `/contents/.nextman-cache`.
+  settings files, those helpers' logs and `/contents/.nextman-cache`. Downloads
+  (`/contents/.nextman-offline`) and cards (`/contents/NFC`) stay.
 - **Branding:** target.json `name` Nextman Lite, `package_name` NextmanLite_NW-ZX300, `revision`
-  r42-lite1, products "Nextman Lite {version} for NW-ZX300 - Install/Remove", disclaimers (English,
+  r42-lite2, products "Nextman Lite {version} for NW-ZX300 - Install/Remove", disclaimers (English,
   Traditional Chinese) say what Lite leaves out and what it removes over Nextman. Device
   information: "Lite · by Kevinowo" beside the wordmark.
 - **Sony's services cannot simply be stopped.** A lasting stop of a hagoromo service reboots the
@@ -98,7 +117,7 @@ parts about removed features describe the `zx300-port` branch.
   through `PST_LOG_*` levels set by the hagodaemon wrapper; the Watchman call log
   `/var/log/chagomon*`). Not starting the services at all is untested: the master hagodaemon is
   started with `daemonNum=28`, and Sony's player may wait on a service that never comes.
-- **Tests:** the preflight's 33 checks (dropped: the wifid host test, tst_net, tst_wifi,
+- **Tests:** the preflight's 36 checks (dropped: the wifid host test, tst_net, tst_wifi,
   tst_btreceiver, tst_dsee, tst_dsee_badge, tst_topbar_source; tst_screens lost its network tile and
   Bluetooth receiver tests and checks the hidden Bluetooth category instead, the Bluetooth and NFC
   switches (once per report, 2 s later, not again while Sony still says on) and the hidden quick

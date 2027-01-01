@@ -1,8 +1,7 @@
 # Nextman Lite for NW-ZX300
 
 **Nextman Lite** is the lighter Nextman for the Sony NW-ZX300 / NW-ZX300A with Walkman One for
-ZX300, made for performance and battery. It is Nextman (based on Patchman v1.5.1, internal
-revision r42) without:
+ZX300, made for performance and battery. It is Nextman (based on Patchman v1.5.1) without:
 
 - **the network player**: no YouTube Music, no DLNA receiver, no network tiles on Home;
 - **Wi-Fi**: no Wi-Fi in Settings or the status bar;
@@ -10,35 +9,73 @@ revision r42) without:
   page among the player's sound pages are hidden; a small library in Sony's sound service declines
   DSEE HX for every track);
 - **Bluetooth**: switched off from the Walkman's start; Sony's Bluetooth category in Settings, the
-  quick Bluetooth button, the Bluetooth Receiver icon on Home and the Bluetooth receiver panel
-  Nextman added are hidden;
-- **NFC**: switched off the same way; its switch, in Sony's Bluetooth category, is hidden with it.
+  quick Bluetooth button and the Bluetooth Receiver icon on Home are hidden;
+- **NFC**: switched off the same way; its switch, in Sony's Bluetooth category, is hidden with it,
+  and there is no card emulator;
+- **Nextman's later screens**: no timed lyrics, no tape for each format on the cassette screen, no
+  choice of the buttons HOLD locks, and the Zhuyin keyboard takes one syllable at a time.
 
-Everything else is Nextman's: Patchman v1.5.1's features (album total time and Play button,
+It is a **separate package** (`NextmanLite_NW-ZX300.zip`) built from its own branch, and only
+[changes to the base system](#base-system-changes-from-nextman-r42-lite2) are brought over from
+Nextman: what runs beneath the screens, for stability, memory and battery.
+
+Kept from Nextman: Patchman v1.5.1's features (album total time and Play button,
 Parametric EQ, Sorting Options and album years, artist photos, Queue Remaining, Audio Path, Go to
 Album / Album Artist, the top bar with battery percentage, the cassette screen), search with the
 keyboards and Zhuyin, the self-calibrating battery percentage, the low-latency USB DAC, smoother
 lists and swipes, album pictures kept between visits, the power menu, Device information, the boot
 splash, the CPU boost while you touch the screen, and staying awake while a computer is connected
-(now from inside Sony's own USB service). The status bar reads less: no network
-player, Wi-Fi or DSEE state.
+(from inside Sony's own USB service).
 
-Installed over Nextman, Nextman Lite removes what Lite does not have: the network player,
-QuickJS and its scripts, Wi-Fi (its daemon, drivers and your saved Wi-Fi networks), the DSEE
-Ultimate files, the Bluetooth receiver helper, your YouTube sign-in and the song cache.
+Nextman Lite can be installed straight over Nextman (up to 2026.12.31.1441). It then removes what
+Lite does not have: the network player, QuickJS and its scripts, Wi-Fi (its daemon, drivers and your
+saved Wi-Fi networks), the DSEE Ultimate files, the Bluetooth receiver and card emulator, the timed
+lyrics pages, your YouTube sign-in and the song cache. Songs you downloaded
+(`.nextman-offline`, a hidden folder) and your cards (`NFC`) stay on the internal storage; delete
+those folders if you no longer want them. **To go back to Nextman, remove Lite first** (Nextman does
+not know Lite's files, so its installer refuses and changes nothing), then install Nextman.
 
 Its version is the build's date and time (YYYY.MM.DD.HHMM), shown by the installer and in
 Settings ▸ Device information ("Lite · by Kevinowo" beside the wordmark). Its internal revision is
-r42-lite1. The rNN notes below are Nextman's.
+r42-lite2. The rNN notes below are Nextman's.
 
-> **Status (r42-lite1, 2026.12.01.1333):** built and checked on the computer (the preflight's 33
-> checks) and installed on the player: the sound pages go round without DSEE HX (four dots), Home has
-> no Bluetooth Receiver icon, the Walkman stays on USB with the screen off, and Bluetooth and NFC are
-> looked at from the player's start (switching them off at start was not exercised: both were already
-> off). Not tried: the USB DAC mode's sound pages. Sony's Bluetooth and NFC services still run, idle: Sony restarts the
-> Walkman when one of its services stays stopped, so Lite switches them off with Sony's own switches
-> instead. Turning Sony's logging down is not in this build yet. Nextman does not know Lite's edit of
-> Sony's screen table: to go back to Nextman, remove Lite first.
+> **Status (r42-lite2):** built and checked on the computer. The build before it (r42-lite1,
+> 2026.12.01) was installed and checked on an NW-ZX300: the sound pages go round without DSEE HX
+> (four dots), Home has no Bluetooth Receiver icon, the Walkman stays on USB with the screen off,
+> and Bluetooth and NFC are looked at from the player's start. What r42-lite2 adds runs in Nextman on
+> an NW-ZX300; **Lite's own r42-lite2 package has not been installed on a Walkman yet.** Not tried:
+> the USB DAC mode's sound pages. Sony's Bluetooth and NFC services still run, idle: Sony restarts
+> the Walkman when one of its services stays stopped, so Lite switches them off with Sony's own
+> switches instead.
+
+## Base system changes from Nextman (r42-lite2)
+
+- **Kernel settings.** At every start the internal storage and the microSD card get the deadline
+  scheduler, which suits flash memory, instead of one meant for hard disks, and the card reads music
+  ahead in larger pieces. The processor's speed, Sony's audio scheduling and the graphics processor
+  stay as Sony set them, and compressed swap stays off (the Walkman's kernel freezes with it).
+  `/data/sony-peq/runtime/kernel-tune.txt` lists what was set; create
+  `/data/sony-peq/runtime/tune-off` (through adb) and restart to turn it off.
+- **No black screen that nothing wakes.** Sony's player waits without a limit for each of its audio
+  sources to answer before it sleeps or wakes, and no button works meanwhile. If one has not
+  answered after 3 seconds, Nextman answers for it.
+- **Memory given back.** Once the screen has been off for 20 seconds the player clears out what its
+  screens no longer use, and at 85 seconds gives that memory back to the system (5 to 7 MB when
+  measured with Nextman). Nothing changes while the screen is on.
+- **Helpers start again.** A small program, `pmkeep`, starts the search and touch boost helpers and
+  starts one again if it ends by itself (after 2 seconds, then longer each time; after 9 starts in a
+  row it is left alone).
+- **Less work with the screen off.** The USB DAC page no longer reads its level meter for a dark
+  screen, and reads it less often while nothing plays; only one of its locks watches in the background.
+- **Installs over the current Nextman.** The installer and remover know the files of Nextman up to
+  2026.12.31.1441 (the earlier Lite refused them).
+- **macOS and Linux.** `nextman.sh` in the package installs and removes Nextman Lite over adb. See
+  [Install from macOS or Linux](#install-from-macos-or-linux-adb).
+
+Not brought over, as they belong to features Lite does not have or change its screens: everything for
+Wi-Fi, the network player, lyrics, DSEE, the Bluetooth receiver and the card emulator; the tapes, HOLD
+choices, several Zhuyin syllables at a time, Sony's volume mark in the status bar, Sony's edge glow on
+lists, and the restart screen.
 
 ## Why the A55 build works on a ZX300
 
@@ -210,7 +247,7 @@ usual, use Sony's volume, and leave it as usual. There is no extra screen and no
   flickers with Direct on; Sony's idle USB DAC service blanked it between Patchman's updates.)
 - **Direct switch.** At the right of the screen's title is a **Direct** switch, Sony's own as on
   its sound settings pages. On (the default): the low-latency path. Off: Sony's own USB DAC, which
-  plays the computer's audio through Sony's sound processing (DSEE HX or DSEE Ultimate, EQ and
+  plays the computer's audio through Sony's sound processing (EQ and
   the other effects), **about 0.2 s later**. The switch applies at once (the computer sees the
   Walkman go away and come back, as another device: Sony's "WALKMAN"), and is kept for the next
   start. Sony's own USB DAC no longer ignores the first song after you open USB DAC on a Mac.
@@ -369,7 +406,7 @@ external tuning do not matter. Patchman does not change them.
 ## Install
 
 1. Back up `PEQ`, `ARTIST-PHOTOS`, `CFW` and anything else important from the internal storage.
-2. Extract the **whole** `Nextman_NW-ZX300.zip` to a new folder.
+2. Extract the **whole** `NextmanLite_NW-ZX300.zip` to a new folder.
 3. Keep the microSD card in if your music is on it, and connect the player by USB (Mass Storage).
 4. Run `Install/FirmwareUpdateTool.exe` and follow the instructions.
    The tool may call the player **NW-WM1A** or **NW-WM1Z**. That is normal:
@@ -400,9 +437,9 @@ cannot be read, Patchman's player starts.
 
 Unit Information shows **Patchman v1.5.1**. That label is part of the shared
 player, so it does not mention the ZX300. The log and
-`/system/vendor/patchman/version.txt` say `Patchman v1.5.1 (NW-ZX300 port r41)`.
+`/system/vendor/patchman/version.txt` say `Nextman Lite, Patchman v1.5.1 (NW-ZX300 port r42-lite2)`.
 
-**Updating from an earlier ZX300 build (r1 to r40):** run this Install package directly; you
+**Updating from Nextman, or an earlier Nextman Lite or ZX300 build:** run this Install package directly; you
 do not need to remove the old one first. PEQ profiles, settings and artist photos are kept. Then
 restart without USB.
 **r41:** the PEQ backend (the PEQ shim, the profile reader and the audio-daemon wrapper) is now
@@ -434,33 +471,25 @@ installing again gives it another try.
 
 ### Install from macOS or Linux (adb)
 
-Sony's update tool is Windows-only. Wampy documents another way to start a
-Walkman One update, and it works on a Mac. The Patchman author tested only the
-Windows tool, so use this route carefully.
+Sony's update tool is Windows-only. On macOS and Linux the package's `nextman.sh` does the same over
+adb. It checks the package, the Walkman, the battery and the free space first, asks before it
+starts, restarts the Walkman into the update and shows the result from the installer's log.
 
-1. In `WALKMAN/CFW/settings.txt` set `ADB=1`. Eject, then restart the player.
-2. Install Android platform-tools so that `adb` is available.
-3. Connect the player with USB Mass Storage **off**, then copy the installer UPG to the internal storage root:
-
-   ```bash
-   adb push Install/Data/Device/NW_WM_FW.UPG /contents/NW_WM_FW.UPG
-   ```
-
-4. Set the update flag:
+1. In `CFW/settings.txt` on the internal storage set `ADB=1`. Eject, then restart the player.
+2. Install Android platform-tools so that `adb` is available (macOS:
+   `brew install --cask android-platform-tools`).
+3. Connect the player with USB Mass Storage **off**.
+4. In the unpacked package folder:
 
    ```bash
-   adb shell nvpflag fup 0x70555766
+   sh nextman.sh install
    ```
 
-5. Restart into the update:
+   `-n` only checks and changes nothing; `-s SERIAL` chooses the Walkman when it has to be named.
+   Other adb devices, such as a phone, are left alone.
+5. Continue from step 5 of [Install](#install). Set `ADB=2` (off) again afterwards if you do not use ADB.
 
-   ```bash
-   adb shell reboot
-   ```
-
-6. Continue from step 5 of [Install](#install). Set `ADB=2` (off) again afterwards if you do not use ADB.
-
-Use `Remove/Data/Device/NW_WM_FW.UPG` the same way to remove Patchman.
+`sh nextman.sh uninstall` removes Nextman Lite the same way.
 
 ## Using Patchman with Wampy
 
@@ -479,8 +508,8 @@ The installer writes `wampy: installed` to its log when it finds Wampy.
 
 ## Remove
 
-Run `Remove/FirmwareUpdateTool.exe` from the same ZIP, or use the adb route
-with the Remove UPG. Then disconnect USB and fully restart. This restores the
+Run `Remove/FirmwareUpdateTool.exe` from the same ZIP, or `sh nextman.sh uninstall` on macOS or
+Linux. Then disconnect USB and fully restart. This restores the
 original Walkman One player configuration, audio dispatcher and boot script, and
 (r41) Sony's screen table. It keeps music, PEQ profiles, artist photos, Walkman One and Wampy.
 If the Walkman then keeps restarting, see [If the Walkman keeps restarting](#if-the-walkman-keeps-restarting-r41).
@@ -551,6 +580,7 @@ have the commands.
 | r41 package | Installed clean on the player (2026-11-30) over a freshly reflashed Walkman One 01.10 (WM1Z tuning, stock icons): installer SUCCESS; Patchman's player, btrx, wifid and netplayd running; Wi-Fi associated with the Cortex-A7 `wpa_supplicant` and got a DHCP address. **Not yet checked on the player for r41:** the PEQ playback trial (it needs a cable-free start), the touch and scrolling measurements, the fixed-step comparison, YouTube Music and DLNA playback with the relinked netplayd, and the USB DAC through llusbdac. On a computer: `source/tests/test-zx300-preflight.sh` (31 checks, the Qt 5.15 suites included), `check-zx300-members.py`, and the real installer and remover run on simulated players (over r40, over stock Walkman One, and with an install failing part way). |
 | r41 Cortex-A7 builds | Each compared with the build it replaces under ARM emulation (QEMU): the PEQ shim's output bit-exact in 14 scenarios, the profile reader and UI helper identical over 3,338 profile records and 37 UI states, qjs, wifid, the wrapper and the album-year builder identical (qjs's math over about 5 million log, log2 and pow inputs), netplayd's decodes of seven formats byte-identical, `wpa_supplicant`, `wpa_cli` and `iw` the same in every run (only OpenSSL's version line differs: it names the new compiler flags). See the [port notes](source/docs/ZX300-PORT.md#cortex-a7-builds-r41). |
 | r41 touch and scrolling | Tested in Qt 5.15 on a computer: list flicks (10 cases: Sony's distance, whole pixels), the Home snap (12 cases: a second swipe, taps and holds during a snap), `tst_net` (43 tests). Measured on the player with r40 only (see [Touch and scrolling](#touch-and-scrolling-r41)); **not yet measured with r41.** |
+| r42-lite2 package | **Not yet installed on a Walkman.** On a computer: `source/tests/test-zx300-preflight.sh` (36 checks), and the real installers and removers run on a simulated player: Lite on clean Walkman One, over the first Lite and over Nextman 2026.12.31.1441 (none of Nextman's own files left; music, downloads and cards kept), removed (Walkman One's own files back), and Nextman installed again afterwards. |
 | Bluetooth, DSD | Not tested, as on the A55 |
 | Feature behaviour | Tested by the original author on an NW-A55 with the same player build |
 
@@ -562,20 +592,23 @@ have the commands.
 
 ## Build the package yourself
 
-From the repository root, with Python 3 and the `cryptography` package:
+Nextman Lite is built from the `nextman-lite` branch. With Python 3, the `cryptography` package and
+LLVM, one command does a whole release (the helpers, the version, every hash pin, the package and its
+checks):
+
+```bash
+sh source/tools/make-zx300.sh WORK out
+```
+
+`WORK` holds `upstream/Patchman_NW-A55.zip` (the official v1.5.1 release asset, its SHA-256 checked),
+`sysroot-zx300/` (the player's own libraries) and, for more checks, `zx300/HgrmMediaPlayerApp_n`
+(Walkman One's player). See the [ZX300 port notes](source/docs/ZX300-PORT.md) for how to extract them.
+Nextman Lite needs no NW-ZX500 firmware (it has no DSEE Ultimate). To build only the package from the
+tree as it is:
 
 ```bash
 python3 source/tools/build-zx300.py Patchman_NW-A55.zip out
 ```
-
-`Patchman_NW-A55.zip` is the official v1.5.1 release asset. The tool checks
-its SHA-256 before using it. Nextman Lite needs no NW-ZX500 firmware (it has no DSEE Ultimate).
-The prebuilt helpers are in `source/targets/nw-zx300/bin/`;
-`source/targets/nw-zx300/native/build.sh` rebuilds them byte for byte from
-their sources (see the port notes). Add `--zx300-player HgrmMediaPlayerApp_n` to the
-build command to also rebuild the player from the ZX300 firmware. See
-[ZX300 port notes](source/docs/ZX300-PORT.md) for how to extract that file and
-for the full evidence.
 
 The other programs under `source/targets/nw-zx300/bin/` have their own build scripts and are
 Cortex-A7 builds since r41; the kernel modules there are built for the player's own kernel (see the
@@ -641,3 +674,27 @@ Patchman is by its original author. See the main [README](README.md#credits) for
 This port relies on MrWalkman's Walkman One for ZX300. It uses Rockbox
 nwztools' UPG format and Wampy's research on Walkman One, and keeps Wampy
 compatible. It is not an official Sony, MrWalkman or Wampy release.
+
+## Licence
+
+Nextman's own code is licensed under the GNU General Public License, version 3 or (at your option)
+any later version. The full text is in `LICENSE`. These parts keep their own licences:
+
+- **Cinder's code** (in `libsony_peq.so`, the `hagodaemon` wrapper, `sony-peq-profile` and
+  `sony-peq-ui`) is under the PolyForm Noncommercial License 1.0.0
+  (<https://polyformproject.org/licenses/noncommercial/1.0.0>). It may not be used or distributed
+  for commercial purposes.
+
+  Required Notice: Copyright (c) 2026 superwilso (https://github.com/superwilso/Cinder)
+- **`llusbdac.ko`** is under GPL-2.0, like the kernel code it comes from.
+- **Patchman's original files** remain its author's; upstream Patchman has no licence of its own.
+- **Other open-source components** keep their licences, listed with their full texts in
+  `THIRD-PARTY-NOTICES.md`.
+- **Sony's files** in this package (the Windows updater, the patched player, the audio daemon, the
+  boot script and the cassette pictures) belong to Sony and are not under any open licence.
+
+**Source code.** The source for everything Nextman Lite builds is at
+<https://github.com/kevin0216/Patchman> (branch `nextman-lite`; the audio-daemon wrapper and album-year
+builder are built with `native/build-musl-tools.sh` of branch `zx300-port`, from the sources in this
+branch). The USB DAC module is built from Sony's GPL release for the NW-ZX300,
+<https://oss.sony.net/Products/Linux/Audio/NW-ZX300.html>, with the sources in `llusbdac-zx300/`.
