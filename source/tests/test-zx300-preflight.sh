@@ -152,6 +152,15 @@ ok "$(tail -1 "$WORK/members.log")"
 sh "$HERE/tests/zx300-boost/run-tests.sh" > "$WORK/boost.log" 2>&1 || { cat "$WORK/boost.log"; die "zx300-boost"; }
 ok "pmboost: $(grep -c '^ok ' "$WORK/boost.log") checks (touch, hold, lift, other floors, stop)"
 
+# pmkeep starts helpers again
+sh "$HERE/tests/zx300-keep/run-tests.sh" > "$WORK/keep.log" 2>&1 || { cat "$WORK/keep.log"; die "zx300-keep"; }
+ok "pmkeep: $(grep -c '^ok ' "$WORK/keep.log") checks (start, restart, left alone, asked to end)"
+
+# kernel-tune.sh on a fake sys/proc tree
+sh -n "$HERE/targets/nw-zx300/bin/kernel-tune.sh"
+sh "$HERE/tests/zx300-tune/run-tests.sh" > "$WORK/tune.log" 2>&1 || { cat "$WORK/tune.log"; die "zx300-tune"; }
+ok "kernel settings: $(grep -c '^ok ' "$WORK/tune.log") checks (flash I/O, no zram, tune-off, no card)"
+
 # pmsplash boot splash from the LOGO partition (skipped without it)
 sh "$HERE/tests/zx300-splash/run-tests.sh" > "$WORK/splash.log" 2>&1 || { cat "$WORK/splash.log"; die "zx300-splash"; }
 if grep -q '^SKIP' "$WORK/splash.log"; then
@@ -202,6 +211,12 @@ if [ -n "$QMLTEST" ]; then
 else
     echo "skip - Qt 5 qmltestrunner not found; QML tests not run"
 fi
+
+# ================================================================================================= #
+#   macOS and Linux Installer
+
+sh "$HERE/tests/test-nextman-sh.sh" > "$WORK/nextman-sh.log" 2>&1 || { cat "$WORK/nextman-sh.log"; die "nextman.sh"; }
+ok "nextman.sh: $(grep -c '^ok ' "$WORK/nextman-sh.log") checks (install, uninstall, refusals)"
 
 # ================================================================================================= #
 #   Real Player

@@ -506,7 +506,22 @@ def main():
              'if [ -x /system/vendor/patchman/pmboost ]; then\n    /system/vendor/patchman/pmboost </dev/null >"$PM_LOG/pmboost.log" 2>&1 &\nfi\n')
     t = once(t, 'for file in listsearch.log llusbdac.log ', 'for file in listsearch.log llusbdac.log pmboost.log ')
     t = once(t, '/data/sony-peq/runtime/llusbdac.log) 2>/dev/null', '/data/sony-peq/runtime/llusbdac.log /data/sony-peq/runtime/pmboost.log) 2>/dev/null')
-    write('launcher-helpers.json', before, t, "NW-ZX300 Lite: start the list search helper (listsearch) with the modified player; export its log as sony_listsearch.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28; in Lite for the power menu's Restart); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off).")
+    # pmkeep starts listsearch and pmboost, and starts one again when it dies
+    for a, b in (('# NW-ZX300 port: list search through Sony', 'listsearch.log" 2>&1 &\nfi\n'),
+                 ('# NW-ZX300 port r42: pmboost', 'pmboost.log" 2>&1 &\nfi\n')):
+        i = t.index(a)
+        t = t[:i] + t[t.index(b, i) + len(b):]
+    t = once(t, '(mkdir -p "$PM_LOG") 2>/dev/null\n',
+             '(mkdir -p "$PM_LOG") 2>/dev/null\n'
+             '# NW-ZX300 port: list search and touch boost helpers (started again when one dies)\n'
+             'if [ -x /system/vendor/patchman/pmkeep ]; then\n'
+             '    for helper in listsearch pmboost; do (: > "$PM_LOG/$helper.log") 2>/dev/null; done\n'
+             '    /system/vendor/patchman/pmkeep /system/vendor/patchman "$PM_LOG" listsearch pmboost </dev/null >/dev/null 2>&1 &\n'
+             'fi\n')
+    # The player's console log (qt.log) too
+    t = once(t, 'for file in listsearch.log llusbdac.log pmboost.log ', 'for file in listsearch.log llusbdac.log pmboost.log qt.log qt.log.1 ')
+    t = once(t, '/data/sony-peq/runtime/pmboost.log) 2>/dev/null', '/data/sony-peq/runtime/pmboost.log /data/sony-peq/runtime/qt.log /data/sony-peq/runtime/qt.log.1) 2>/dev/null')
+    write('launcher-helpers.json', before, t, "NW-ZX300 Lite: start the list search helper (listsearch) with the modified player; export its log as sony_listsearch.log (r41: only with /contents/Patchman-debug or Nextman-debug; otherwise the logs are in RAM, /tmp/patchman-log, and nothing is exported); start Sony's own player when the HOLD switch is on at start-up instead of when USB is connected (r23); preload Patchman's hook into the modified player (r28; in Lite for the power menu's Restart); load llusbdac for Sony's USB DAC mode, its log exported as sony_llusbdac.log (r40); fixed 16 ms animation steps in the modified player (QSG_FIXED_ANIMATION_STEP=1) when /data/sony-peq/runtime/fixed-step-on exists (r41, opt-in until measured on the player); r42: pmboost, the CPU at its top speed while the screen is touched (setuid root, leaves root at once; /data/sony-peq/runtime/boost-off turns it off); pmkeep starts listsearch and pmboost, and starts one again when it dies; the player's own console log (libpm_apphook's qt.log), kept on the data partition while debugging, is exported as sony_qt.log and sony_qt.log.1, and removed with the others when not debugging.")
 
     # Release builds log nothing (/contents/Patchman-debug turns it on at next boot)
     before = (SRC / 'src/runtime/log-policy.sh').read_text()
@@ -536,10 +551,16 @@ def main():
     t = once(t, f'BUILD_ID={old_id}\n', f'BUILD_ID={build_id}\n')
     t = once(t, f"""hash_is "$ROOT/libsony_peq.so" '{old["shim"]}'""", f"""hash_is "$ROOT/libsony_peq.so" '{new["shim"]}'""")
     t = once(t, f"""hash_is "$ROOT/sony-peq-profile" '{old["profile"]}'""", f"""hash_is "$ROOT/sony-peq-profile" '{new["profile"]}'""")
+    # Guard also starts bin/kernel-tune.sh once /data is mounted
+    t = once(t, 'album_mount_data >/dev/null 2>&1 || { restore_daemon recovery; mount -o remount,ro /system 2>/dev/null; exit 0; }\n',
+             'album_mount_data >/dev/null 2>&1 || { restore_daemon recovery; mount -o remount,ro /system 2>/dev/null; exit 0; }\n'
+             '# Nextman r44: kernel settings for the ZX300 (flash I/O), in the background.\n'
+             '[ ! -x /system/vendor/patchman/kernel-tune.sh ] || /system/vendor/patchman/kernel-tune.sh </dev/null >/dev/null 2>&1 &\n')
     write('boot-guard.json', before, t, 'NW-ZX300 r41: the boot guard accepts the PEQ backend this package installs, the Cortex-A7 builds '
           'of the hagodaemon wrapper (WRAPPER_SHA), libsony_peq.so and sony-peq-profile (bin/upstream/), instead of rolling PEQ back '
           'on their v1.5.1 hashes; BUILD_ID is sha256 of "Patchman NW-ZX300 PEQ backend\\n" plus "wrapper|shim|profile <sha256>\\n" '
-          'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries).')
+          'lines, so the first boot runs a new playback trial (no inherited confirmation for changed audio binaries). r44: it starts '
+          '$PM/kernel-tune.sh (the ZX300 kernel settings) in the background once /data is mounted.')
 
     ############
     # Settings #
