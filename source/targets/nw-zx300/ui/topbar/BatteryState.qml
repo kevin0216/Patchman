@@ -346,9 +346,20 @@ Item {
             })
         })
     }
+    // App hook's "gc N": collect the JS heap once per new N
+    property string gcSeen: ""
+    function collectIfAsked(app) {
+        var g = /\bgc (\d+)/.exec(String(app))
+        if (!g || g[1] === gcSeen) return
+        gcSeen = g[1]
+        var t = Date.now()
+        gc()
+        console.log("patchman: gc " + g[1] + ": the JavaScript heap collected in " + (Date.now() - t) + " ms")
+    }
     // One sample (file texts in v): shared value steps, learner learns
     function takeSample(v, now) {
         if (!BatteryHistory.claim(battery)) return false
+        collectIfAsked(v.app)
         var raw = /^\d{1,3}$/.test(v.cap) ? Number(v.cap) : -1
         var status = String(v.st)
         if (raw < 0 || raw > 100 || ["Charging", "Discharging", "Not charging", "Full", "Unknown"].indexOf(status) < 0)

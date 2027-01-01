@@ -1,7 +1,13 @@
 // apphook: preloaded into Sony's app, lends its track and side keys
+
 #include <stddef.h>
 
+// glibc's struct mallinfo (ten ints)
+struct pm_mallinfo { int arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+
 extern "C" {
+pm_mallinfo mallinfo(void);
+int malloc_trim(size_t);
 int fflush(void *);
 void *dlsym(void *, const char *);
 int open(const char *, int, ...);
@@ -9,6 +15,8 @@ int read(int, void *, unsigned);
 int write(int, const void *, unsigned);
 int close(int);
 int rename(const char *, const char *);
+int access(const char *, int);
+long lseek(int, long, int);
 int unlink(const char *);
 int mkdir(const char *, unsigned);
 int mkfifo(const char *, unsigned);
@@ -16,7 +24,6 @@ int chmod(const char *, unsigned);
 int snprintf(char *, size_t, const char *, ...);
 size_t strlen(const char *);
 int strcmp(const char *, const char *);
-int access(const char *, int);
 int strncmp(const char *, const char *, size_t);
 char *strstr(const char *, const char *);
 int usleep(unsigned);
@@ -38,7 +45,7 @@ namespace {
 void *const RTLD_NEXT = (void *)-1l;
 void *const RTLD_DEFAULT = (void *)0;
 const int O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 0100, O_TRUNC = 01000, O_APPEND = 02000,
-          O_CLOEXEC = 02000000;
+          O_NONBLOCK = 04000, O_CLOEXEC = 02000000;
 const int kDirectConnection = 1;
 
 const char *const kDir = "/tmp/patchman-app";
@@ -118,17 +125,24 @@ void put(const char *path, const char *text, int flags) {
     close(fd);
 }
 
+long now_ms();
+
+// Each line stamped with time since boot, max 2000 lines
 void log(const char *text) {
-    if (g_logs++ > 300) return;
+    if (g_logs++ > 2000) return;
     char line[256];
-    snprintf(line, sizeof line, "[%lu] %s\n", pthread_self() & 0xffffff, text);
+    long ms = now_ms();
+    snprintf(line, sizeof line, "[%5ld.%03ld %lu] %s\n", ms / 1000, ms % 1000, pthread_self() & 0xffffff, text);
     put(kLog, line, O_APPEND);
 }
 
+unsigned g_gc;  // "gc" commands so far (top bar collects the JS heap at each new one)
+
 void publish() {
-    char text[112], tmp[64];
-    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s func %d\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
-             g_vote == kTriggerMusicPlay ? "held" : "sony", g_func);
+    char text[128], tmp[64], gc[16] = "";
+    if (g_gc) snprintf(gc, sizeof gc, " gc %u", g_gc);
+    snprintf(text, sizeof text, "keys %s suspended %d sony %u sleep %s func %d%s\n", g_net_keys ? "net" : "sony", g_suspended, g_sony,
+             g_vote == kTriggerMusicPlay ? "held" : "sony", g_func, gc);
     snprintf(tmp, sizeof tmp, "%s.tmp", kState);
     put(tmp, text, O_TRUNC);
     rename(tmp, kState);
@@ -335,7 +349,9 @@ void make_room(int facade, int signal) {
     publish();
 }
 
-// If true, then the request is held back
+void answer_resumes_soon();
+
+// true: request held back
 bool on_facade_signal(int facade, const void *meta, int index) {
     if (g_ours_thread && g_ours_thread == pthread_self()) return false;
     if (g_facade_meta != meta) learn_facade(meta);
@@ -352,7 +368,11 @@ bool on_facade_signal(int facade, const void *meta, int index) {
         return false;
     }
     if (index == g_sig_resume) {
-        if (facade == 0 && g_suspended) { log("held back the app's resume (the network player has the track)"); return true; }
+        if (facade == 0 && g_suspended) {
+            log("held back the app's resume (the network player has the track)");
+            answer_resumes_soon();  // answer Sony's wait (waking from warm sleep)
+            return true;
+        }
         return false;
     }
     // open, play, play/pause, forward, rewind, seek, next, previous, …
@@ -485,6 +505,354 @@ bool on_key(const void *meta, int index, void **argv) {
 }
 
 // =============================================================================================== //
+//   Sony's Sleep Sequence
+// AudioSourceMgr waits forever for its sources, so the hook answers
+const long kAnswerAfterMs = 3000, kDirectAfterMs = 2000, kHeldBackAnswerMs = 500;
+const int kQueuedConnection = 2;
+const int kMaxSources = 128;   // app has more than 32 (every source of every function)
+struct SourceMeta { const void *meta; int req_suspend, req_resume, res_suspend, res_resume; };
+SourceMeta g_srcmeta[8];
+const void *volatile g_sources[kMaxSources];   // senders of resSuspend(bool) to onResSuspend(bool)
+volatile int g_nsources;
+const SourceMeta *volatile g_pend_meta[kMaxSources];
+volatile int g_pend_kind[kMaxSources];         // 0 none, 1 suspend, 2 resume
+volatile long g_pend_since[kMaxSources];
+volatile long g_pend_due[kMaxSources];         // hook answers from then (ms)
+volatile int g_pend_stage[kMaxSources];        // hook answers so far: 1 queued, 2 direct
+volatile long g_round_since;                   // sequence's first request (ms), 0 none waiting
+unsigned g_round_logs;
+typedef const char *(*ClassNameFn)(const void *);
+ClassNameFn g_classname;
+
+int source_index(const void *sender) {
+    for (int i = 0; i < g_nsources; i++) if (g_sources[i] == sender) return i;
+    return -1;
+}
+
+// Class declaring the four signals (AbstractServiceModelAsync)
+const void *volatile g_src_meta;
+const void *declaring_meta(const void *obj, const char *signal) {
+    int guard = 0;
+    for (const void *m = meta_of(obj); m && guard < 16; m = *(const void *const *)m, guard++)
+        if (local_signal(m, signal) >= 0) return m;
+    return nullptr;
+}
+
+// Local indexes of the four signals in a class (negative: not its own)
+const SourceMeta *source_meta(const void *meta) {
+    for (int i = 0; i < 8; i++) if (g_srcmeta[i].meta == meta) return &g_srcmeta[i];
+    for (int i = 0; i < 8; i++) {
+        if (g_srcmeta[i].meta) continue;
+        g_srcmeta[i].req_suspend = local_signal(meta, "reqSuspend()");
+        g_srcmeta[i].req_resume = local_signal(meta, "reqResume()");
+        g_srcmeta[i].res_suspend = local_signal(meta, "resSuspend(bool)");
+        g_srcmeta[i].res_resume = local_signal(meta, "resResume(bool)");
+        g_srcmeta[i].meta = meta;  // last, another thread reads the indexes once it sees it
+        return &g_srcmeta[i];
+    }
+    return nullptr;
+}
+
+const char *class_name(const void *obj) {
+    if (!g_classname) g_classname = (ClassNameFn)sym("_ZNK11QMetaObject9classNameEv");
+    const void *m = meta_of(obj);
+    const char *n = g_classname && m ? g_classname(m) : nullptr;
+    return n ? n : "?";
+}
+
+// Source answered (itself or the hook)
+void source_answered(int i, long t) {
+    int stage = g_pend_stage[i];
+    long waited = t - g_pend_since[i];
+    g_pend_kind[i] = 0;
+    char m[160];
+    if ((waited >= 1000 || stage) && g_round_logs < 400) {
+        g_round_logs++;
+        snprintf(m, sizeof m, "sleep sequence: source %d answered after %ld ms%s", i, waited, stage ? " (the hook had answered for it)" : "");
+        log(m);
+    }
+    for (int j = 0; j < g_nsources; j++) if (g_pend_kind[j]) return;
+    long since = g_round_since;
+    g_round_since = 0;
+    if (since && g_round_logs < 400) {
+        g_round_logs++;
+        snprintf(m, sizeof m, "sleep sequence: every source answered in %ld ms", t - since);
+        log(m);
+    }
+}
+
+// Audio source signal, before it goes on (requests noted first)
+void on_source_signal(int i, const void *meta, int index) {
+    const SourceMeta *sm = source_meta(meta);
+    if (!sm) return;
+    long t = now_ms();
+    if (index == sm->req_suspend || index == sm->req_resume) {
+        int kind = index == sm->req_suspend ? 1 : 2;
+        bool first = g_round_since == 0;
+        if (first) g_round_since = t;
+        g_pend_meta[i] = sm;
+        g_pend_since[i] = t;
+        g_pend_due[i] = t + kAnswerAfterMs;
+        g_pend_stage[i] = 0;
+        g_pend_kind[i] = kind;
+        if (first && g_round_logs < 400) {
+            g_round_logs++;
+            log(kind == 1 ? "sleep sequence: the audio sources asked to suspend" : "sleep sequence: the audio sources asked to resume");
+        }
+    } else if ((index == sm->res_suspend || index == sm->res_resume) && g_pend_kind[i]) {
+        source_answered(i, t);
+    }
+}
+
+// Watchdog thread: answer "true" for source i
+void answer_for(int i) {
+    const SourceMeta *sm = g_pend_meta[i];
+    int kind = g_pend_kind[i], stage = g_pend_stage[i] + 1;
+    void *src = const_cast<void *>(g_sources[i]);
+    if (!sm || !kind || stage > 2) return;
+    long t = now_ms();
+    char m[200];
+    snprintf(m, sizeof m, "sleep sequence: source %d (%s) has not answered the %s in %ld ms: answered for it %s", i, class_name(src),
+             kind == 1 ? "suspend" : "resume", t - g_pend_since[i], stage == 1 ? "on its thread" : "directly");
+    log(m);
+    g_pend_stage[i] = stage;
+    bool yes = true;
+    if (stage == 1) {
+        g_pend_due[i] = t + kDirectAfterMs;
+        InvokeFn invoke = (InvokeFn)sym("_ZN11QMetaObject12invokeMethodEP7QObjectPKcN2Qt14ConnectionTypeE22QGenericReturnArgument16QGenericArgumentS7_S7_S7_S7_S7_S7_S7_S7_S7_");
+        bool ok = invoke && invoke(src, kind == 1 ? "resSuspend" : "resResume", kQueuedConnection, 0, 0, &yes, (void *)"bool",
+                                   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (!ok) { log("sleep sequence: the queued answer was refused by Qt"); g_pend_due[i] = t; }
+        return;
+    }
+    // real activate (this wrapper won't see it), so note the answer here
+    source_answered(i, t);
+    void *args[2] = {nullptr, &yes};
+    g_activate(src, sm->meta, kind == 1 ? sm->res_suspend : sm->res_resume, args);
+}
+
+void answer_resumes_soon() {
+    long due = now_ms() + kHeldBackAnswerMs;
+    for (int i = 0; i < g_nsources; i++)
+        if (g_pend_kind[i] == 2 && g_pend_stage[i] == 0 && g_pend_due[i] > due) g_pend_due[i] = due;
+}
+
+// =============================================================================================== //
+//   Screen-off Memory Cleanup
+// Backlight off 20 s: "gc"; 85 s: "trim" (once per screen-off)
+const char *const kBacklight = "/sys/class/leds/lcd-backlight/brightness";
+const long kCollectAfterMs = 20000, kTrimAfterMs = 85000;
+long g_dark_checked = -1;  // last backlight look (once a second)
+long g_dark_since = -1;    // backlight first seen off at (-1: on)
+int g_dark_done;           // 0 nothing yet, 1 collection asked, 2 trimmed
+
+bool screen_dark() {
+    char b[16];
+    int fd = open(kBacklight, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;  // unreadable counts as on
+    int n = read(fd, b, sizeof b - 1);
+    close(fd);
+    return n > 0 && b[0] == '0' && (n == 1 || b[1] == '\n');
+}
+
+void self_command(const char *text) {
+    int fd = open(kCmd, O_WRONLY | O_NONBLOCK | O_CLOEXEC);  // serve thread holds it open
+    if (fd < 0) return;
+    int ignored = write(fd, text, strlen(text));
+    (void)ignored;
+    close(fd);
+}
+
+void memory_tick(long t) {
+    if (g_dark_checked >= 0 && t - g_dark_checked < 1000) return;
+    g_dark_checked = t;
+    if (!screen_dark()) {
+        g_dark_since = -1;
+        g_dark_done = 0;
+    } else if (g_dark_since < 0) {
+        g_dark_since = t;
+    } else if (g_dark_done == 0 && t - g_dark_since >= kCollectAfterMs) {
+        self_command("gc\n");
+        g_dark_done = 1;
+    } else if (g_dark_done == 1 && t - g_dark_since >= kTrimAfterMs) {
+        self_command("trim\n");
+        g_dark_done = 2;
+    }
+}
+
+void *watch(void *) {
+    for (;;) {
+        bool waiting = false;
+        long t = now_ms();
+        memory_tick(t);
+        for (int i = 0; i < g_nsources; i++) {
+            if (!g_pend_kind[i]) continue;
+            waiting = true;
+            if (t >= g_pend_due[i] && g_pend_stage[i] < 2) answer_for(i);
+        }
+        usleep(waiting ? 200000 : 1000000);
+    }
+}
+
+// =============================================================================================== //
+//   Qt Messages
+// Qt message handler in front of Sony's (messages still go on)
+typedef void (*MsgHandler)(int, const void *, const void *);
+const char *const kQtLog = "/tmp/patchman-app/qt.log";
+MsgHandler volatile g_sony_handler;
+unsigned g_qt_logs;
+
+// Debug copy: /data/sony-peq/runtime/qt.log
+const char *const kQtKeep = "/data/sony-peq/runtime/qt.log";
+const char *const kQtKeepOld = "/data/sony-peq/runtime/qt.log.1";
+const long kQtKeepMax = 131072;
+const int kQtKeepPerMinute = 60;
+bool g_keep;
+long g_keep_bytes = -1;  // qt.log size (-1: not read yet)
+long g_keep_minute = -1, g_keep_dropped;
+int g_keep_count;
+
+long wall_s() {
+    long ts[2] = {0, 0};
+    clock_gettime(0 /* CLOCK_REALTIME */, ts);
+    return ts[0];
+}
+
+// line as in qt.log: "[ 1234.567] text\n"
+void keep(const char *line) {
+    if (!g_keep) return;
+    long minute = now_ms() / 60000;
+    if (minute != g_keep_minute) {
+        g_keep_minute = minute;
+        g_keep_count = 0;
+    }
+    if (g_keep_count >= kQtKeepPerMinute) {
+        g_keep_dropped++;
+        return;
+    }
+    g_keep_count++;
+    if (g_keep_bytes < 0) {
+        int fd = open(kQtKeep, O_RDONLY | O_CLOEXEC);
+        g_keep_bytes = fd >= 0 ? lseek(fd, 0, 2 /* SEEK_END */) : 0;
+        if (fd >= 0) close(fd);
+        if (g_keep_bytes < 0) g_keep_bytes = 0;
+    }
+    if (g_keep_bytes > kQtKeepMax) {
+        rename(kQtKeep, kQtKeepOld);
+        g_keep_bytes = 0;
+    }
+    char text[480];
+    int n;
+    if (g_keep_dropped) {
+        n = snprintf(text, sizeof text, "[%ld] (%ld more messages left out)\n", wall_s(), g_keep_dropped);
+        put(kQtKeep, text, O_APPEND);
+        g_keep_bytes += n > 0 ? n : 0;
+        g_keep_dropped = 0;
+    }
+    n = snprintf(text, sizeof text, "[%ld %s", wall_s(), line[0] == '[' ? line + 1 : line);
+    put(kQtKeep, text, O_APPEND);
+    g_keep_bytes += n > 0 ? n : 0;
+}
+
+void qt_message(int type, const void *context, const void *message) {
+    // QString -> QArrayData, UTF-16 at d + offset
+    const char *d = message ? *(const char *const *)message : nullptr;
+    if (d && (g_qt_logs < 300 || g_keep)) {
+        int size = *(const int *)(d + 4);
+        long offset = *(const long *)(d + 12);
+        const unsigned short *u = (const unsigned short *)(d + offset);
+        char text[360];
+        int n = 0;
+        for (int i = 0; i < size && n < (int)sizeof text - 4; i++) {
+            unsigned c = u[i];
+            if (c < 0x80) text[n++] = c == '\n' ? ' ' : (char)c;
+            else if (c < 0x800) { text[n++] = (char)(0xc0 | c >> 6); text[n++] = (char)(0x80 | (c & 0x3f)); }
+            else { text[n++] = (char)(0xe0 | c >> 12); text[n++] = (char)(0x80 | ((c >> 6) & 0x3f)); text[n++] = (char)(0x80 | (c & 0x3f)); }
+        }
+        text[n] = 0;
+        if (strstr(text, "/sony-peq/") || !strncmp(text, "patchman:", 9)) {
+            char line[420];
+            long ms = now_ms();
+            snprintf(line, sizeof line, "[%5ld.%03ld] %s%s\n", ms / 1000, ms % 1000, type == 0 ? "" : type == 1 ? "warning: " : "error: ", text);
+            if (g_qt_logs < 300) {
+                g_qt_logs++;
+                put(kQtLog, line, O_APPEND);
+            }
+            keep(line);
+        }
+    }
+    MsgHandler sony = g_sony_handler;
+    if (sony) sony(type, context, message);
+}
+
+// =============================================================================================== //
+//   Memory
+// "mem": log memory use; "trim": malloc_trim(0)
+
+long number_after(const char *p) {
+    while (*p == ' ' || *p == '\t') p++;
+    long n = 0;
+    while (*p >= '0' && *p <= '9') n = n * 10 + (*p++ - '0');
+    return n;
+}
+
+// Sum of "Anonymous:" lines in /proc/self/smaps, kB
+long anonymous_kb() {
+    int fd = open("/proc/self/smaps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    char buf[4096];
+    int have = 0;
+    long total = 0;
+    for (;;) {
+        int n = read(fd, buf + have, sizeof buf - 1 - have);
+        if (n <= 0) break;
+        have += n;
+        buf[have] = 0;
+        int start = 0;
+        for (int i = 0; i < have; i++) {
+            if (buf[i] != '\n') continue;
+            buf[i] = 0;
+            if (!strncmp(buf + start, "Anonymous:", 10)) total += number_after(buf + start + 10);
+            start = i + 1;
+        }
+        int rest = have - start;
+        for (int i = 0; i < rest; i++) buf[i] = buf[start + i];
+        have = rest < (int)sizeof buf - 1 ? rest : 0;  // drop a line longer than the buffer
+    }
+    close(fd);
+    return total;
+}
+
+long resident_kb() {
+    char buf[128];
+    int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    buf[n] = 0;
+    const char *p = buf;
+    while (*p && *p != ' ') p++;  // size, then resident (pages)
+    return number_after(p) * 4;
+}
+
+void log_memory(const char *what) {
+    pm_mallinfo mi = mallinfo();
+    char m[240];
+    snprintf(m, sizeof m,
+             "%s: resident %ld kB, anonymous %ld kB; malloc: in use %d kB + mmapped %d kB in %d, "
+             "arenas %d kB with %d kB free (top %d kB)",
+             what, resident_kb(), anonymous_kb(), mi.uordblks / 1024, mi.hblkhd / 1024, mi.hblks, mi.arena / 1024,
+             mi.fordblks / 1024, mi.keepcost / 1024);
+    log(m);
+    // also kept in sony_qt.log while debugging
+    char line[300];
+    long ms = now_ms();
+    snprintf(line, sizeof line, "[%5ld.%03ld] patchman: %s\n", ms / 1000, ms % 1000, m);
+    keep(line);
+}
+
+// =============================================================================================== //
 //   Commands
 
 void handle(const char *line) {
@@ -499,6 +867,18 @@ void handle(const char *line) {
     } else if (!strcmp(line, "keys sony")) {
         if (g_net_keys) log("keys: Sony's player");
         g_net_keys = 0;
+    } else if (!strcmp(line, "mem")) {
+        log_memory("mem");
+    } else if (!strcmp(line, "gc")) {  // published as "gc N", top bar's next sample collects
+        g_gc++;
+        log_memory("gc: asked; before");
+    } else if (!strcmp(line, "trim")) {
+        log_memory("trim: before");
+        long t = now_ms();
+        int r = malloc_trim(0);
+        snprintf(m, sizeof m, "trim: malloc_trim gave back %s, %ld ms", r ? "memory" : "nothing", now_ms() - t);
+        log(m);
+        log_memory("trim: after");
     } else if (!strcmp(line, "flush")) {
         fflush(nullptr);  // app's own log (buffered stderr), for testing
     } else if (!strcmp(line, "reboot")) {
@@ -586,9 +966,19 @@ __attribute__((constructor)) void init() {
     g_activate = (ActivateFn)dlsym(RTLD_NEXT, "_ZN11QMetaObject8activateEP7QObjectPKS_iPPv");
     mkdir(kDir, 0770);
     unlink(kLog);
+    unlink(kQtLog);
+    // Debug copy, marking the start of this run
+    g_keep = access("/contents/Nextman-debug", 0) == 0 || access("/contents/Patchman-debug", 0) == 0;
+    if (g_keep) {
+        char line[64];
+        long ms = now_ms();
+        snprintf(line, sizeof line, "[%5ld.%03ld] patchman: the player started\n", ms / 1000, ms % 1000);
+        keep(line);
+    }
     log("loaded");
     unsigned long t;
     if (pthread_create(&t, nullptr, serve, nullptr) == 0) pthread_detach(t);
+    if (pthread_create(&t, nullptr, watch, nullptr) == 0) pthread_detach(t);
 }
 
 }  // namespace
@@ -628,6 +1018,18 @@ extern "C" void _ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE(void *res
             char m[64];
             snprintf(m, sizeof m, "player %d found", g_nfacades - 1);
             log(m);
+        } else if (!strcmp(signal, "2resSuspend(bool)") && method && !strcmp(method, "1onResSuspend(bool)") &&
+                   g_nsources < kMaxSources && source_index(sender) < 0) {
+            // audio source of Sony's sleep sequence (receiver: AudioSourceMgr)
+            if (!g_src_meta) g_src_meta = declaring_meta(sender, "resSuspend(bool)");
+            g_sources[g_nsources] = sender;
+            g_nsources = g_nsources + 1;
+            if (g_nsources <= 2 || g_nsources == kMaxSources) {  // first ones and the last slot
+                char m[96];
+                snprintf(m, sizeof m, "audio source %d found (connection %d)%s", g_nsources - 1, type,
+                         g_src_meta ? "" : ", its signals' class not found");
+                log(m);
+            }
         } else if (!strcmp(signal, "2PowerSaveNotify(PowerSaveTrigger)") && method &&
                    !strcmp(method, "1onPowerSaveNotify(PowerSaveTrigger)")) {
             if (!g_powersave) { g_powersave = receiver; log("PowerSave found"); }
@@ -640,6 +1042,10 @@ extern "C" void _ZN7QObject7connectEPKS_PKcS1_S3_N2Qt14ConnectionTypeE(void *res
 
 // static void QMetaObject::activate(sender, meta, local index, argv)
 extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const void *meta, int index, void **argv) {
+    if (sender && g_nsources && (!g_src_meta || meta == g_src_meta)) {  // Sony's sleep sequence
+        int source = source_index(sender);
+        if (source >= 0) on_source_signal(source, meta, index);
+    }
     if (sender && g_nfacades) {
         int facade = facade_index(sender);
         if (facade >= 0 && on_facade_signal(facade, meta, index)) return;  // held back
@@ -652,7 +1058,7 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
         sony_vote = *(const int *)argv[1];
         if (sony_vote == kTriggerMusicPlay || sony_vote == kTriggerMusicPause) g_music_votes = g_music_votes + 1;
         if (!g_vote_sender && pthread_self() == g_main) { g_vote_sender = sender; g_vote_meta = meta; g_vote_index = index; }
-        if (g_seen_votes < 40) {
+        if (g_seen_votes < 400) {
             g_seen_votes++;
             char m[80];
             snprintf(m, sizeof m, "PowerSave vote %d%s", sony_vote, pthread_self() == g_main ? "" : " (not the main thread)");
@@ -668,10 +1074,14 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
         }
         if (index >= 0 && (index == g_sig_nfc_changed || index == g_sig_bt_changed)) g_radios_due = now_ms() + 2000;
     }
-    // Screen state from Sony's Display
+    // screen state from Sony's Display
     if (sender && sender == g_display && argv && argv[1]) {
         if (g_lcd_meta != meta) { g_lcd_index = local_signal(meta, "notifyLcdValidate(bool)"); g_lcd_meta = meta; }
-        if (index == g_lcd_index) g_screen_on = *(const bool *)argv[1] ? 1 : 0;
+        if (index == g_lcd_index) {
+            int on = *(const bool *)argv[1] ? 1 : 0;
+            if (on != g_screen_on) log(on ? "screen: on" : "screen: off");
+            g_screen_on = on;
+        }
     }
     g_activate(sender, meta, index, argv);
     // volume key, screen off, network player has the track: pass it on
@@ -690,6 +1100,20 @@ extern "C" void _ZN11QMetaObject8activateEP7QObjectPKS_iPPv(void *sender, const 
         g_radios_due = 0;
         radios_off();
     }
+}
+
+// Qt message handler (see "Qt Messages"), Sony's goes behind the hook's
+extern "C" void *_Z22qInstallMessageHandlerPFv9QtMsgTypeRK18QMessageLogContextRK7QStringE(void *handler) {
+    typedef void *(*Fn)(void *);
+    static Fn real = 0;
+    if (!real) real = (Fn)dlsym(RTLD_NEXT, "_Z22qInstallMessageHandlerPFv9QtMsgTypeRK18QMessageLogContextRK7QStringE");
+    if (!real) return nullptr;
+    if (!g_enabled || handler == (void *)qt_message) return real(handler);
+    void *before = (void *)g_sony_handler;
+    g_sony_handler = (MsgHandler)handler;
+    void *prev = real((void *)qt_message);
+    if (!before) log("Qt's messages: Sony's handler behind the hook's");
+    return prev == (void *)qt_message ? before : prev;
 }
 
 // =============================================================================================== //

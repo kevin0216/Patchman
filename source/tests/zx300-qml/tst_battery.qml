@@ -453,5 +453,26 @@ Item {
             compare(battery.history.length, events + 1)
             BatteryHistory.io.debug = 0
         }
+
+        // App hook's "gc N": one JS collection per new N
+        function test_collects_once_per_gc_number() {
+            battery.gcSeen = ""
+            battery.collectIfAsked("keys sony suspended 0 sony 0 sleep sony func 2\n")
+            compare(battery.gcSeen, "", "no number: no collection")
+            battery.collectIfAsked("keys sony suspended 0 sony 0 sleep sony func 2 gc 1\n")
+            compare(battery.gcSeen, "1")
+            battery.collectIfAsked("keys sony suspended 0 sony 0 sleep sony func 2 gc 1\n")
+            compare(battery.gcSeen, "1", "the same number again: nothing")
+            battery.collectIfAsked("keys net suspended 1 sony 3 sleep held func -1 gc 12\n")
+            compare(battery.gcSeen, "12")
+            battery.collectIfAsked("")
+            compare(battery.gcSeen, "12", "an unreadable state changes nothing")
+            var learner = BatteryHistory.claim(owner) ? owner : viewer
+            var t = texts(raw())
+            t.app = "keys sony suspended 0 sony 0 sleep sony func 2 gc 13"
+            w.t += 60000
+            verify(learner.takeSample(t, w.t))
+            compare(learner.gcSeen, "13", "the minute sample collects")
+        }
     }
 }
