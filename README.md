@@ -6,8 +6,12 @@
 </h1>
 
 <p align="center"><b>繁體中文</b> ｜ <a href="README-EN.md">English</a></p>
+<div align="center">
 
-> 新世代的 Walkman，重新定義
+***新世代的 Walkman，重新定義***<br/>
+***致力於保留 Sony 風格的同時，實現各種想得到的功能***
+
+</div>
 
 **Nextman 是 Sony Walkman 的功能擴充套件**，從 [Patchman v1.5.1](https://github.com/farukuruc/Patchman)
 分支而來，並以 MrWalkman 的 **Walkman One** 自訂韌體為基礎。它保留 Sony 原本的介面與操作方式，加入了 Wi-Fi、YouTube Music 與 DLNA 網路播放、DSEE Ultimate、注音輸入、清單搜尋等功能。
@@ -83,8 +87,7 @@ DSEE 標誌、音訊格式、NFC、Wi-Fi、Sony 原生音量圖示與電量百�
 ### 其他
 
 - **藍牙接收器**：Walkman 作為藍牙接收端時，顯示手機正在播放的歌曲、演出者、專輯與播放進度，
-  並可控制播放／暫停、上一首、下一首與手機音量。播放進度僅供顯示，無法跳轉。
-  使用期間會自動關閉 Wi-Fi 以維持連線穩定，結束後恢復原本的狀態。
+  並可控制播放／暫停、上一首、下一首與手機音量。
 - **卡片模擬器**：讓 Walkman 透過 NFC 模擬你自己的 FeliCa Lite-S 卡片。
 - **系統調校**：針對 ZX300 的核心設定（儲存排程器等）、Cortex-A7 最佳化編譯、記憶體與待機耗電改善。
 
