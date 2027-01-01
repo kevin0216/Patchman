@@ -6,8 +6,12 @@
 </h1>
 
 <p align="center"><a href="README.md">繁體中文</a> ｜ <b>English</b></p>
+<div align="center">
 
-> The next-generation Walkman, redefined
+***The next-generation Walkman, redefined***<br/>
+***Bringing every feature we can think of, while staying true to Sony's style***
+
+</div>
 
 **Nextman is a feature add-on for the Sony Walkman.** It is a fork of
 [Patchman v1.5.1](https://github.com/farukuruc/Patchman) and runs on MrWalkman's **Walkman One** custom
@@ -104,8 +108,6 @@ Artist, are all kept. See [README-Patchman.md](README-Patchman.md).
 
 - **Bluetooth receiver**: while the Walkman is a Bluetooth receiver, it shows the song, artist, album and
   playback position from your phone, and can control play/pause, previous, next and the phone's volume.
-  The position is for display only; you cannot seek. Wi-Fi turns off while the receiver is in use to keep
-  the connection stable, and goes back to how it was afterwards.
 - **Card emulator**: lets the Walkman act as your own FeliCa Lite-S card over NFC.
 - **System tuning**: kernel settings for the ZX300 (such as the storage scheduler), builds optimised for
   the Cortex-A7, and lower memory use and standby power.
