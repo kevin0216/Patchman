@@ -12,6 +12,12 @@ Audio Path, Go to Album / Album Artist, the shared top bar with battery
 percentage, and the optional cassette screen. The original Patchman [README](README-Patchman.md)
 describes each feature. This page covers only what is different on the ZX300.
 
+**Nextman Lite** is a separate, lighter package for the same players (`NextmanLite_NW-ZX300.zip`): no
+Wi-Fi, network player, DSEE, Bluetooth or NFC, for performance and battery. It only takes changes to
+the base system from Nextman. See
+[its manual](https://github.com/kevin0216/Patchman/blob/nextman-lite/README-ZX300.md). If Nextman Lite is
+installed, remove it before installing Nextman.
+
 > **Status:** r12 is installed and running on an NW-ZX300 with Walkman One for
 > ZX300 and Wampy, including the Zhuyin keyboard for search, Sony's high-gain
 > volume mark and the BALANCED layout. r13 makes the Zhuyin keyboard's

@@ -27,6 +27,27 @@
 | **NW-A35/NW-A45/NW-A55**（Walkman One 3.02） | ⚠️ **部分支援**：沿用 Patchman v1.5.1 的功能，Nextman 新增的部分缺乏實機測試 |
 | **NW-WM1A / NW-WM1Z** | ⏳ **尚待支援**：目前沒有實機可以測試 |
 
+## Nextman 與 Nextman Lite
+
+NW-ZX300／ZX300A 有兩個各自獨立的安裝包，請擇一安裝：
+
+| | **Nextman** | **Nextman Lite** |
+| --- | :---: | :---: |
+| 安裝包 | `Nextman_NW-ZX300.zip` | `NextmanLite_NW-ZX300.zip` |
+| 取向 | 完整功能 | 只聽本機音樂，以效能與續航為優先 |
+| Wi-Fi、YouTube Music、DLNA、同步歌詞 | ✅ | － |
+| DSEE Ultimate 與 Sony 的 DSEE HX | ✅ | －（DSEE HX 也會關閉） |
+| 藍牙、NFC 與卡片模擬器 | ✅ | －（開機時自動關閉藍牙與 NFC） |
+| 每種格式的卡帶、HOLD 按鍵選項 | ✅ | － |
+| 注音鍵盤 | 連續輸入多個音節 | 一次一個音節 |
+| Patchman 原有功能、清單搜尋、USB DAC Direct 模式 | ✅ | ✅ |
+| 基礎系統（核心設定、休眠與記憶體處理、背景程式自動重啟） | ✅ | ✅ |
+
+Nextman Lite 之後**只會同步基礎系統的變更**，不會加入 Nextman 的新功能。它可以直接安裝在 Nextman
+之上（會移除 Lite 沒有的部分，包含已儲存的 Wi-Fi 網路與 YouTube 登入資料；音樂、下載的歌曲與卡片會保留）；
+要換回 Nextman 時，請先移除 Lite。詳細說明見 [Nextman Lite 的說明文件](https://github.com/kevin0216/Patchman/blob/nextman-lite/README-ZX300.md)（英文），
+原始碼在 [`nextman-lite` 分支](https://github.com/kevin0216/Patchman/tree/nextman-lite)。
+
 ## 截圖
 
 | 首頁 | 注音連打 | 鍵盤選擇 |
@@ -97,7 +118,7 @@ DSEE 標誌、音訊格式、NFC、Wi-Fi、Sony 原生音量圖示與電量百�
 以及 Windows 電腦，或安裝了 `adb` 的 macOS／Linux。
 
 1. 備份內部儲存空間中的 `PEQ`、`ARTIST-PHOTOS`、`CFW` 等重要資料。
-2. 將 `Nextman_NW-ZX300.zip` **完整**解壓縮到新資料夾。
+2. 將 `Nextman_NW-ZX300.zip`（或 `NextmanLite_NW-ZX300.zip`）**完整**解壓縮到新資料夾。
 3. **Windows**：以 USB（大容量儲存）連接 Walkman，執行 `Install/FirmwareUpdateTool.exe`。
    工具可能把 Walkman 顯示為 NW-WM1A 或 NW-WM1Z，這是正常的。
 
@@ -155,6 +176,8 @@ Apache 2.0、Unicode 等）列於 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.m
 | `hagodaemon`、`bootswitcher.sh` | 音訊常駐程式與開機指令碼 | Walkman One 韌體 |
 | `audio.primary.icx1295.so`、`DseeAi.bin` | DSEE Ultimate 引擎與 AI 模型 | NW-ZX500 韌體 |
 | `tape*.png`、`reels*.png` | 卡帶畫面的卡帶與轉軸圖片 | NW-A100 韌體，由 Wampy 擷取 |
+
+Nextman Lite 的安裝包沒有 `audio.primary.icx1295.so` 與 `DseeAi.bin`，卡帶圖片也只有一組。
 
 **這些檔案的著作權屬於 Sony，保留所有權利。** Sony 沒有以開放授權釋出它們，因此不適用 Nextman 的
 GPL-3.0 或上述任何授權，Nextman 也無法授予你使用、修改或再散布它們的權利。

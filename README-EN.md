@@ -29,6 +29,28 @@ DSEE Ultimate, Zhuyin input, list search and more.
 | **NW-A35 / NW-A45 / NW-A55** (Walkman One 3.02) | ⚠️ **Partial support**: has Patchman v1.5.1's features; Nextman's additions have had little testing on these players |
 | **NW-WM1A / NW-WM1Z** | ⏳ **Not supported yet**: no player available for testing |
 
+## Nextman and Nextman Lite
+
+There are two separate packages for the NW-ZX300 / ZX300A. Install one of them:
+
+| | **Nextman** | **Nextman Lite** |
+| --- | :---: | :---: |
+| Package | `Nextman_NW-ZX300.zip` | `NextmanLite_NW-ZX300.zip` |
+| Made for | Every feature | Music on the Walkman only, with performance and battery first |
+| Wi-Fi, YouTube Music, DLNA, timed lyrics | ✅ | – |
+| DSEE Ultimate and Sony's DSEE HX | ✅ | – (DSEE HX is turned off too) |
+| Bluetooth, NFC and the card emulator | ✅ | – (Bluetooth and NFC are switched off at start) |
+| A tape for each format, HOLD button choices | ✅ | – |
+| Zhuyin keyboard | Several syllables in a row | One syllable at a time |
+| Patchman's own features, list search, USB DAC Direct mode | ✅ | ✅ |
+| Base system (kernel settings, sleep and memory handling, helpers that start again) | ✅ | ✅ |
+
+From now on Nextman Lite **only takes changes to the base system**, not Nextman's new features. You can
+install it straight over Nextman. That removes what Lite does not have, including your saved Wi-Fi networks
+and YouTube sign-in, and keeps your music, downloaded songs and cards. To go back to Nextman, remove Lite
+first. See [Nextman Lite's manual](https://github.com/kevin0216/Patchman/blob/nextman-lite/README-ZX300.md); its source is on the
+[`nextman-lite` branch](https://github.com/kevin0216/Patchman/tree/nextman-lite).
+
 ## Screenshots
 
 The screenshots show the Traditional Chinese interface. Nextman's own pages are also available in English
@@ -118,7 +140,7 @@ You need an NW-ZX300 or ZX300A with **Walkman One for ZX300 01.10** (in normal p
 Windows computer, or a macOS or Linux computer with `adb`.
 
 1. Back up `PEQ`, `ARTIST-PHOTOS`, `CFW` and anything else important from the internal storage.
-2. Extract **everything** in `Nextman_NW-ZX300.zip` to a new folder.
+2. Extract **everything** in `Nextman_NW-ZX300.zip` (or `NextmanLite_NW-ZX300.zip`) to a new folder.
 3. **Windows**: connect the Walkman by USB (Mass Storage) and run `Install/FirmwareUpdateTool.exe`.
    The tool may show the Walkman as an NW-WM1A or NW-WM1Z. This is normal.
 
@@ -182,6 +204,8 @@ contains these files from Sony:
 | `hagodaemon`, `bootswitcher.sh` | Audio daemon and boot script | Walkman One firmware |
 | `audio.primary.icx1295.so`, `DseeAi.bin` | DSEE Ultimate engine and AI model | NW-ZX500 firmware |
 | `tape*.png`, `reels*.png` | Tape and reel pictures for the cassette screen | NW-A100 firmware, extracted by Wampy |
+
+Nextman Lite's package has no `audio.primary.icx1295.so` or `DseeAi.bin`, and only one set of cassette pictures.
 
 **These files are copyrighted by Sony, all rights reserved.** Sony has not released them under an open
 licence, so neither Nextman's GPL-3.0 nor any other licence above applies to them, and Nextman cannot give
